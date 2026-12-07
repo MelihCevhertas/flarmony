@@ -195,6 +195,51 @@ while [ "$r" -lt 10 ]; do
 done
 ok "exactly one winner every round (multi=$multi zero=$zero)" '[ "$multi" = 0 ] && [ "$zero" = 0 ]'
 
+echo "== 3.0.103: a mkdir that says \"made\" to two racers (uutils' before 0.11.0, Ubuntu 26.04's)"
+RMK="$T/racymkdir"; mkdir -p "$RMK"; RMKR="$(command -v mkdir)"
+{ printf '#!/bin/bash\n# like uutils'"'"' mkdir before 0.11.0: a folder made meanwhile by another caller counts as made\n'
+  printf '[ $# = 1 ] || exec %s "$@"\ncase "$1" in -*) exec %s "$@" ;; esac\n' "$RMKR" "$RMKR"
+  printf '[ -e "$1" ] && { echo "mkdir: $1: File exists" >&2; exit 1; }\nsleep 0.05\n%s "$1" 2> /dev/null || [ -d "$1" ]\n' "$RMKR"
+} > "$RMK/mkdir"; chmod +x "$RMK/mkdir"
+both=0; r=0
+while [ "$r" -lt 5 ]; do
+  rm -rf "$T/rmk.d"; "$RMK/mkdir" "$T/rmk.d" 2> /dev/null & pa=$!; "$RMK/mkdir" "$T/rmk.d" 2> /dev/null & pb=$!
+  wait "$pa"; ra=$?; wait "$pb"; rb=$?; [ "$ra" = 0 ] && [ "$rb" = 0 ] && both=$((both + 1)); r=$((r + 1))
+done
+ok "the stand-in mkdir says made to both racers ($both of 5)" '[ "$both" -gt 0 ]'
+both=0; none=0; r=0
+while [ "$r" -lt 8 ]; do
+  reset; mkdir -p "$L"; printf 'project=gamma task=G0 step=old since=2026-11-13T15:00:00Z\n' > "$L/owner.txt"; old_touch "$L/owner.txt"
+  env PATH="$RMK:$PATH" "$CS" acquire letswork U$r a --wait 0 > /dev/null 2>&1 & pa=$!
+  env PATH="$RMK:$PATH" "$CS" acquire letswork U$r b --wait 0 > /dev/null 2>&1 & pb=$!
+  wait "$pa"; ra=$?; wait "$pb"; rb=$?
+  [ "$ra" = 0 ] && [ "$rb" = 0 ] && both=$((both + 1)); [ "$ra" != 0 ] && [ "$rb" != 0 ] && none=$((none + 1))
+  r=$((r + 1))
+done
+ok "… a stale heavy lock: never both take it (both=$both none=$none)" '[ "$both" = 0 ] && [ "$none" = 0 ]'
+multi=0; zero=0; r=0
+while [ "$r" -lt 8 ]; do
+  reset
+  env PATH="$RMK:$PATH" "$CS" acquire letswork V$r s --wait 0 > /dev/null 2>&1 & p1=$!
+  env PATH="$RMK:$PATH" "$CS" acquire qrdump V$r s --wait 0 > /dev/null 2>&1 & p2=$!
+  env PATH="$RMK:$PATH" "$CS" acquire gamma V$r s --wait 0 > /dev/null 2>&1 & p3=$!
+  n=0; wait "$p1" && n=$((n + 1)); wait "$p2" && n=$((n + 1)); wait "$p3" && n=$((n + 1))
+  [ "$n" -gt 1 ] && multi=$((multi + 1)); [ "$n" = 0 ] && zero=$((zero + 1))
+  r=$((r + 1))
+done
+ok "… a free heavy lock: one winner every round (multi=$multi zero=$zero)" '[ "$multi" = 0 ] && [ "$zero" = 0 ]'
+KR="$T/kv.rmk"; : > "$KR"
+kvr() { env PATH="$RMK:$PATH" bash -c ". '$ROOT/lib/04-platform.sh'; . '$ROOT/lib/10-core.sh'; i=0; while [ \$i -lt 30 ]; do i=\$((i + 1)); kv_set '$KR' $1 \$i; [ \"\$(kv_get '$KR' $1)\" = \$i ] || echo LOST; done"; }
+kvr a > "$T/kvr.a" & KP1=$!; kvr b > "$T/kvr.b" & KP2=$!; wait "$KP1" "$KP2"
+check "… two kv_set writers: no write lost"                0 '^0$' sh -c "cat '$T/kvr.a' '$T/kvr.b' | grep -c LOST; true"
+check "… both last values there"                           0 '^a=30 b=30$' sh -c "sort '$KR' | tr '\n' ' ' | sed 's/ \$//'"
+KR="$T/fl.rmk"; : > "$KR"
+flr() { env PATH="$RMK:$PATH" bash -c ". '$ROOT/lib/04-platform.sh'; . '$ROOT/lib/10-core.sh'; i=0; while [ \$i -lt 20 ]; do i=\$((i + 1)); file_lock '$KR' || { echo NOLOCK; continue; }; n=\$(wc -l < '$KR'); sleep 0.01; echo $1\$i >> '$KR'; [ \$(wc -l < '$KR') = \$((n + 1)) ] || echo RACED; rm -rf '$KR.lock'; done"; }
+flr a > "$T/flr.a" & KP1=$!; flr b > "$T/flr.b" & KP2=$!; wait "$KP1" "$KP2"
+check "… two file_lock writers: one at a time"             0 '^0$' sh -c "cat '$T/flr.a' '$T/flr.b' | grep -c -E 'RACED|NOLOCK'; true"
+check "… all 40 lines there"                               0 '^40$' sh -c "wc -l < '$KR' | tr -d ' '"
+rm -rf "$RMK" "$T/rmk.d" "$T/kv.rmk" "$T/fl.rmk" "$T"/kvr.? "$T"/flr.?
+
 echo "== fairness: a chain cannot re-take the lock while someone waits"
 reset
 cs acquire letswork L5 step1 --wait 0 > /dev/null
@@ -4546,7 +4591,8 @@ check "… runs outlive a dispatch (KillMode=process)"       0 '^KillMode=proces
 check "… the timer: every 120 s"                           0 '^OnUnitActiveSec=120s$' cat "$T/sd/flarmony-dispatch.timer"
 check "… systemctl --user: reload, enable --now"           0 '^systemctl --user enable --now flarmony-dispatch\.timer$' cat "$T/sd.calls"
 if command -v systemd-analyze > /dev/null 2>&1; then
-  check "… systemd-analyze verify: no error"               0 '^$' systemd-analyze verify "$T/sd/flarmony-dispatch.service" "$T/sd/flarmony-dispatch.timer"
+  # only what it says about these two units (3.0.103: a newer systemd also lists the machine's own units' old options)
+  check "… systemd-analyze verify: no error"               0 '^$' sh -c "systemd-analyze verify '$T/sd/flarmony-dispatch.service' '$T/sd/flarmony-dispatch.timer' 2>&1 | grep -F flarmony-dispatch; true"
 else
   echo "SKIP  systemd-analyze not installed"
 fi
@@ -4897,6 +4943,12 @@ printf '#!/usr/bin/env -S fakenode --no-warnings\n' > "$N/bin/codex2"; chmod +x 
 check "an npm script's interpreter"                        0 '^fakenode$' bash -c ". '$T/fl-lib.sh'; motor_interp '$N/bin/codex'"
 check "… with env -S"                                      0 '^fakenode$' bash -c ". '$T/fl-lib.sh'; motor_interp '$N/bin/codex2'"
 absent "… a binary or a sh script: none"                   '.' bash -c ". '$T/fl-lib.sh'; motor_interp /bin/ls; motor_interp '$N/nodebin/fakenode'"
+U8="$(locale -a 2> /dev/null | grep -i -m 1 -E '^(en_US|C)\.utf-?8$')"   # one the machine has (bash warns of another)
+if [ -n "$U8" ]; then
+  absent "… in a UTF-8 locale too ($U8, 3.0.103)"           '.' env LC_ALL="$U8" LANG="$U8" bash -c ". '$T/fl-lib.sh'; motor_interp /bin/ls"
+else
+  echo "SKIP  no UTF-8 locale on this machine"
+fi
 check "init keeps its folder for the dispatch job"         0 "^OK    the dispatch job finds node \(or the interpreter an AI tool needs\) in: $N/nodebin$" env FLARMONY_CODEX="$N/bin/codex" PATH="$N/nodebin:$PATH" "$CS" init --no-agents --no-scheduler
 check "… where no run may write (the guard's folder)"      0 "^$N/nodebin$" cat "$FLARMONY_STATE_DIR/guard/path.extra"
 check "… flarmony puts it after its own PATH"              0 ":$N/nodebin$" bash -c ". '$T/fl-lib.sh'; echo \"\$PATH\""
@@ -5167,8 +5219,11 @@ check "… only main.dart starts it (the tests build the app without)" 0 'Deskto
 absent "… not the app itself"                              'Desktop\.start' cat "$ROOT/desktop/lib/src/app.dart"
 check "… its icons"                                        0 '' test -s "$ROOT/desktop/assets/tray.ico"
 check "CI builds the app on Windows and Linux"             0 'flutter build windows' cat "$ROOT/.github/workflows/desktop.yml"
+check "… its analysis: infos do not fail it (3.0.103)"     0 'run: flutter analyze --no-fatal-infos$' cat "$ROOT/.github/workflows/desktop.yml"
+absent "… no plugin left at any version (3.0.103)"         ': any$' cat "$ROOT/desktop/pubspec.yaml"
+check "… the tray at the API the app is written against"  0 '^  tray_manager: \^0\.5\.3$' cat "$ROOT/desktop/pubspec.yaml"
 check "… not in a private backup copy"                     0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/desktop.yml"
-check "CI runs the core's tests on Linux and macOS (3.0.102)" 0 'os: \[ubuntu-latest, macos-latest\]' cat "$ROOT/.github/workflows/tests.yml"
+check "CI runs the core's tests on Linux and macOS (3.0.102)" 0 'os: \[ubuntu-latest, ubuntu-24\.04, macos-latest\]' cat "$ROOT/.github/workflows/tests.yml"
 check "… with /bin/bash, on release tags"                  0 'run: /bin/bash test/run_tests\.sh' cat "$ROOT/.github/workflows/tests.yml"
 check "… not in a private copy"                           0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/tests.yml"
 # 3.0.81 (W4): the other pages and the owner's decisions of the Mac app (the UIDEC list), each with its widget test
@@ -6622,8 +6677,10 @@ ok "no test started the real claude or codex"               '[ ! -f "$T/REAL-AGE
 # a file stays readable in one sitting (3.0.32: lib/72-guard.sh had passed 700 lines and nothing said so; 3.0.33,
 # Codex: the ruler says every file but this one, CHANGELOG.md included)
 # every release names its plan items (3.0.43: 3.0.41 and 3.0.42 had no Plan: line; tools/release.sh refuses too)
-NOPLAN="$(awk '/^## [0-9]+\.[0-9]+\.[0-9]+ — /{ if (v != "" && !p) print v; v = $2; p = 0; next } /^## /{ if (v != "" && !p) print v; v = ""; next }
-  /^Plan:/ { p = 1 } END { if (v != "" && !p) print v }' "$ROOT/CHANGELOG.md" "$ROOT"/docs/CHANGELOG-3.*.md | tr '\n' ' ')"
+# (the split-off changelogs are not in the public copy: 3.0.103, awk said "cannot open" there)
+NOPLAN="$({ cat "$ROOT/CHANGELOG.md"; for f in "$ROOT"/docs/CHANGELOG-3.*.md; do [ -f "$f" ] && cat "$f"; done; } |
+  awk '/^## [0-9]+\.[0-9]+\.[0-9]+ — /{ if (v != "" && !p) print v; v = $2; p = 0; next } /^## /{ if (v != "" && !p) print v; v = ""; next }
+  /^Plan:/ { p = 1 } END { if (v != "" && !p) print v }' | tr '\n' ' ')"
 ok "every 3.x release in the changelog has a Plan: line (missing: ${NOPLAN:-none})" '[ -z "$NOPLAN" ]'
 long_files() {
   find "$ROOT" \( -name .git -o -name .build -o -name .next -o -name .xfer \) -prune -o -type f -print | grep -v '/test/run_tests\.sh$' |

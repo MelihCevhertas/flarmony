@@ -8,7 +8,7 @@ lock_age() { if [ -f "$OWNER" ]; then age "$OWNER"; else age "$LOCK"; fi; }
 lock_stale() { [ -d "$LOCK" ] && [ "$(lock_age)" -gt $(( STALE_MIN * 60 )) ]; }
 
 take() {  # take <project> <task> <step> <prio> <max_min> <token>: 0 when we created the lock
-  mkdir "$LOCK" 2>/dev/null || return 1
+  mkdir_excl "$LOCK" .claim || return 1   # .claim: only one of two racing takers has it (mkdir_excl, 3.0.103)
   # A failed write leaves the bare directory behind: it reads as "(lock without owner.txt)" and goes stale after
   # STALE_MIN. Removing it here could remove a lock somebody else created after a takeover moved ours away.
   printf 'project=%s task=%s step=%s since=%s token=%s prio=%s max=%s t=%s\n' \
@@ -17,7 +17,7 @@ take() {  # take <project> <task> <step> <prio> <max_min> <token>: 0 when we cre
 
 takeover() {  # same arguments as take; only one process at a time may replace a stale lock (heavy.lock.takeover)
   TAKEN_FROM=""
-  if ! mkdir "$TAKEOVER" 2>/dev/null; then
+  if ! mkdir_excl "$TAKEOVER" .claim; then
     [ "$(age "$TAKEOVER")" -gt 120 ] && rm -rf "$TAKEOVER"  # a taker that died inside the mutex
     return 1
   fi
@@ -40,7 +40,7 @@ takeover() {  # same arguments as take; only one process at a time may replace a
       fi
     fi
   fi
-  rmdir "$TAKEOVER" 2>/dev/null
+  rm -rf "$TAKEOVER"   # not rmdir: .claim is in it
   return $rc
 }
 

@@ -170,20 +170,20 @@ log_rotate() {  # events.log above LOG_MAX_MB: lines older than LOG_KEEP_DAYS mo
   local sz cut r k nw tl i ok ord=""
   # a dead rotation's lock (10 minutes old) is taken back before anything else (3.0.53: only a rotation the
   # log's size started looked at it)
-  [ -d "$STATE/log.rotate" ] && [ "$(age "$STATE/log.rotate")" -gt 600 ] && rmdir "$STATE/log.rotate" 2>/dev/null
+  [ -d "$STATE/log.rotate" ] && [ "$(age "$STATE/log.rotate")" -gt 600 ] && rm -rf "$STATE/log.rotate"
   # what an earlier rotation left goes back first, whatever the log's size (3.0.52: only the next
   # size-triggered rotation recovered it)
   for r in "$LOG".rot.* "$LOG".keep.* "$LOG".new.* "$LOG".tail.*; do
     [ -f "$r" ] || continue
-    if mkdir "$STATE/log.rotate" 2>/dev/null; then rotate_recover; rmdir "$STATE/log.rotate"; fi
+    if mkdir_excl "$STATE/log.rotate" .claim; then rotate_recover; rm -rf "$STATE/log.rotate"; fi
     break
   done
   [ -f "$LOG" ] || return 0
   sz="$(fsize "$LOG")"; is_num "$sz" || return 0
   [ "$sz" -gt $(( LOG_MAX_MB * 1048576 )) ] || return 0
-  if ! mkdir "$STATE/log.rotate" 2>/dev/null; then   # one rotation at a time; one that died 10 min ago is over
+  if ! mkdir_excl "$STATE/log.rotate" .claim; then   # one rotation at a time; one that died 10 min ago is over
     [ "$(age "$STATE/log.rotate")" -gt 600 ] || return 0
-    rmdir "$STATE/log.rotate" 2>/dev/null; mkdir "$STATE/log.rotate" 2>/dev/null || return 0
+    rm -rf "$STATE/log.rotate"; mkdir_excl "$STATE/log.rotate" .claim || return 0
   fi
   rotate_recover   # what an earlier rotation left beside the log goes back into it first (3.0.51)
   cut=$(( $(now) - LOG_KEEP_DAYS * 86400 )); r="$LOG.rot.$$"; k="$LOG.keep.$$"; nw="$LOG.new.$$"; tl="$LOG.tail.$$"
@@ -213,7 +213,7 @@ log_rotate() {  # events.log above LOG_MAX_MB: lines older than LOG_KEEP_DAYS mo
       log_ev STATE-WRITE-FAILED "file=events.log key=rotate reason=split"
     fi
   fi
-  rmdir "$STATE/log.rotate"
+  rm -rf "$STATE/log.rotate"
 }
 
 rotate_recover() {  # under the rotation lock: the files a rotation that failed or died left beside events.log go back

@@ -55,7 +55,7 @@ motor_login() {  # motor_login <motor>: "in <the login's end, epoch, or ->", "ou
 motor_interp() {  # motor_interp <command>: what a "#!/usr/bin/env X" script needs (X), else nothing
   local l
   [ -f "$1" ] || return 0
-  l="$(head -n 1 "$1" 2> /dev/null | LC_ALL=C tr -d '\000' | cut -c1-200)"
+  l="$(head -n 1 "$1" 2> /dev/null | LC_ALL=C tr -d '\000' | LC_ALL=C cut -c1-200)"   # C for cut too: a binary in a UTF-8 locale (3.0.103: macOS cut said "Illegal byte sequence")
   case "$l" in
     '#!'*/env\ *) l="${l#*/env }"; l="${l#-S }"; printf '%s\n' "${l%% *}" ;;
   esac

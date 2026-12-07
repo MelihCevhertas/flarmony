@@ -1,4 +1,4 @@
-# The core's tests (test/run_tests.sh, about 20 minutes) on Linux and on macOS's own /bin/bash 3.2, on each release tag
+# The core's tests (test/run_tests.sh, about 20 minutes) on two Linuxes and on macOS's own /bin/bash 3.2, on each release tag
 # of the public repository (and by hand). Not in a private copy (its name ends in -private): that one is a backup.
 # The suite wants a tagged release (doctor compares the install with its tag), so it runs on tags, not on every push.
 name: tests
@@ -14,7 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # ubuntu-latest (26.04): uutils' coreutils, whose mkdir before 0.11.0 says "made" to two racers (3.0.103);
+        # ubuntu-24.04: GNU's
+        os: [ubuntu-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

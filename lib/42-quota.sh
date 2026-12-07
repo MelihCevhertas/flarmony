@@ -135,12 +135,12 @@ quota_tend() {  # quota_tend [--force]: read Claude's limits when it is time; ne
     is_num "$nx" && [ "$n" -lt "$nx" ] && return 0
   fi
   lk="$STATE/quota.lock"
-  if ! mkdir "$lk" 2>/dev/null; then
+  if ! mkdir_excl "$lk" .claim; then   # one fetch at a time (mkdir_excl: uutils' mkdir, 3.0.103)
     [ "$(age "$lk")" -gt 60 ] || return 0
-    rmdir "$lk" 2>/dev/null; mkdir "$lk" 2>/dev/null || return 0
+    rm -rf "$lk"; mkdir_excl "$lk" .claim || return 0
   fi
   quota_fetch > /dev/null
-  rmdir "$lk" 2>/dev/null
+  rm -rf "$lk"
   return 0
 }
 

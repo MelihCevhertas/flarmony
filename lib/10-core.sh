@@ -35,6 +35,14 @@ proc_age() {  # proc_age <pid>: seconds since that process started (ps etime: [[
   ps -o etime= -p "$1" 2> /dev/null | awk 'NF { s = $1; d = 0; if (i = index(s, "-")) { d = substr(s, 1, i - 1); s = substr(s, i + 1) }
     n = split(s, a, ":"); t = 0; for (j = 1; j <= n; j++) t = t * 60 + a[j]; print d * 86400 + t; exit }'
 }
+mkdir_excl() {  # mkdir_excl <folder> [<file>]: 0 when this process made <folder> and holds it alone. mkdir, then <file>
+  # (pid when not given; it holds $$) made in it with O_EXCL: bash's noclobber, no other program. uutils' mkdir
+  # before 0.11.0 (Ubuntu 26.04's) says "made" to both of two callers racing for one folder; only one of them makes
+  # the file. The other leaves the folder alone: it is the first one's (3.0.103: on GitHub's Ubuntu 26.04 two takers
+  # both took one stale heavy lock, two kv_set writers both wrote, an answer was lost)
+  mkdir "$1" 2> /dev/null || return 1
+  ( set -C; printf '%s\n' "$$" > "$1/${2:-pid}" ) 2> /dev/null
+}
 lock_reclaim() {  # lock_reclaim <lock folder>: remove it when its writer is gone: at once when its process id is not
   # running; with no process id, 10 s old; a minute old and its process younger than the lock (the id was reused); an
   # unknown process age, five minutes. One rule for kv_set and file_lock (3.0.47: file_lock kept a lock with no
@@ -62,7 +70,7 @@ kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten ato
     printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=- reason=no-folder\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" >> "${LOG:-/dev/null}" 2>/dev/null
     return 1 ;; esac; fi
   while [ "$i" -lt "${FLARMONY_KV_TRIES:-400}" ]; do   # 400 x 0.05 s; fewer in tests
-    if mkdir "$lk" 2>/dev/null; then got=1; printf '%s\n' "$$" > "$lk/pid" 2>/dev/null; break; fi
+    if mkdir_excl "$lk"; then got=1; break; fi
     i=$((i + 1))
     [ $((i % 20)) = 1 ] && lock_reclaim "$lk"
     sleep 0.05
@@ -128,7 +136,7 @@ file_lock() {  # file_lock <file>: one writer at a time for a read-modify-write 
   # answers at once, one was lost)
   local lk="$1.lock" i=0
   while [ "$i" -lt "${FLARMONY_KV_TRIES:-400}" ]; do
-    if mkdir "$lk" 2>/dev/null; then printf '%s\n' "$$" > "$lk/pid" 2>/dev/null; return 0; fi
+    if mkdir_excl "$lk"; then return 0; fi
     i=$((i + 1))
     [ $((i % 20)) = 1 ] && lock_reclaim "$lk"
     sleep 0.05

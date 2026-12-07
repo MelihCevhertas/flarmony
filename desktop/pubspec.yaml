@@ -9,11 +9,13 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  # the tray icon and the window (Windows, Linux, macOS); their newest releases (no lock file is kept, W3)
-  tray_manager: any
-  window_manager: any
-  local_notifier: any
-  launch_at_startup: any
+  # the tray icon and the window (Windows, Linux, macOS). No lock file is kept (W3), so each range holds the API the
+  # app is written against (3.0.103: with "any", GitHub's Flutter 3.50 took tray_manager 0.9 and window_manager's
+  # newest, whose API is another, and the build failed; a Dart older than 3.13 still took these)
+  tray_manager: ^0.5.3
+  window_manager: ^0.5.2
+  local_notifier: ^0.1.6
+  launch_at_startup: ^0.5.1
 
 dev_dependencies:
   flutter_test:

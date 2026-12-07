@@ -3,6 +3,19 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.103 — 7 December 2026
+Plan: the first CI runs of the public repository.
+- Locks hold with uutils' coreutils (Ubuntu 26.04's default): its `mkdir` before 0.11.0 reports success to both of two
+  callers racing for one folder, so two takers could both take a stale heavy lock and a concurrent state write or
+  answer could be lost. Every lock now also creates a file in its folder with `O_EXCL` (bash's noclobber); only one
+  caller can. The suite tests this with a `mkdir` that behaves as uutils' did.
+- The desktop app's plugins are pinned to the API it is written against (`tray_manager ^0.5.3`, `window_manager
+  ^0.5.2`, `local_notifier ^0.1.6`, `launch_at_startup ^0.5.1`); with `any`, a newer Flutter took releases with
+  another API and the build failed. CI's `flutter analyze` no longer fails on infos (newer Flutter deprecates
+  `package:flutter/material.dart`).
+- Reading a script's interpreter no longer fails on a binary in a UTF-8 locale (macOS `cut`).
+- The core's tests run on Ubuntu 26.04, Ubuntu 24.04 and macOS.
+
 ## 3.0.102 — 7 December 2026
 Plan: the public repository's first release.
 - No Claude Code subagents ship with Flarmony: `init` installs none, and `flarmony agents` says where yours go
