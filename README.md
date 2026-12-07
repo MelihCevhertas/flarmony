@@ -1,13 +1,65 @@
 # Flarmony
 
-A scheduler for unattended AI coding agents on your own Mac (Linux and Windows through WSL 2: experimental). For each of your projects, an AI **reviewer** plans the
-work and writes task prompts, an **executor** (headless Claude Code) carries out one task at a time, and Flarmony
-runs the loop: it starts them, keeps them out of each other's way, runs the project's tests after every task, stops
-anything that touches production, secrets or another project, and brings every decision that is yours to you as a
-question — in a menu-bar app on the Mac (a desktop app on Windows and Linux) and a morning digest.
+[![tests](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml/badge.svg)](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-It was built by one developer for his own projects and runs his work every day. It is published as it is: opinionated,
-macOS first, with honest limits (SECURITY.md).
+**Your AI coding agents work the night shift. You make the calls in the morning.**
+
+Flarmony runs Claude Code (and, if you choose, Codex or the Antigravity CLI) on all of your projects at once,
+unattended, on your own machine. For each project an AI **reviewer** plans the work and writes the task prompts, an
+**executor** carries out one task at a time, and Flarmony keeps the loop in check: it runs your tests after every task,
+keeps the projects out of each other's way, stops a step that would touch production, your secrets or another project
+before it runs, and turns every decision that is yours into a question.
+
+You don't approve tool calls. You answer questions.
+
+### The morning digest (an example)
+
+```
+Flarmony digest — last 12 hours (07.12 08:41 Berlin)
+Tasks done: 14 (shop-app 6, api 5, game 3)
+Left unfinished: 1 (api A212)
+CI (night): shop-app passed, api passed
+Questions waiting for you: 3
+- game Q88: Should the level editor save to JSON files or to the asset database? (2 days waiting)
+- api Q209: Drop the v1 endpoints in this release, or keep them one more?
+- shop-app Q141: The checkout test needs payment test keys. Add placeholders to .env.example?
+```
+
+Answer in the app: choose an option, add a line if you like, press Send. The reviewer picks it up on its next turn.
+
+### What a bare agent doesn't do
+
+- **A guard before every tool call.** A Claude Code hook stops, before they run: writes to protected files such as
+  migrations (unless the task names them), another project's folder, production and deploy commands, secret files and
+  Flarmony's own controls. An OS sandbox per project if you want one. (Codex has no such hook: it runs inside its own
+  sandbox; SECURITY.md says what that means.)
+- **Tests decide, not the agent.** Your test gate runs after every task; a task that fails it is not done.
+- **Many projects, one machine.** Builds, emulators and test runs of different projects take turns on one lock.
+- **Inside your subscription.** Flarmony slows new work as Claude's 5-hour and weekly windows fill up.
+- **Nothing ships by itself.** Executors never push, tag or deploy. With CI set up, Flarmony pushes the last tested
+  commit once a night and turns a red run into a fix task. Deploys come only from your own tags.
+- **No daemon, no database, no server of its own.** bash 3.2 and a timer every two minutes; all state is plain files
+  you can read.
+- **Your choice of agent, per project and role.** Claude Code, Codex or the Antigravity CLI for the tasks, the
+  reviewer, second opinions on risky tasks and the audit, which rates a share of the accepted tasks.
+- **Tested.** About 3,000 tests, run in CI on macOS (its own bash 3.2), Ubuntu 24.04 and 26.04; every release runs
+  them again on your machine before it goes live.
+
+### Quick start
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
+flarmony project add myapp --path ~/code/myapp
+```
+
+The project's reviewer reads the code, writes its backlog and asks you what it needs. If `flarmony` is not found, the
+installer's last lines say how to put `~/.local/bin` on your PATH. Details below.
+
+### Where it runs
+
+It was built by one developer for his own projects and runs his work every day. It is published as it is:
+opinionated, macOS first, with honest limits (SECURITY.md).
 
 - **macOS 13+**: supported (the core, the app, the installer).
 - **Linux**: experimental: the core and its tests run (systemd user timer); the desktop app (`desktop/`, Flutter) has
@@ -32,13 +84,8 @@ macOS first, with honest limits (SECURITY.md).
 
 - **No daemon**: launchd runs `flarmony dispatch` every two minutes; all state is plain files in `~/.flarmony-state`
   (ARCHITECTURE.md).
-- **The guard**: a Claude Code PreToolUse hook that blocks writes to protected files (migrations and the like) unless
-  the task names them, another project's paths, production and deploy commands, secret files, and Flarmony's own
-  controls. An optional OS sandbox per project (`flarmony project set <p> sandbox on`).
-- **One heavy step at a time**: builds, emulators and test runs of different projects queue on one lock.
-- **Your limits**: runs on your Claude subscription; the pilot slows new work near the 5-hour and weekly windows.
-- **Nothing ships by itself**: executors never push, tag or deploy. With CI set up, Flarmony pushes the last tested
-  commit once a night and turns a red run into a fix task. Deploys come only from your own tags.
+- **The guard**: a Claude Code PreToolUse hook (the same rules in the Antigravity CLI's hook); the OS sandbox is
+  `flarmony project set <p> sandbox on`.
 - **The app**: what each project is doing, its questions, its tasks with their diffs and reasons, the audit,
   settings. In English or Turkish (`ASK_LANG`).
 

@@ -3,6 +3,11 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.106 — 7 December 2026
+Plan: a README that says in its first screen what Flarmony is for.
+- The README opens with what Flarmony does, an example morning digest, what it does that a bare agent does not, and a
+  two-command quick start.
+
 ## 3.0.105 — 7 December 2026
 Plan: the desktop app builds on Ubuntu 26.04.
 - Ubuntu 26.04's `libayatana-appindicator` marks a call of the tray plugin deprecated, and the generated
