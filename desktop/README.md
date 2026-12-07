@@ -17,5 +17,12 @@ flutter test
 flutter run -d windows     # or linux, macos
 ```
 
+On Linux, before building: the generated `linux/CMakeLists.txt` turns every warning into an error, and a newer
+`libayatana-appindicator` (Ubuntu 26.04's) marks a call of the tray plugin deprecated. Keep those warnings:
+
+```sh
+sed -i 's/-Wall -Werror)/-Wall -Werror -Wno-error=deprecated-declarations)/' linux/CMakeLists.txt
+```
+
 The owner's rules for the questions page hold here as in the Mac app: choosing an option fills the answer box and
 sends nothing (only Send does), a question that comes in never changes the page, the page header stays in place.

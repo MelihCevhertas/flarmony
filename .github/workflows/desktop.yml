@@ -13,7 +13,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # ubuntu-latest (26.04) and ubuntu-24.04: their libayatana-appindicator differ (3.0.105)
+        os: [windows-latest, ubuntu-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -28,6 +29,13 @@ jobs:
         # libnotify-dev: local_notifier's Linux part (3.0.104: the Linux build stopped at its CMake check)
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev libayatana-appindicator3-dev libnotify-dev
       - run: flutter create --platforms=windows,linux --project-name flarmony_desktop --org com.letsworktr .
+      - name: Deprecations stay warnings (Linux)
+        if: runner.os == 'Linux'
+        # the generated CMakeLists.txt builds every plugin with -Werror; Ubuntu 26.04's libayatana-appindicator marks
+        # app_indicator_new deprecated and tray_manager calls it (3.0.105: the Linux build stopped there)
+        run: |
+          sed -i 's/-Wall -Werror)/-Wall -Werror -Wno-error=deprecated-declarations)/' linux/CMakeLists.txt
+          grep -q -- '-Wno-error=deprecated-declarations' linux/CMakeLists.txt
       - run: flutter pub get
       # infos do not fail it: a newer Flutter marks package:flutter/material.dart deprecated (3.0.103); errors and
       # warnings do. The Mac's selftest, on its own Flutter, still counts infos too
