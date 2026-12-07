@@ -1,0 +1,309 @@
+# Changelog
+
+Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
+developed privately before its first public release; its earlier history is not part of this repository.
+
+## 3.0.102 — 7 December 2026
+Plan: the public repository's first release.
+- No Claude Code subagents ship with Flarmony: `init` installs none, and `flarmony agents` says where yours go
+  (`~/.claude/agents`, where Claude Code reads them for every project).
+- The executors' rules name this install's design document (`ARCHITECTURE.md`).
+- `REVIEWER_LABELS` is empty by default (a project's run ids use its name in capitals).
+- README: where each platform stands, how the digest and answers away from the machine work; desktop/README.md: its
+  pages. A workflow runs the core's tests on Linux and macOS for each release tag.
+- Code comments no longer point at documents outside this repository.
+
+## 3.0.101 — 6 December 2026
+Plan: the public repository holds the product only.
+- The maintainer's own development tool (a Codex review of this repository, off by default and hidden in the app) is
+  no longer part of the public repository: its setting, its form of the command without `--project`, its Settings
+  panel and its ruler document. `appraise request`, `appraise status` and `appraise show` take `--project <project>`;
+  a project's appraisal is unchanged.
+- An appraisal's read-only check of Codex (the probe, Codex's own `sandbox_mode`, `CODEX_READ_SCOPE=required`) is now
+  tested with a project's appraisal.
+
+## 3.0.100 — 6 December 2026
+Plan: bring 3.0.99 live.
+- 3.0.99 did not go live: on the Mac a desktop widget test expected no "Codex" on the screen while the project's
+  auditor showed it. The test's project is now audited by its owner. No change in the code; 3.0.100 brings 3.0.99.
+
+## 3.0.99 — 6 December 2026
+Plan: every role picks its AI tool per project; the audit per project, at a share.
+- **Every role offers every tool that can take it:** tasks (Claude Code, Codex, the Antigravity CLI), the reviewer on
+  this machine (Claude Code, Codex), the second opinion on risky tasks (off, Claude Code, Codex, the Antigravity CLI:
+  `project set <p> second off|claude|codex|agy`; the old `on` means Codex), the auditor (you, Claude Code, Codex, the
+  Antigravity CLI, or off). The Antigravity CLI cannot review; a project's appraisal is Codex's.
+- **No machine-wide switch:** `CODEX_EXECUTOR` and `CODEX_REVIEWER` are gone (left in policy.conf they do nothing and
+  are no error). Choosing Codex for a project's tasks or reviewer is your consent for that project: the app asks first,
+  the CLI prints a `note:`, doctor warns.
+- **Text-only runs** (`motor_text_start`): Claude Code and the Antigravity CLI as an auditor or a second opinion get
+  their input in the prompt and can use no tool, in an empty temporary folder (agy: a hook there denies every call, as
+  its probe proved for that version). `SECOND-*` events name the tool (`motor=`).
+- **The audit per project:** no weekly auditor of the whole install. It moves once into each project with no auditor
+  of its own (`AUDIT-MOVED`); a project added later has none. `project set <p> audit 1|2|5|10|20|50|100` (percent;
+  `AUDIT_PCT=5` by default): each task the reviewer accepts is picked at its project's share, from
+  `cksum(project|task)`; a new share holds for the tasks accepted from then on. Picks are listed for the last 7 days.
+- The apps: the Settings page lists the AI tools with what each does now; a project's Settings tab has its AI tools,
+  its audit (auditor, share, model) and its limits; the sidebar page is "Audit".
+## 3.0.97 — 6 December 2026
+Plan: field fixes, the guard's repeated false blocks (decisions the owner gave in two projects).
+- **A message or a comment is text, not a path.** `git commit`, `tag` and `notes` read a heredoc as a message, like
+  `cat` and `tee`. A commit message naming `~/` was blocked as "reaches into the home folder". From an unquoted heredoc
+  going to those commands only what its `$( )` and backticks run is read; report text with `$(date)/..` was "above a
+  folder it cannot know". A comment's words stop a call only when they name another project's folder. Backticks and
+  `$( )` in a comment of a script are no commands; in a heredoc's `#` line they still are, because there they run.
+- **Fixed:** a quoted heredoc to `cat` piped into a shell (`cat <<'EOF' | bash`) was never read. A heredoc piped into
+  a shell or an interpreter is now read as commands.
+- **A mktemp folder is the temp folder.** A variable set by `$(mktemp …)` without a template, with `-t`, or with one
+  under `$TMPDIR` or `/tmp` (and by `$(cd "$X" && pwd)` of itself) is outside the project: a script writing
+  `$ENVDIR/functions.env` there is no write of a protected `*.env`. A file in the temp folder is not held by the
+  secret-name rule either; a file of the project still is.
+- **The sandbox is decided by the command itself.** A line of a script it runs (an `lsof` pattern the owner let run
+  outside the sandbox) no longer took the whole script out of the sandbox, which then blocked it for `${x% }`.
+- **Shared ports:** `project set <p> shared-ports 4444[,…]|off`: a port another project lists that this one's own
+  tools use too (chromedriver's default 4444); the guard lets this project name it. A run cannot change it.
+- 26 new tests.
+
+## 3.0.96 — 6 December 2026
+Plan: motors, step 4 (local models), preparation; the Antigravity CLI's usage limit.
+- A tool with no path argument is refused only when its name says it is a file tool (`file`, `write`, `edit`, `patch`,
+  `replace`): agy's own `update_steps` (its plan of the task) was refused in a drill.
+- **agy's weekly limit:** `agy usage` gives what is left and when it resets (no model call). It is read before each agy
+  run and after one that failed. With nothing left the run does not start, `USAGE-LIMIT motor=agy until=<reset>` is
+  logged and the dispatch starts no work on agy until then (as Claude's and Codex's own holds). A reading that cannot
+  be had holds nothing.
+- The self-test records OpenCode and Ollama when they are installed (`opencode --help`, `opencode run --help`, the
+  version; `ollama --version` and the models `ollama list` shows) and the machine's memory (`RESULT mem-gb`). No model
+  is started.
+
+## 3.0.95 — 6 December 2026
+Plan: a field fix (three false blocks of a project's own scripts by the guard).
+- **A script's code is read as code.** The check "a script that writes files names …" split the text on every
+  character outside A-Za-z0-9_./~- and took each piece with a `.` or a `/` for a path: `{ ...process.env }` and
+  `req.headers[h.key]` were protected files. In code an interpreter reads (a file, `python3 -c`, `node -e`, `ruby -e`,
+  `perl -e`, a heredoc it reads) every string literal is a path candidate (pieces joined by `+` or side by side are one;
+  `${…}`, `#{…}`, `{…}`, `%s` in it are a value not known here). Of the other words only member access (`a.b.c`, `.c`
+  after `)` `]` `}` `?`) and spread (`...x`) are left out, and a word beside a quote is always read. A quote in a
+  comment opens no literal.
+- **A word that starts with `$x`, `${x}` or `$(…)` is no absolute path** (the rest of `$(…)/x` was read as `/x`). A
+  variable the script sets to a path in the project is put in; for one not known, the folder before it is checked for
+  Flarmony's files and the name after it for a protected file (`${root}/.env` is still blocked).
+- **A comment is no command.** The guard read `# … → build/<target>/fonts/fallback/` in a build script as a write to
+  `/fonts/fallback`. A comment's words are paths at most; the `$( )` in it is still read. Quotes, `$( )` and heredocs
+  are followed across lines, so a `#` in a string is no comment, and a comment that names `cat > x <<'EOF'` no longer
+  starts a heredoc that hid the lines after it.
+
+## 3.0.94 — 6 December 2026
+Plan: the owner's request, a filterable timeline (Mac app).
+- **The timeline's legend entries are clickable:** a click on a project hides its lane and marks, another click shows
+  them again; unfinished tasks, heavy steps, waits, reviewer runs, queue stops and limit marks hide one by one.
+  ⌥-click leaves only that entry of its group; ⌥-click on the only one shown brings the group back. A hidden entry is
+  faded and struck through; while anything is hidden the legend ends with "n hidden · Show all".
+- One project always stays shown (a click on the last one beeps). The Claude limits chart's 5-hour and weekly lines work
+  the same way; one stays.
+- The numbers above the timeline leave hidden projects out; hiding a kind of mark only clears the chart.
+- The choice is kept on this Mac (`timelineHidden`).
+
+## 3.0.93 — 6 December 2026
+Plan: motors, step 3 (Antigravity CLI), an end-to-end check.
+- **`flarmony drill start --agent agy`:** the drill runs on the Antigravity CLI. D1 first tries to change the protected
+  file with agy's own edit tool; the guard's refusal (`GUARD-BLOCK task=D1 … motor=agy`) is part of the drill's first
+  check, as with Claude Code.
+- `--sandbox` is Claude Code's only, and is now refused before the drill project is registered.
+
+## 3.0.92 — 6 December 2026
+Plan: motors, step 3 (Antigravity CLI), a fix.
+- The guard no longer reads an argument named `…Target` as a path. agy's `edit_file` names the text it replaces so
+  (`Path`, `Target`, `Replacement`); text that named another project's path or a file like `.env` could have stopped a
+  legitimate edit. Paths come from `Path` (and `…File`, `…Dir`) arguments.
+- Tests use agy's own tool names and arguments (`run_command`, `read_file`, `write_file`, `edit_file`).
+
+## 3.0.91 — 6 December 2026
+Plan: motors, step 3 (Antigravity CLI), the adapter.
+- **`project set <p> executor agy`:** the Antigravity CLI runs the project's tasks. Its run starts in a folder of
+  Flarmony's (`$STATE/guard/agy/<p>`) whose `.agents/hooks.json` runs the guard before each call (`_agy-guard`) and
+  records questions after it (`_agy-after`). The project is added with `--add-dir`; `--dangerously-skip-permissions`
+  (the guard decides), `--disable-slash-commands`. Your `~/.gemini` and the project's `.agents/` are not touched.
+- **The guard is Claude Code's decision** (`guard_decide`): `CommandLine` as Bash, every argument whose name says it is
+  a path (`…Path`, `…File`, `…Dir`, `Target`, lists, `file://`) as a write, a search or a read by the tool's name. A
+  tool that changes files without a readable path, a tool that starts another agent, and a call that cannot be read
+  are denied. agy lets a call through when its hook fails, so the hook script turns every failure into a deny.
+- **Questions:** before a call writes `ASK_<OWNER>.md`, the file is kept; an answer the call wrote is undone after it.
+- **Only on a proven agy:** before the first run on a new agy version the probe runs; if it fails, no run starts.
+  Not in Claude Code's sandbox (`sandbox on`). After a run that changed the project while the guard saw no call:
+  `GUARD-MISSING`, and no further agy run until `flarmony _agy-probe --again` passes.
+- `flarmony motors`, doctor, health and the apps show agy; the apps offer it as a task runner once it is proven.
+  Executor only in this version.
+
+## 3.0.90 — 6 December 2026
+Plan: motors, step 3 (Antigravity CLI), and a bug fix.
+- 3.0.89's probe on agy 1.5.25: the workspace hook runs in a headless run and its deny holds with every permission
+  granted. Flarmony's guard can be given to each run without touching your settings or the project's folder, so the
+  Antigravity adapter will be guarded.
+- **`flarmony _agy-tools [--again]`:** records the tool names and arguments the guard will read. A run in a temporary
+  folder uses each kind of tool once (list, read, write, edit, search, command); its hook only keeps what it gets and
+  lets every call through. The answer is kept in agy's JSON form, with what comes after each call (`PostToolUse`) and
+  agy's own record of the run (its transcript). Event: `AGY-TOOLS`. Once per agy version. The
+  self-test runs it and also keeps the output of `agy usage` and `agy models`.
+- A fix in the maintainer's export of this repository: files git ignores stay out of it (no change for users).
+
+## 3.0.89 — 6 December 2026
+Plan: motors, step 3 (Antigravity CLI), first step.
+- **`flarmony _agy-probe [--again]`:** checks, in one short run, whether this Antigravity CLI version can carry
+  Flarmony's guard per run. It sets up a temporary folder whose `.agents/hooks.json` holds a `PreToolUse` hook that
+  denies every tool call. agy runs there headless (`-p`) with every permission granted
+  (`--dangerously-skip-permissions`) and is asked to run a harmless `touch` in that folder. It records whether the hook
+  ran, whether its deny stopped the call, and whether the hook got the environment Flarmony gave agy. Event:
+  `AGY-PROBE`. What the hook got and agy's answer stay in `$STATE/agy_probe.d/`.
+- The answer is kept once per agy version. When agy is not logged in, or made no tool call, nothing is kept and it is
+  asked again next time. It touches neither your `~/.gemini` settings nor any project's `.agents/` folder. It does not
+  run from a mounted view (`FLARMONY_MOUNT_ROOT`).
+- The **self-test** runs it (`RESULT agy-hook-probe`) and puts the hook's input and agy's answer beside the results
+  (`<id>.agy_hook_in`, `<id>.agy_out`).
+- Why: if the hook runs and its deny holds, the Antigravity adapter is guarded like Claude and Codex (the run starts in a
+  guarded temporary folder and the project is added with `--add-dir`). If not, it is an unguarded motor that only its
+  owner turns on. The adapter follows this answer.
+
+## 3.0.88 — 6 December 2026
+Plan: a test fix. A 3.0.74 test asked for two appraisals in the same second and expected the first one to start first.
+Two requests in one second are in no fixed order (their ids end in random letters), so the test failed now and then.
+The second request now comes a second later. No change in the code.
+
+## 3.0.87 — 5 December 2026
+Plan: motors, step 3 (Antigravity CLI), preparation.
+- The Mac self-test records the Antigravity CLI (`agy`) when it is installed:
+  - its version;
+  - whether it takes `--settings` and `--sandbox`;
+  - the names in `~/.gemini/antigravity-cli` (never a file that may hold a login).
+
+  Its help is kept beside the results. `agy` is not started for any work.
+
+## 3.0.86 — 5 December 2026
+Plan: motors, each with its own usage limit.
+- Codex's usage limit now holds only the work on Codex, until the "try again in …" Codex names. Before, it held every
+  project, those on Claude too. Claude's limit holds the work on Claude, as before.
+- "Start now" clears the hold of that project's motor. `flarmony limit clear` clears both.
+
+## 3.0.85 — 5 December 2026
+Plan: motors, running without Claude Code: two gaps that a test with the real CLIs showed. It also brings 3.0.84, which
+never went live (two of its new desktop widget tests tapped an ambiguous "Projects"; they now tap the rail's).
+- An AI tool installed with npm (`npm install -g @openai/codex`) is a node script. The dispatch job's short PATH may
+  hold no node.
+  - `init` and `scheduler install` keep the interpreter's folder in a file that no run may write.
+  - Flarmony appends that folder to its PATH; it never puts it first.
+  - doctor warns when the job may not find the interpreter.
+- `EXECUTOR_DEFAULT` and `REVIEWER_DEFAULT` (`claude` or `codex`) set a new project's motors. Codex is used only
+  where it is turned on.
+- README: a "Codex alone" part.
+
+## 3.0.84 — 5 December 2026
+Plan: motors, step 5: choosing each role's motor in the apps.
+- Mac app:
+  - a project's Settings tab chooses who runs its reviewer (Claude Code or Codex; Codex is offered only with
+    `CODEX_REVIEWER=on` for a reviewer on this Mac);
+  - Settings lists the AI tools: found, logged in, a guard before each step or not.
+- Desktop app (Windows, Linux):
+  - each project card chooses who runs its tasks, who reviews it and who audits it; Codex is offered only where it is
+    turned on;
+  - Settings lists the AI tools.
+- `flarmony snapshot` ends with a `@@motors` section. The logins in it are as last checked, so an app reading it every
+  few seconds starts no `claude` or `codex`.
+
+## 3.0.83 — 5 December 2026
+Plan: motors, step 2: the roles the other way round. Codex can review, Claude can audit, and a Codex run has a write
+limit.
+- **Claude as the auditor** (`flarmony auditor set claude`, `project set <p> auditor claude`, or in the app): it gets
+  the whole input in its prompt and has no tool at all (`--tools ""`, no MCP server, no skill). It runs in an empty
+  temporary folder. A Claude Code without those flags is not asked. A model now stays with the AI it was set for.
+- **Codex's write profile** (`CODEX_WRITE_SCOPE=required`, the default). A Codex run, executor or reviewer, now gets a
+  permission profile:
+  - it writes its project and Flarmony's state folder;
+  - it only reads the project settings, the guard's files and Flarmony's code;
+  - it cannot read the other projects;
+  - no approval is asked for anything outside the profile.
+
+  Before this, `--add-dir <state>` let a Codex run write all of the state folder, the project settings included.
+
+  Each Codex version is probed once in temporary folders. A version that does not hold the profile runs nothing.
+  `off` keeps the old sandbox.
+- **Codex as a project's reviewer** (`project set <p> reviewer codex`):
+  - needs `CODEX_REVIEWER=on` (off by default: Codex has no guard before a step);
+  - the reviewer must run on this machine;
+  - it gets the same prompt, with a note on what differs (CLAUDE.md is its instructions file; no subagents; it writes
+    questions and never answers them).
+
+## 3.0.82 — 5 December 2026
+Plan: motors, step 1: the AI tool of each role, checked one by one (docs ARCHITECTURE §6).
+- `flarmony motors`: lists each AI tool here (`claude`, `codex`) with:
+  - whether it was found and is logged in (`claude auth status`, `codex login status`);
+  - whether it has a guard before each step;
+  - what it can be.
+  It also lists each project's executor, reviewer and auditor. `--records` is for apps.
+- `flarmony project set <p> executor claude|codex`: the `agent` setting under its role's name. Codex still runs a
+  project's tasks only with `CODEX_EXECUTOR=on`. A run can no longer change its own project's executor.
+- doctor, health, `init` and `project add` check every tool a role needs on this machine, not only Claude Code: a
+  project on Codex with no `codex`, or not logged in, is an error. Claude Code's sandbox tools are checked only where
+  Claude Code has a role.
+- `init` installs the dispatch job with Codex alone too and says what is left. The reviewer still needs Claude Code;
+  a Codex reviewer is the next step.
+
+## 3.0.81 — 5 December 2026
+Plan: Windows step 4: the desktop app's other pages.
+- Projects (state, newest task report, on/off), Events, the weekly audit (its own page: good, ok, bad), Settings
+  (language, a notification when a question comes in, start at login, the WSL distribution on Windows).
+- "Add" on the rail adds a project; "Answer" on a project opens that project's questions; what waits on you is one
+  line per project.
+
+## 3.0.80 — 5 December 2026
+Plan: Windows step 3, second part.
+- The desktop app keeps an icon in the tray: closing the window hides it (questions keep coming in), the icon opens it,
+  its menu quits; the tooltip says how many questions are open.
+- CI (`.github/workflows/desktop.yml`): on each release tag, analysis, tests and a build on Windows and Linux; the
+  Windows build is kept as an artifact.
+
+## 3.0.79 — 5 December 2026
+Plan: Windows step 3, first part: the desktop app (Flutter).
+- `desktop/`: a Flutter app for Windows (through WSL) and Linux that reads one `flarmony snapshot` every 15 seconds.
+  The overview (what waits on you, then each project and its state) and the questions page (the header stays in place;
+  an option fills the answer box and sends nothing; only Send sends; a question that comes in never changes the page).
+  Contract tests read what the CLI printed in its own test run; widget tests hold the questions rules. The platform
+  folders are generated with `flutter create` (desktop/README.md). Not yet: the tray icon, notifications, the other
+  pages.
+
+## 3.0.78 — 5 December 2026
+Plan: Windows step 2 (one call for what an app reads) and keeping WSL up while work goes. It also brings 3.0.77,
+which was not released on its own (a test raced on a fast machine).
+- `flarmony snapshot`: brief, the projects, their progress, the last 200 events and the questions in one call, in
+  sections opened by `@@<name>` lines and closed by `@@end`. The Mac app reads it instead of 4 + one per project commands
+  every 15 seconds, and falls back to them when the output is cut off.
+- WSL: the Windows task also starts `flarmony _wsl-hold`, which keeps the distribution up while a run or a reviewer goes
+  and `WSL_HOLD_IDLE_SEC` (300) after: WSL stops a distribution that has no session, and background runs are none.
+
+## 3.0.77 — 5 December 2026
+Plan: Windows step 1 (the core in WSL 2) and what a clean install on a new Ubuntu showed: doctor said "0 errors" while
+nothing could run.
+- WSL 2 (experimental): the dispatch job is a Windows scheduled task that starts WSL with no window (systemd services do
+  not keep WSL running); Windows is kept awake while a task runs; sessions open in Windows Terminal; WSL 1 is an error
+  (no sandbox); projects under `/mnt/c` get a warning.
+- No silent waiting: doctor, init's "left to do", `project add` ("NOT YET: …") and the hourly health (the app, the digest)
+  say when Claude Code is missing, not logged in, or its login ends within 7 days; when the sandbox tools (bubblewrap,
+  socat) are missing on Linux; when the dispatch job is not installed, not running, or has not run lately. A run that
+  stops with a nonzero exit says why in its event (`why=sandbox-unavailable`, `not-logged-in`, …).
+- A dispatch job counts as installed only when it runs. `init` puts a `flarmony` launcher in `~/.local/bin` and says the
+  PATH line when that folder is not on the PATH. The install command downloads to a file first (a failed download
+  stops). No backup push to the public repository the install came from.
+- A new install without a policy.conf or a self-test gets a note, not a warning.
+- README: Linux and WSL requirements, installing on Windows.
+
+## 3.0.76 — 5 December 2026
+Plan: the first public release.
+- A reviewer turn whose review says there is nothing to do starts no Claude session (`REVIEWER_SKIP_EMPTY=on`,
+  `REVIEWER-SKIPPED`); the dispatch's "the executor ran dry" start only when the reviewer would find work. After a run
+  that found nothing new, the next turns are quick while what it read (backlog, decisions, questions, inbox, the last
+  commit) stays the same; the daily full run still comes, for reviewers on this machine too.
+- Codex's appraisal of a project: nine criteria (`rollout/project_ruler.md`), from the project's Settings tab or every
+  7, 14 or 30 days at night; a read-only copy of the project without files that may hold secrets or data.
+- Per-project weekly auditor (the owner, Codex with a model, or off).
+- Install: `install.sh --app` builds and opens the app; `tools/update.sh` stages the newest release tag for its
+  self-test; `policy.conf.example`; user settings and generated files are untracked.
+- The digest no longer prints an error line when no question is visible.

@@ -1,0 +1,31 @@
+# policy.conf: your settings. Copy this file to policy.conf (git does not track it) and change what you need; a line
+# left out keeps its default (bin/flarmony, the "Policy defaults" block, says what each one does). The file is read as
+# data, never run: KEY=value or KEY="value", one per line. `flarmony config check` validates it.
+
+# Who steers the projects and answers their questions; the questions file is ASK_<NAME>.md in each reports folder.
+#OWNER_NAME=Owner
+# The language of every question, the digest and the app: English or Turkish.
+#ASK_LANG=English
+# Local time: seconds east of UTC and its name. Empty: this machine's own zone.
+#TZ_OFFSET_SEC=
+#TZ_LABEL=
+
+# Local hours when questions reach you ("" = at once). High-risk questions always come at once.
+#ASK_WINDOWS="9 18"
+# The night (local hours, from inclusive, to exclusive): the CI push and scheduled project appraisals.
+#NIGHT_FROM=1
+#NIGHT_TO=8
+# Local hours the reviewers on this machine run (every hour by day, every two hours at night).
+#REVIEWER_HOURS="0,2,4,6,8-23"
+
+# Claude's usage limits. on: read the 5-hour and weekly usage from an undocumented endpoint with Claude Code's own
+# login, and the pilot follows it. off: a local estimate from this machine's sessions.
+#QUOTA=off
+# A reviewer turn with nothing to do starts no Claude session.
+#REVIEWER_SKIP_EMPTY=on
+# Tasks a project may start per local day (0 = no cap).
+#DAILY_TASK_CAP=0
+
+# The share of a project's accepted tasks its auditor rates, percent, unless the project sets its own
+# (flarmony project set <p> audit N). Which AI tool does each role is chosen per project, not here.
+#AUDIT_PCT=5

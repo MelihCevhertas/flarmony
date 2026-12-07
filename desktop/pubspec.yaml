@@ -1,0 +1,25 @@
+name: flarmony_desktop
+description: Flarmony's desktop app for Windows and Linux (W3). It reads `flarmony snapshot`.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # the tray icon and the window (Windows, Linux, macOS); their newest releases (no lock file is kept, W3)
+  tray_manager: any
+  window_manager: any
+  local_notifier: any
+  launch_at_startup: any
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/

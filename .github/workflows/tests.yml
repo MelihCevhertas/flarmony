@@ -1,0 +1,27 @@
+# The core's tests (test/run_tests.sh, about 20 minutes) on Linux and on macOS's own /bin/bash 3.2, on each release tag
+# of the public repository (and by hand). Not in a private copy (its name ends in -private): that one is a backup.
+# The suite wants a tagged release (doctor compares the install with its tag), so it runs on tags, not on every push.
+name: tests
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  tests:
+    if: ${{ !endsWith(github.repository, '-private') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: A git identity for the suite's own test repositories
+        run: git config --global user.name tests && git config --global user.email tests@example.invalid
+      - name: The suite
+        run: /bin/bash test/run_tests.sh

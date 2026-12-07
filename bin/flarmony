@@ -1,0 +1,281 @@
+#!/bin/bash
+# Flarmony — one scheduler for every Claude Code executor on this Mac (README.md). Called cc-sched until 2.0.0.
+#
+# macOS bash 3.2, no daemon. Code and config live in this repo (policy.conf, projects.conf); state lives in
+# $FLARMONY_STATE_DIR (default ~/.flarmony-state; ~/.flarmony until 2.1.0); each project's reports live in its own
+# .flarmony-reports folder (.flarmony or .cc-reports until its migration task has run). The heavy lock keeps the
+# 13 Nov 2026 format (heavy.lock/owner.txt, refreshed by touching owner.txt, stale after 20 minutes) so the older
+# per-project scripts keep working during the transition. `flarmony help` lists the commands.
+set -u
+# tools/coverage.sh (development, bash 4.1+ only): every command this run executes, as "+file:line:", to a trace file
+if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
+  exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
+fi
+VERSION=3.0.102
+# Numbers and character ranges as in the C locale; text stays UTF-8. A Turkish locale writes 5,45 for 5.45 (the app
+# then reads no number) and leaves "i" out of [a-z] (project folders were then not found by their names).
+if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi
+export LC_NUMERIC=C LC_COLLATE=C
+
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CONF_DIR="${FLARMONY_CONF_DIR:-$ROOT}"
+# The state folder and the reports folders had other names before. Until `flarmony migrate` has run, the state is
+# still in ~/.flarmony (2.0.0) or ~/.cc-locks (cc-sched); after it those paths are links to ~/.flarmony-state.
+NEW_STATE="$HOME/.flarmony-state" STATE_20="$HOME/.flarmony" OLD_STATE="$HOME/.cc-locks" OLD_REPO="$HOME/cc-sched"
+REPORTS=.flarmony-reports REPORTS_20=.flarmony OLD_REPORTS=.cc-reports
+if [ -n "${FLARMONY_STATE_DIR:-}" ]; then STATE="$FLARMONY_STATE_DIR"
+elif [ -e "$NEW_STATE" ]; then STATE="$NEW_STATE"
+elif [ -d "$STATE_20" ]; then STATE="$STATE_20"
+elif [ -d "$OLD_STATE" ]; then STATE="$OLD_STATE"
+else STATE="$NEW_STATE"; fi
+LOCK="$STATE/heavy.lock"
+OWNER="$LOCK/owner.txt"
+TAKEOVER="$STATE/heavy.lock.takeover"
+QUEUE="$STATE/queue"
+EXECS="$STATE/executors"
+RESID="$STATE/residents"
+LOG="$STATE/events.log"
+BUDGET="$STATE/budget"
+PROJECTS="$CONF_DIR/projects.conf"
+
+# Policy defaults (decisions K1–K10, 14 Nov 2026).
+OWNER_NAME=Owner      # the person who steers the projects and answers their questions: prompts, questions and the app name them
+ASK_LANG=English      # the language every question, summary and digest for the owner is written in
+ASK_FILE=             # the questions file in each project's reports folder; empty: ASK_<OWNER_NAME in capitals>.md (3.0.68)
+DECISIONS_FILE=       # the owner's decisions in each project's reports folder; empty: KARARLAR.md in Turkish, else DECISIONS.md (3.0.71)
+STALE_MIN=20          # a lock whose owner.txt was not touched for this long is stale
+POLL_SEC=30           # how often a waiting acquire looks again (inside the shell: no model turns)
+WAIT_MIN=20           # default --wait of acquire and run
+AGING_MIN=60          # a ticket waiting this long goes ahead of every priority
+PARK_TTL_MIN=60       # a parked ticket untouched this long is dropped (WAIT-ABANDONED)
+ACTIVE_TTL_SEC=120    # a waiting ticket untouched this long no longer blocks others
+MAX_HOLD_MIN=90       # default --max: refresh is refused after this, OVERDUE is logged
+REFRESH_SEC=300       # run's background refresh interval
+MAX_ACTIVE=2          # executors working on a task at the same time
+TICK_DAY_MIN=15
+TICK_NIGHT_MIN=30
+TICK_IDLE_MIN=60
+IDLE_AFTER_MIN=180    # no task for this long -> TICK_IDLE_MIN
+TICK_PAUSED_MIN=60
+NIGHT_FROM=1          # local hour, inclusive
+NIGHT_TO=8            # local hour, exclusive
+TZ_OFFSET_SEC=        # local time for hours, days and nights: seconds east of UTC; empty: this machine's own (3.0.71)
+TZ_LABEL=             # its name in what Flarmony writes ("Istanbul"); empty: this machine's own zone name
+WORKING_TTL_MIN=1440  # a "working" executor older than this no longer takes a slot
+MACMINI_WEEK_HOURS=5
+DAILY_TASK_CAP=0      # tasks a project may start per local day (0 = no cap: work as long as there is approved work)
+DISPATCH_SEC=120      # launchd runs `flarmony dispatch` this often (headless projects)
+QUEUE_MAX=3           # tasks a project may have ahead (queued + next_prompt.md + the one in progress)
+ASK_HOUR=10           # local hour the Flarmony app opens the owner's open questions (display only)
+USAGE_DAYS=7          # days `flarmony usage` sums
+SESSION_MAX_HOURS=2   # an interactive session older than this is restarted at its first idle moment (fresh context)
+RUN_FAILS_MAX=3       # headless runs that fail at once in a row before dispatch stops retrying (the app warns)
+REVIEWER_HOURS="0,2,4,6,8-23"            # local hours the scheduled reviewers run (to name the next run)
+REVIEWER_LABELS=""                       # short names in run ids, "web=WB api=AP": "WB Reviewer - 3 - 14.11.2026"; none: the name in capitals
+TASK_MAX_MIN=90                           # the reviewer sizes tasks to finish within this (review shows it)
+USAGE_HOLD_MIN=30                         # Claude's usage-limit message without a reset time: try again after this long
+NET_HOLD_MIN=10                           # a run that could not reach Claude's API (no network): every run waits this long
+REVIEWER_LOCAL_MODEL=opus                 # the model of the reviewers that run on this Mac (the cloud tasks used Opus too)
+REVIEWER_SKIP_EMPTY=on                    # a reviewer turn whose review says "quick yes" starts no Claude session (3.0.75)
+REVIEWER_SKIP_LOG_H=6                     # such skipped turns are logged when the verdict changes or once in this many hours
+WSL_HOLD_IDLE_SEC=300                     # WSL: the distribution stays up this long after the last run or reviewer (3.0.78)
+REVIEW_FIRE_GAP_SEC=600                   # at most one automatic reviewer start per project in this time
+REVIEWER_BUSY_SEC=2700                    # a reviewer run that started and has not ended counts as going this long
+FIRE_BETA="experimental-cc-routine-2026-04-01"   # the scheduled-task /fire endpoint's beta header
+QUOTA=off                                 # on: read Claude's 5-hour and weekly limits with Claude Code's own login (an undocumented endpoint)
+QUOTA_SEC=300                             # at most this often (dispatch and the app ask; 429 waits 15 min)
+QUOTA_KEYCHAIN="Claude Code-credentials"  # the Keychain item Claude Code keeps its login in
+QUOTA_URL="https://api.anthropic.com/api/oauth/usage"   # what claude.ai's usage page and Claude Code's /usage show
+QUOTA_CAL_MIN=15                          # a closed 5-hour window calibrates the per-project estimate from this % on
+PILOT=on                 # new work slows down near Claude's limits (`flarmony pilot` overrides these for this Mac)
+PILOT_RESERVE=20         # % of the 5-hour window kept for the owner's own Claude use by day: no new task above 100 - this
+PILOT_RESERVE_NIGHT=5    # … at night (NIGHT_FROM to NIGHT_TO)
+PILOT_WEEK=off           # on: spread the weekly limit evenly to its reset (slow down when ahead, one more slot when behind)
+PILOT_WEEK_TARGET=90     # % of the weekly limit the pace aims to use by the reset
+RUN_MAX_MIN=180          # a headless run this old is stopped (RUN-OVERDUE) and its task closed as incomplete; 0 = never
+ASK_DEFAULT_HOURS=0      # 0 = never (owner's decision, 27 Nov 2026: no question is answered for them). >0: a low-risk Default after so long
+ASK_WINDOWS="9 18"       # local hours questions reach the owner (architecture §9); "" = at once. High risk and Flarmony's own: at once
+ASK_WEEKLY_MAX=0         # questions a project may bring to the owner per week; 0 = no cap (owner's decision, 27 Nov 2026: ask, they steer)
+ASK_TASK_SINCE=1796078760   # 30 Nov 2026 22:46Z, 3.0.54: since then ASK-NEW names its task (task=) when it has one
+IDLE_ASK_DAYS=3          # a project with no work this long (empty backlog and queue) asks the owner: give it work or turn it off
+REVIEW_IDLE_SEC=1800     # with the API trigger set: a project with an empty queue and an open backlog calls its reviewer
+FULL_REVIEW_HOURS=24     # a reviewer told "quick yes" this long gets one full run anyway (waiting items, new work)
+HEALTH_SEC=3600          # how often dispatch checks what Flarmony depends on (claude, quota, session files, fire, disk)
+HEALTH_DISK_GB=10        # less free disk than this is a problem (emulators and builds need room)
+ATTENTION_SEC=100        # how often dispatch turns what needs the owner (brief's alerts) into ATTENTION events (3.0.3)
+GATE_MAX_MIN=20          # a test gate running longer is stopped (GATE-TIMEOUT); it then holds nothing; 0 = never
+CI_PUSH=on               # a project with a CI record (flarmony project ci) is pushed once a night: its last tested commit (3.0.60)
+CI_PUSH_MAX_MIN=15       # a nightly push (its pre-push hooks too) running longer is stopped (CI-PUSH-TIMEOUT); 0 = never
+CI_WAIT_MIN=120          # a pushed commit with no run of its workflow after this long: CI-NORUN
+CI_POLL_SEC=300          # how often dispatch asks GitHub (gh) about a pushed commit's run
+CI_SETUP_FIRST=on        # no .github/workflows file on a project's main branch and nothing else to do: its reviewer runs in full to put "CI setup" first
+SELFTEST_MAX_MIN=40      # a self-test (the suite on this Mac's /bin/bash, Swift typecheck) running longer is stopped
+DRILL_MONTHLY=on         # the 1st of every month, 03:00–06:00: a drill with the local reviewer (architecture §8)
+LOG_MAX_MB=20            # events.log above this keeps its last LOG_KEEP_DAYS days; older lines go to events.log.old
+LOG_KEEP_DAYS=30
+GUARD=on                 # headless runs get the PreToolUse guard (architecture §5): secrets, other projects, guard_deny.txt
+PROTECT_SANDBOX=on       # the OS sandbox also denies writing the project's protected files (3.0.41); off: as in 3.0.40
+AUDIT_AI=on              # a project's auditor may be an AI (project set <p> auditor); off: dispatch never starts one (tests)
+AUDIT_PCT=5              # the share of a project's accepted tasks its auditor rates, percent, unless the project sets its own (3.0.99)
+AUDIT_TRIES=2            # audits the AI may try on one task before the owner rates it
+AUDIT_OZET_WAIT_MIN=120  # a fresh pick waits this long for the reviewer's summary for the owner before the AI audits it
+APP_UPDATE=on            # the dispatch rebuilds the owner's Flarmony.app when a release changed it (3.0.35)
+AUTO_SETUP=on            # project add: headless, the reviewer on this Mac sets the project up and asks in the app (3.0.42)
+NEW_PROJECT_DIR=         # project new: the folder new projects are made in (empty: the home folder)
+EXECUTOR_DEFAULT=claude  # a new project's executor: claude, codex or agy (3.0.85; agy since 3.0.99)
+REVIEWER_DEFAULT=claude  # a new project's reviewer on this machine: claude or codex (3.0.85)
+SECTION_UPDATE=on        # Flarmony keeps its own section of each project's CLAUDE.md current itself, while the project is idle (3.0.70)
+CODEX_READ_SCOPE=required  # Codex's read-only runs read only their folder, or do not start (3.0.56); auto: else -s read-only; off: -s read-only
+CODEX_WRITE_SCOPE=required  # a Codex run that writes gets the write profile (its project; the state but not its settings), or does not start (M2); off: the old sandbox, all of the state writable
+# ---- end of the policy defaults
+# policy.conf overrides them. It is read as data, never run as code (2.5.1): KEY=value or KEY="value", an optional
+# "# comment" after it; any other line is skipped here and reported by `flarmony config check` (and doctor, health).
+policy_load() {  # policy_load <file>
+  local line k v
+  [ -f "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"; line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in [A-Z]*=*) ;; *) continue ;; esac
+    k="${line%%=*}"; v="${line#*=}"
+    case " $POLICY_KEYS " in *" $k "*) ;; *) continue ;; esac   # only the settings above, never PATH, HOME, STATE…
+    case "$v" in
+      \"*) v="${v#\"}"; v="${v%%\"*}" ;;
+      *) v="${v%%[[:space:]]*}" ;;
+    esac
+    printf -v "$k" '%s' "$v"
+  done < "$1"
+}
+POLICY_KEYS="$(sed -n '/^# Policy defaults/,/^# ---- end of the policy defaults/s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ROOT/bin/flarmony" | tr '\n' ' ')"
+policy_load "$CONF_DIR/policy.conf"
+# The questions file follows the owner's name (3.0.68): Ada → ASK_ADA.md, the default Owner → ASK_OWNER.md.
+[ -n "$ASK_FILE" ] || ASK_FILE="ASK_$(printf '%s' "$OWNER_NAME" | LC_ALL=C tr -c 'A-Za-z0-9' '_' | LC_ALL=C tr '[:lower:]' '[:upper:]').md"
+
+
+# The functions live in lib/ (one file per part, loaded in name order). A copy of this script works only with its lib/.
+LIB="$ROOT/lib"
+[ -d "$LIB" ] || { echo "flarmony: $LIB is missing (bin/flarmony needs the lib folder beside it)" >&2; exit 2; }
+for _m in "$LIB"/[0-9][0-9]-*.sh; do
+  # shellcheck source=/dev/null
+  . "$_m"
+done
+unset _m
+# What policy.conf leaves empty follows the owner and the machine (3.0.71): the decisions file the owner's language,
+# the time zone this machine's own (a mounted view: the Mac's, from its platform record).
+[ -n "$DECISIONS_FILE" ] || { if ask_tr; then DECISIONS_FILE=KARARLAR.md; else DECISIONS_FILE=DECISIONS.md; fi; }
+tz_settle
+# the folders of the interpreters an npm-installed AI tool needs (3.0.85, kept by `init` and `scheduler install`): after
+# the PATH this has (the dispatch job's), never before it; plain folder names only
+if [ -f "$STATE/guard/path.extra" ]; then
+  _px="$(head -n 1 "$STATE/guard/path.extra" 2> /dev/null)"
+  case "$_px" in ""|*[!A-Za-z0-9_./:@+-]*) ;; *) PATH="$PATH:$_px" ;; esac
+  unset _px
+fi
+
+# ---------------------------------------------------------------------------------------------------- main
+
+cmd="${1:-help}"
+[ $# -gt 0 ] && shift
+# A mounted view (cloud reviewer, bin/flarmony-mnt) may read and write files, but never start or hold anything.
+if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
+  case "$cmd" in
+    run|acquire|refresh|release|dispatch|stop|launchd|tick|task|_run-ended|_gate-ended|_ci-push|resident|project|mode|_session-start|_session-ended|_selftest-run|_preview-ended|_awake|scheduler|init|_audit-ended|_appraise-ended|_app-ended|_wsl-hold)
+      die "'$cmd' is not allowed from a mounted view (use: brief, status, review, asks, progress, events, lock, report, usage, quota, timeline, tasks, digest, lessons, health, pilot, stats, drill status, selftest request|status)" ;;
+    selftest) [ "${1:-}" = run ] && die "'selftest run' is not allowed from a mounted view (use: selftest request)" ;;
+    sandbox-probe) [ "${1:-}" = _run ] && die "'sandbox-probe _run' is not allowed from a mounted view (use: sandbox-probe request)" ;;
+  esac
+fi
+case "$cmd" in
+  tick) cmd_tick ${1+"$@"} ;;
+  task) cmd_task ${1+"$@"} ;;
+  acquire) cmd_acquire ${1+"$@"} ;;
+  refresh) cmd_refresh ${1+"$@"} ;;
+  release) cmd_release ${1+"$@"} ;;
+  run) cmd_run ${1+"$@"} ;;
+  lock) cmd_lock ;;
+  resident) cmd_resident ${1+"$@"} ;;
+  budget) cmd_budget ${1+"$@"} ;;
+  status) cmd_status ;;
+  brief) cmd_brief ;;
+  snapshot) cmd_snapshot ;;
+  project) cmd_project ${1+"$@"} ;;
+  progress) cmd_progress ${1+"$@"} ;;
+  events) cmd_events ${1+"$@"} ;;
+  mode) cmd_mode ${1+"$@"} ;;
+  dispatch) cmd_dispatch ${1+"$@"} ;;
+  stop) cmd_stop ${1+"$@"} ;;
+  _run-ended) cmd_run_ended ${1+"$@"} ;;
+  _gate-ended) cmd_gate_ended ${1+"$@"} ;;
+  _ci-push) cmd_ci_push ${1+"$@"} ;;
+  revert) cmd_revert ${1+"$@"} ;;
+  pilot) cmd_pilot ${1+"$@"} ;;
+  tasks) cmd_tasks ${1+"$@"} ;;
+  work) cmd_work ${1+"$@"} ;;
+  stats) cmd_stats ${1+"$@"} ;;
+  drill) cmd_drill ${1+"$@"} ;;
+  selftest) cmd_selftest ${1+"$@"} ;;
+  preview) cmd_preview ${1+"$@"} ;;
+  _preview-ended) cmd_preview_ended ${1+"$@"} ;;
+  backup) cmd_backup ${1+"$@"} ;;
+  _selftest-run) cmd_selftest_run ${1+"$@"} ;;
+  _log-release) cmd_log_release ${1+"$@"} ;;
+  lessons) cmd_lessons ${1+"$@"} ;;
+  digest) cmd_digest ${1+"$@"} ;;
+  health) cmd_health ${1+"$@"} ;;
+  launchd) cmd_launchd ${1+"$@"} ;;
+  scheduler) cmd_scheduler ${1+"$@"} ;;
+  platform) cmd_platform ;;
+  init) cmd_init ${1+"$@"} ;;
+  _awake) cmd_awake ${1+"$@"} ;;
+  review) cmd_review ${1+"$@"} ;;
+  usage) cmd_usage ${1+"$@"} ;;
+  quota) cmd_quota ${1+"$@"} ;;
+  timeline) cmd_timeline ${1+"$@"} ;;
+  session) cmd_session ${1+"$@"} ;;
+  reviewer) cmd_reviewer ${1+"$@"} ;;
+  _session-start) cmd_session_start ${1+"$@"} ;;
+  _session-ended) cmd_session_ended ${1+"$@"} ;;
+  asks) cmd_asks ${1+"$@"} ;;
+  msg) cmd_msg ${1+"$@"} ;;
+  limit) cmd_limit ${1+"$@"} ;;
+  agents) cmd_agents ${1+"$@"} ;;
+  motors) cmd_motors ${1+"$@"} ;;
+  report) cmd_report ${1+"$@"} ;;
+  doctor) cmd_doctor ;;
+  config) cmd_config ${1+"$@"} ;;
+  _guard) cmd_guard ${1+"$@"} ;;
+  _asks-written) cmd_asks_written ${1+"$@"} ;;
+  _guard-settings) need_proj "${1:-}"; case "${2:-}" in reviewer) guard_settings "$1" "" reviewer ;; *) guard_settings "$1" ;; esac; echo ;;
+  halt) cmd_halt ${1+"$@"} ;;
+  resume) cmd_resume ${1+"$@"} ;;
+  queue) cmd_queue ${1+"$@"} ;;
+  diff) cmd_diff ${1+"$@"} ;;
+  score) cmd_score ${1+"$@"} ;;
+  _second-ended) cmd_second_ended ${1+"$@"} ;;
+  _reviewer-local-ended) cmd_reviewer_local_ended ${1+"$@"} ;;
+  _nfc) plat_nfc ;;   # stdin with composed letters (3.0.66; tests)
+  rate) cmd_rate ${1+"$@"} ;;
+  auditor) cmd_auditor ${1+"$@"} ;;
+  _audit-ended) cmd_audit_ended ${1+"$@"} ;;
+  _codex-writescope) cmd_codex_writescope ;;
+  _agy-probe) cmd_agy_probe ${1+"$@"} ;;
+  _agy-tools) cmd_agy_tools ${1+"$@"} ;;
+  _agy-guard) cmd_agy_guard ${1+"$@"} ;;
+  _agy-after) cmd_agy_after ${1+"$@"} ;;
+  appraise) cmd_appraise ${1+"$@"} ;;
+  sandbox-probe) cmd_sandbox_probe ${1+"$@"} ;;
+  _appraise-ended) cmd_appraise_ended ${1+"$@"} ;;
+  app) cmd_app ${1+"$@"} ;;
+  _app-ended) cmd_app_ended ${1+"$@"} ;;
+  _wsl-hold) cmd_wsl_hold ;;
+  perms) cmd_perms ${1+"$@"} ;;
+  version) version_line ;;
+  _fmt) fmt_local "${1:?epoch}"; echo ;;
+  _week) week_start "${1:?epoch}" ;;
+  _reset) reset_epoch "${1:?message}" ;;
+  _limitline) limit_line "${1:?log}" ;;
+  _render) need_proj "${1:-}"; render_prompt "$1" "$CONF_DIR/rollout/$1/${2:?file}" ;;
+  migrate) cmd_migrate ${1+"$@"} ;;
+  help|-h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

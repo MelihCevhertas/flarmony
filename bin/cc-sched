@@ -1,0 +1,4 @@
+#!/bin/bash
+# The old name of bin/flarmony (cc-sched, before 2.0.0). It stays until every project has moved to the Flarmony
+# names (flarmony doctor lists the ones that have not); `flarmony migrate --finish` then removes it.
+exec /bin/bash "$(dirname "$0")/flarmony" "$@"

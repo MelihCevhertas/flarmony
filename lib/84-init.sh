@@ -1,0 +1,87 @@
+# shellcheck shell=bash
+# Part of flarmony (sourced by bin/flarmony; see its header). init.
+
+# ---- a new Mac or Linux machine (2.7.1, plan task 38): `flarmony init` after the repo is in place (install.sh
+# clones it). It makes the state folder, checks the motors (claude, codex), installs the dispatch job (and the subagents of
+# agents/ where this folder has one: the owner's own; the public tree has none, 3.0.102), runs
+# doctor and says what is left: the projects, their reviewer tasks, the app. Running it again changes nothing that
+# is already right. The owner's own work (projects.conf, policy.conf) comes with the repo; nothing in it is overwritten.
+cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
+  local sched=1 agents=1 app="" t0 cb cx n w rc l bd
+  [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "init runs on the machine itself (not from a mounted view)"
+  while [ $# -gt 0 ]; do
+    case "$1" in --no-scheduler) sched=""; shift ;; --no-agents) agents=""; shift ;; --app) app=1; shift ;;
+      *) die "init [--no-scheduler] [--no-agents] [--app]" ;; esac
+  done
+  t0="$(date +%s)"
+  echo "Flarmony $VERSION on $(plat_os): $ROOT"
+  mkdir -p "$STATE" || die "cannot make $STATE"; echo "OK    state: $STATE"
+  [ -f "$PROJECTS" ] || { : > "$PROJECTS"; echo "OK    projects: a new, empty $PROJECTS"; }
+  n="$(proj_names | grep -c .)"; [ "$n" -gt 0 ] && echo "OK    projects: $n registered ($(proj_names | tr '\n' ' ' | sed 's/ $//'))"
+  # the motors (M1, architecture §6): each one found and its login. The dispatch job goes in when at least one is found
+  # (Codex alone too: "left to do" then says what still needs Claude Code); with none, nothing could ever run
+  local found=""
+  if cb="$(claude_bin)"; then echo "$cb" > "$STATE/claude_bin"; echo "OK    claude: $cb ($(motor_login_text claude))"; found=1
+  else echo "WARN  claude not found: install Claude Code and log in once (claude), then run flarmony init again"; fi
+  if cx="$(codex_bin 2>/dev/null)"; then echo "OK    codex: $cx ($(motor_login_text codex); a project's tasks, reviewer, second opinion or audit, where chosen)"; found=1
+  else echo "INFO  codex not found: Claude Code runs the tasks, the owner rates the weekly picks (that is fine)"; fi
+  [ -n "$found" ] || sched=""
+  # an npm-installed one needs its interpreter (node) where the dispatch job runs (3.0.85)
+  w="$(motor_path_record)"; [ -n "$w" ] && echo "OK    the dispatch job finds node (or the interpreter an AI tool needs) in: $w"
+  # installed and running (W1, 5 Dec: unit files that systemctl could not start were "already installed" the next time)
+  if [ -n "$sched" ]; then
+    if sched_installed && sched_current && sched_active; then echo "OK    dispatch job: $(sched_file) (already installed, running)"
+    else
+      w="$( ( cmd_scheduler install ) 2>&1 | tail -n 1)"
+      if sched_installed && sched_active; then echo "OK    dispatch job: $(sched_file) (every ${DISPATCH_SEC}s)"
+      else echo "ERROR dispatch job not running: ${w:-flarmony scheduler install}"; fi
+    fi
+  else echo "SKIP  dispatch job (--no-scheduler, or neither claude nor codex found)"; fi
+  bd="$(init_path)"
+  if [ -n "$agents" ] && [ -d "$ROOT/agents" ]; then
+    if ( cmd_agents install ) > /dev/null 2>&1; then echo "OK    subagents: in ${FLARMONY_AGENTS_DIR:-$HOME/.claude/agents}"
+    else echo "WARN  subagents not copied: flarmony agents install"; fi
+  fi
+  # the app (3.0.75, the public install: install.sh --app): built from source into ~/Applications and opened. Only when
+  # asked: build.sh stops a running Flarmony app first (the self-test's install runs without it)
+  if [ -n "$app" ]; then
+    w="$(plat_app_build "$STATE/app-build.log")"; rc=$?
+    if [ "$rc" = 0 ]; then echo "OK    app: built and opened"; app=built
+    elif [ "$rc" = 2 ] && [ "$w" = "macOS only" ]; then echo "SKIP  app: macOS only"
+    elif [ "$rc" = 2 ]; then echo "WARN  app not built: $w"
+    else echo "ERROR app not built: $STATE/app-build.log"; fi
+  fi
+  log_ev INIT "version=$VERSION os=$(plat_os) took=$(( $(date +%s) - t0 ))"
+  echo "--- doctor"
+  ( cmd_doctor ) | grep -v '^OK ' || true
+  echo "--- left to do"
+  # what keeps the loop from running (W1: "left to do" was empty after an ERROR, and named no Claude Code to install)
+  while IFS= read -r l; do
+    [ -n "$l" ] && echo "- ${l%%|*}: ${l#*|}"
+  done <<EOF_LB
+$(loop_blockers)
+EOF_LB
+  case ":$PATH:" in
+    *":$bd:"*) ;;
+    *) echo "- flarmony on your PATH: echo 'export PATH=\"$bd:\$PATH\"' >> $(init_rc_file), then open a new terminal (until then: $bd/flarmony)" ;;
+  esac
+  [ "$n" -gt 0 ] || echo "- add each project: flarmony project add <name> --path <folder> (it sets itself up: its reviewer asks you in the app)"
+  [ "$(plat_os)" = macos ] && [ "$app" != built ] && echo "- the app: $ROOT/macapp/build.sh"
+  echo "INIT DONE in $(( $(date +%s) - t0 ))s"
+}
+
+init_path() {  # `flarmony` on the PATH (W1, 5 Dec: after install.sh the README's next command was "command not found"):
+  # a small launcher in ~/.local/bin (FLARMONY_BIN_DIR), never over someone else's file; prints the folder
+  local d="${FLARMONY_BIN_DIR:-$HOME/.local/bin}" f
+  f="$d/flarmony"
+  if [ -e "$f" ] && ! grep -q '^# written by flarmony init' "$f" 2> /dev/null; then
+    echo "WARN  $f is not Flarmony's launcher: left as it is" >&2
+  elif mkdir -p "$d" 2> /dev/null && printf '#!/bin/bash\n# written by flarmony init: runs the flarmony in %s\nexec /bin/bash "%s" "$@"\n' "$ROOT" "$SELF" > "$f" && chmod +x "$f"; then
+    echo "OK    command: $f" >&2
+  else echo "WARN  could not write $f: call $SELF by its path" >&2; fi
+  echo "$d"
+}
+# shellcheck disable=SC2088  # the file is named for the owner to read, with its ~
+init_rc_file() {  # the file a login shell of the owner's reads its PATH from
+  case "${SHELL:-}" in */zsh) echo '~/.zprofile' ;; */bash) if [ "$(plat_os)" = macos ]; then echo '~/.bash_profile'; else echo '~/.bashrc'; fi ;; *) echo '~/.profile' ;; esac
+}

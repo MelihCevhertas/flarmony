@@ -1,0 +1,6 @@
+# Sandbox permissions (3.0.22, lib/86-permissions.sh): commands that are never granted as "command" requests.
+# Read by the command's own name: /bin/bash is bash (3.0.23).
+# runs: a command that runs anything it is given (a shell, an interpreter, a launcher): never granted at all.
+# wide: a command granted only with its sub-command and fixed arguments, never with a final " *" (3.0.23).
+runs bash sh zsh dash fish ksh tcsh csh env sudo su doas eval exec xargs python python3 node ruby perl php osascript open nohup time nice command builtin source . xcrun caffeinate timeout gtimeout watch script screen tmux ssh sandbox-exec arch stdbuf npx bunx uvx deno bun lua awk gawk
+wide launchctl crontab rm mv cp chmod chown kill pkill docker git find uv npm pnpm yarn make

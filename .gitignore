@@ -1,0 +1,11 @@
+.deliv-*.tgz
+.policy.conf.bak-*
+.next/
+.build/
+.DS_Store
+.xfer/
+test/.coverage-missed
+# your own setup: never tracked (policy.conf.example shows the settings)
+policy.conf
+projects.conf
+/rollout/*/

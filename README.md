@@ -1,0 +1,241 @@
+# Flarmony
+
+A scheduler for unattended AI coding agents on your own Mac (Linux and Windows through WSL 2: experimental). For each of your projects, an AI **reviewer** plans the
+work and writes task prompts, an **executor** (headless Claude Code) carries out one task at a time, and Flarmony
+runs the loop: it starts them, keeps them out of each other's way, runs the project's tests after every task, stops
+anything that touches production, secrets or another project, and brings every decision that is yours to you as a
+question — in a menu-bar app on the Mac (a desktop app on Windows and Linux) and a morning digest.
+
+It was built by one developer for his own projects and runs his work every day. It is published as it is: opinionated,
+macOS first, with honest limits (SECURITY.md).
+
+- **macOS 13+**: supported (the core, the app, the installer).
+- **Linux**: experimental: the core and its tests run (systemd user timer); the desktop app (`desktop/`, Flutter) has
+  not been run on a real Linux desktop yet.
+- **Windows**: experimental: the core runs in WSL 2 (a Windows scheduled task starts it); the desktop app (`desktop/`)
+  has not been run on a real Windows machine yet.
+
+## How it works
+
+```
+ you ──answers──▶ questions file ◀──asks── reviewer (AI, hourly or when work waits)
+                                             │ writes prompts
+                                             ▼
+                                   queue/ ──▶ executor (headless Claude Code, one task at a time per project)
+                                             │ commits + report
+                                             ▼
+                   test gate ── guard (before every tool call) ── secret and protected-file checks
+                                             │
+                                             ▼
+                               reviewer accepts or turns back ──▶ next prompt
+```
+
+- **No daemon**: launchd runs `flarmony dispatch` every two minutes; all state is plain files in `~/.flarmony-state`
+  (ARCHITECTURE.md).
+- **The guard**: a Claude Code PreToolUse hook that blocks writes to protected files (migrations and the like) unless
+  the task names them, another project's paths, production and deploy commands, secret files, and Flarmony's own
+  controls. An optional OS sandbox per project (`flarmony project set <p> sandbox on`).
+- **One heavy step at a time**: builds, emulators and test runs of different projects queue on one lock.
+- **Your limits**: runs on your Claude subscription; the pilot slows new work near the 5-hour and weekly windows.
+- **Nothing ships by itself**: executors never push, tag or deploy. With CI set up, Flarmony pushes the last tested
+  commit once a night and turns a red run into a fix task. Deploys come only from your own tags.
+- **The app**: what each project is doing, its questions, its tasks with their diffs and reasons, the audit,
+  settings. In English or Turkish (`ASK_LANG`).
+
+## Requirements
+
+- macOS 13 or later, `git`, `/bin/bash` (the system's 3.2 is what it is written for)
+- [Claude Code](https://docs.claude.com/en/docs/claude-code), logged in once (`claude`): the executor and the
+  reviewer, unless you let Codex do either (`flarmony motors` shows which tool does what)
+- Xcode Command Line Tools for the app (`xcode-select --install`)
+- Linux and WSL 2: `git`, `curl`, and for Claude Code's sandbox `bubblewrap` and `socat`
+  (`sudo apt install git curl bubblewrap socat`); on Linux a systemd user session (on a server: `loginctl enable-linger`)
+- Optional: GitHub CLI `gh` (CI and backups); Codex (the ChatGPT app's `codex`, or the Codex CLI) or the Antigravity
+  CLI for any role a project gives it (tasks, reviewer, second opinions, the audit), Codex for project appraisals
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
+```
+
+or, to read it first:
+
+```sh
+git clone https://github.com/MelihCevhertas/flarmony.git ~/flarmony
+bash ~/flarmony/install.sh --app
+```
+
+`install.sh` clones the repository into `~/flarmony` and runs `flarmony init`: the state folder, the Claude Code check
+(installed and logged in), the dispatch job (and that it runs), the `flarmony` command in `~/.local/bin`,
+`doctor`, and with `--app` the app (built from source into `~/Applications` and opened; macOS only). Running it again
+changes nothing that is already right. Its last part, "left to do", says what still keeps the loop from running, with
+the command for each (for example the line that puts `~/.local/bin` on your PATH). Flarmony installs no Claude Code
+subagents or skills of its own into `~/.claude`: your executors use the ones you keep there.
+
+### Windows (WSL 2, experimental)
+
+In PowerShell: `wsl --install` (Ubuntu), restart, open Ubuntu. Then, inside Ubuntu:
+
+```sh
+sudo apt update && sudo apt install -y git curl bubblewrap socat
+curl -fsSL https://claude.ai/install.sh | bash      # Claude Code, then log in once: claude
+curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh
+```
+
+Keep Flarmony and your projects on WSL's own disk (`~/…`), not under `/mnt/c`. The dispatch job is a Windows scheduled
+task ("Flarmony dispatch (Ubuntu)") that starts WSL every two minutes with no window, because WSL stops a distribution
+that has no session open even when systemd runs in it; Windows is kept awake while a task runs. WSL 1 has no sandbox for
+Claude Code: `wsl --set-version Ubuntu 2`.
+
+## Your first project
+
+```sh
+flarmony project add myapp --path ~/code/myapp
+```
+
+The project sets itself up: its reviewer starts on this Mac, reads the project, writes its handoff and backlog, and
+asks you what it needs in the app. Answer there (choose an option, add to it, press Send). From then on it works on its
+own and asks whenever something is yours to decide. `flarmony help` lists the options of `project add` (ports,
+emulator, priority).
+
+Useful next steps:
+
+- `flarmony project gate myapp --set "flutter test"`: the test gate run after every task
+- `flarmony project set myapp sandbox on`: the OS sandbox for its runs
+- `flarmony project ci myapp --set you/myapp`: CI — the night push and reading the GitHub Actions run
+- `flarmony doctor`: everything Flarmony depends on, checked
+
+## Settings
+
+Your settings live in `~/flarmony/policy.conf` (not tracked by git; start from `policy.conf.example`). It is read as
+data, never run. A few:
+
+| Setting | Default | |
+|---|---|---|
+| `OWNER_NAME` | `Owner` | who the questions are for; the questions file is `ASK_<NAME>.md` |
+| `ASK_LANG` | `English` | the language of the questions, the digest and the app (`English`, `Turkish`) |
+| `TZ_OFFSET_SEC`, `TZ_LABEL` | the machine's | the time zone of the windows and the night |
+| `ASK_WINDOWS` | `9 18` | the hours questions reach you (high-risk ones at once) |
+| `NIGHT_FROM`, `NIGHT_TO` | `1`, `8` | the night: CI pushes, scheduled appraisals |
+| `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: a local estimate |
+| `REVIEWER_SKIP_EMPTY` | `on` | a reviewer turn with nothing to do starts no Claude session |
+| `AUDIT_PCT` | `5` | the share of a project's accepted tasks its auditor rates, unless the project sets its own |
+
+`flarmony config check` validates the file. Projects are in `projects.conf` (also untracked), written by
+`flarmony project add`.
+
+## Which AI tool does what
+
+Each project chooses, on its Settings tab (or with `flarmony project set <p> …`), which AI tool found on the machine
+does each of its roles. The Settings page lists the tools found, their logins and what each does now.
+
+| Role | Claude Code | Codex | Antigravity CLI |
+|---|---|---|---|
+| Tasks (`executor`) | yes, with Flarmony's guard | yes, without it (its sandbox only) | yes, with Flarmony's guard in its hook |
+| Reviewer (`reviewer`, on this machine) | yes | yes, without the guard | no |
+| Second opinion on risky tasks (`second`) | yes, no tool | yes, read-only | yes, no tool |
+| Audit (`auditor`) | yes, no tool | yes, read-only | yes, no tool, its own model |
+| A project's appraisal | no | yes | no |
+
+- **The audit**: a share of each project's accepted tasks (`flarmony project set <p> audit 1|2|5|10|20|50|100`,
+  percent; `AUDIT_PCT`, 5, by default) is picked as they are accepted and rated good, ok or bad by that project's
+  auditor: you, or an AI (`flarmony project set <p> auditor owner|claude|codex|agy|off`). Your rating always wins; an
+  AI's bad becomes a question for you. A new project has no auditor until you choose one.
+- **Second opinions** on risky tasks (protected files, top priority, no model line): `flarmony project set <p> second
+  off|claude|codex|agy`. Codex reads the project read-only; Claude Code and the Antigravity CLI get the task's prompt,
+  commits and diff in their prompt and can use no tool.
+- **A project's appraisal** (Codex): a score out of 100 on nine criteria (task success, work that came back, test gate,
+  test depth, CI, security, code health, documents, output quality; `rollout/project_ruler.md`), from the project's
+  Settings tab ("Appraise", or every 7, 14 or 30 days at night). **This sends the project's code to Codex (OpenAI).**
+  Files that may hold secrets or data, generated folders and files over 1 MB are left out (SECURITY.md).
+
+Codex has no guard that stops a step before it runs. Choosing it for a project's tasks or reviewer is your consent for
+that project: the app asks before it sets it, and doctor says so. Do not choose it where the project's folder holds
+production data.
+
+Under its permission profile, a Codex run writes its project and Flarmony's state folder. It only reads the project
+settings and Flarmony's code, and it cannot read your other projects. Flarmony checks once that your Codex version
+holds the profile; if it does not, no Codex run starts.
+
+## Antigravity CLI (optional)
+
+With the Antigravity CLI (`agy`) installed and signed in, it can run a project's tasks:
+`flarmony project set <p> executor agy`. Its runs carry Flarmony's guard in agy's own hook, without touching your
+`~/.gemini` settings or the project's `.agents/` folder. Before the first run on a new agy version, Flarmony makes one
+short test run to check that the hook runs and stops a call (`flarmony _agy-probe`); until it passes, no task starts on
+agy. A project in Claude Code's sandbox (`project set <p> sandbox on`) does not run on agy.
+
+As an auditor or a second opinion, agy runs in an empty temporary folder whose hook denies every call: it gets the
+input in its prompt and can use no tool. It runs on its own default model.
+
+### Codex alone
+
+Flarmony installs without Claude Code. With Codex installed and logged in (`codex login`), `flarmony init` sets up
+the dispatch job and lists what is left. To have new projects run on Codex alone, put these in `policy.conf`:
+
+```
+EXECUTOR_DEFAULT=codex
+REVIEWER_DEFAULT=codex
+```
+
+A project you add then sets itself up on Codex, with its reviewer on this machine. For a project you already have:
+`flarmony reviewer runner <p> local`, `flarmony project set <p> executor codex`, `flarmony project set <p> reviewer
+codex`. Each run is kept to the project by Codex's permission profile, not by a guard before each step: read
+SECURITY.md first. If you installed Codex with npm, run `flarmony init` (or `flarmony scheduler install`) from a
+terminal where `codex` works, so the dispatch job finds `node`.
+
+## Updating
+
+```sh
+~/flarmony/tools/update.sh            # the newest release tag from GitHub, staged in .next and self-tested
+~/flarmony/tools/promote.sh <id>      # the id update.sh printed, once its self-test passed: the release goes live
+~/flarmony/tools/rollback.sh v<x.y.z> # back to an earlier release
+```
+
+A release goes live only after its self-test (the whole test suite, on your machine's own bash) has passed. The app
+follows the live release by itself.
+
+## Everyday commands
+
+| Command | |
+|---|---|
+| `flarmony status` | every project in one screen |
+| `flarmony asks` / `flarmony asks answer <p> <Qn> "<text>"` | open questions / an answer from the terminal |
+| `flarmony digest` | the morning digest: plain text, short, for you to send wherever you read it |
+| `flarmony score --days 30` | the score card: tasks done, accepted, came back, shipped |
+| `flarmony halt` / `flarmony resume` | stop everything / go on |
+| `flarmony mode <p> headless\|off` | a project's mode |
+| `flarmony queue <p>` / `flarmony queue move <p> <task> <pos>` | its queue |
+| `flarmony diff <p> <task>` | what a task changed |
+| `flarmony doctor`, `flarmony health` | checks |
+| `flarmony motors` | the AI tools here (found, logged in, a guard or not) and each project's executor, reviewer, auditor |
+| `flarmony help` | everything |
+
+Answering away from the machine: Flarmony has no phone app and sends nothing by itself. The digest is text you can
+have sent by your own scheduler; an answer given in a chat that can run commands on this machine is recorded with
+`flarmony asks answer --from-chat <project> <Qn> "<text>"` (the app shows it as answered from the chat).
+
+## Files
+
+| | |
+|---|---|
+| `bin/flarmony`, `lib/` | the scheduler (bash 3.2) |
+| `bin/flarmony-mnt` | the same for a mounted view (a cloud reviewer, a chat) |
+| `macapp/` | the app (SwiftUI, built with `macapp/build.sh`) |
+| `rollout/` | the reviewer's prompts, the guard's rules, the project ruler; `rollout/<project>/` is generated |
+| `desktop/` | the desktop app for Windows and Linux (Flutter; see desktop/README.md) |
+| `skills/` | the reviewer-executor skill (a description of the loop for a reviewer chat) |
+| `tools/` | releases: update, next, promote, rollback; the maintainer's lint, checks and coverage |
+| `test/` | the test suite (`bash test/run_tests.sh`, about 20 minutes) and the self-test |
+| `~/.flarmony-state/` | the state (`events.log`, see EVENTS.md) |
+| `<project>/.flarmony-reports/` | per project: reports, backlog, questions, decisions, queue |
+
+## Documents
+
+ARCHITECTURE.md (the decisions it rests on), SECURITY.md (threat model and known limits), EVENTS.md (the event log),
+docs/FAULTS.md (fault scenarios and their tests), CHANGELOG.md.
+
+## License
+
+MIT (LICENSE).

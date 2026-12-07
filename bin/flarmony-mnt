@@ -1,0 +1,13 @@
+#!/bin/bash
+# flarmony for a cloud session (a scheduled reviewer) that sees this Mac's connected folders as ~/mnt/<folder name>
+# through the Claude desktop app. Needs ~/flarmony, ~/.flarmony-state and the project folders connected. Read-mostly:
+# flarmony refuses to start, hold or change anything from here (see the mounted-view guard in bin/flarmony).
+# A task set up before 2.1.0 sees the state as ~/mnt/.flarmony (or ~/mnt/.cc-locks) and the code as ~/mnt/cc-sched:
+# the first of these that is connected is used.
+M="${FLARMONY_MNT:-$HOME/mnt}"
+S="$M/.flarmony-state"
+for d in "$M/.flarmony-state" "$M/.flarmony" "$M/.cc-locks"; do [ -d "$d" ] && { S="$d"; break; }; done
+C="$M/flarmony"
+for d in "$M/flarmony" "$M/cc-sched"; do [ -d "$d" ] && { C="$d"; break; }; done
+export FLARMONY_STATE_DIR="$S" FLARMONY_CONF_DIR="$C" FLARMONY_MOUNT_ROOT="$M"
+exec /bin/bash "$C/bin/flarmony" "$@"

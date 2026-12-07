@@ -1,0 +1,9 @@
+# generated: by flutter pub get, flutter build, and flutter create (the platform folders; see README.md)
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+pubspec.lock
+windows/
+linux/
+macos/

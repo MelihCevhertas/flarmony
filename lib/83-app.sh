@@ -1,0 +1,186 @@
+# shellcheck shell=bash
+# Part of flarmony (sourced by bin/flarmony; see its header). app.
+
+# ---- the owner's own app at the live release (3.0.35). an outside review: the installed app reported 3.0.30 while
+# the CLI was 3.0.33, so every app change of 3.0.31–3.0.33 was only in the preview. When a release changes the app
+# (its version or its commit differs from the live tree's), the dispatch rebuilds ~/Applications/Flarmony.app with
+# macapp/build.sh --update: built beside it first and swapped in only when the build succeeded (the old one stays as
+# ~/Applications/.Flarmony.app.previous until the next update), opened again only if it was running. Only an app
+# the owner installed is kept up to date (none is installed for them). A failed build is not tried again for the same
+# release (APP-UPDATE-FAILED; doctor warns). APP_UPDATE=off leaves it to them: ~/flarmony/macapp/build.sh.
+APP_UPDATE_MAX_MIN=15
+
+app_dir() { printf '%s/app' "$STATE"; }
+
+release_sha() {  # the live tree's commit (a tested copy's .sha when it has no git of its own: .next)
+  if [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$ROOT" 2>/dev/null && pwd -P)" ]; then
+    git -C "$ROOT" rev-parse --short=10 HEAD 2>/dev/null
+  else head -n 1 "$ROOT/.sha" 2>/dev/null; fi
+}
+
+app_behind() {  # the app was built from another release than the live one: "<its version> <its commit>", else fails
+  local v c s
+  v="$(plat_app_version)"; [ -n "$v" ] || return 1
+  c="$(plat_app_commit)"; s="$(release_sha)"
+  if [ "$v" != "$VERSION" ] || { [ -n "$c" ] && [ -n "$s" ] && [ "$c" != "$s" ]; } || [ -z "$c" ]; then
+    printf '%s %s\n' "$v" "${c:--}"; return 0
+  fi
+  return 1
+}
+
+app_tend() {  # dispatch: rebuild the owner's app when the live release changed it; stop a build that hangs
+  local d pid id was want build prev ff fid
+  [ "$(plat_os)" = macos ] || return 0
+  [ "$APP_UPDATE" = on ] || return 0
+  d="$(app_dir)"
+  pid="$(kv_get "$d/current" pid 2>/dev/null)"; id="$(kv_get "$d/current" id 2>/dev/null)"
+  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
+    if [ "$(age "$d/current")" -gt $(( APP_UPDATE_MAX_MIN * 60 )) ]; then
+      kill_tree "$pid"; log_ev APP-UPDATE-TIMEOUT "id=$id after=${APP_UPDATE_MAX_MIN}m"; rm -f "$d/current"
+    fi
+    return 0
+  fi
+  [ -f "$d/current" ] && { app_ended "$id" lost; return 0; }   # it ended without telling (a restart)
+  app_reopen_tend
+  # 3.0.43 (a swap whose old app could not be put back left it to the owner): no app where it belongs but the old
+  # one beside it, and no update running: the old one goes back, and the next release's update builds it anew
+  prev="$(dirname "$(mac_app)")/.Flarmony.app.previous"
+  # only after an update that failed or stopped: an app the owner removed themselves stays removed (3.0.46); and only
+  # when that update moved the app aside itself, not after one that failed in its build (3.0.47: an older
+  # .previous, 3.0.44, came back after the owner removed the app)
+  ff="$(grep -E ' APP-UPDATE-(START|FAILED|TIMEOUT) | APP-UPDATED | APP-RESTORED ' "$LOG" 2>/dev/null | tail -n 1)"
+  case "$ff" in *" APP-UPDATE-FAILED "*|*" APP-UPDATE-TIMEOUT "*) fid="$(printf '%s\n' "$ff" | sed -n 's/.* id=\([^ ]*\).*/\1/p')" ;; *) fid="" ;; esac
+  if [ ! -e "$(mac_app)" ] && [ -d "$prev" ] && [ -n "$fid" ] && grep -q '^moved aside: ' "$d/$fid.log" 2>/dev/null; then
+    if mv "$prev" "$(mac_app)"; then log_ev APP-RESTORED "from=.Flarmony.app.previous"
+    else log_ev APP-UPDATE-FAILED "id=- rc=1 reason=the-old-app-could-not-be-put-back"; fi
+    return 0
+  fi
+  build="${FLARMONY_APP_BUILD:-$ROOT/macapp/build.sh}"
+  [ -f "$build" ] && [ -d "$(mac_app)" ] || return 0
+  was="$(app_behind)" || return 0
+  want="$VERSION $(release_sha)"
+  [ "$(head -n 1 "$d/tried" 2>/dev/null)" = "$want" ] && return 0   # this release's build failed once: The owner's call
+  mkdir -p "$d"; printf '%s\n' "$want" > "$d/tried"
+  id="$(date -u +%Y%m%dT%H%M%SZ)-$(new_token)"
+  # shellcheck disable=SC2016  # the inner script expands its own variables
+  FL_SH="$build" FL_SELF="$SELF" FL_ID="$id" \
+    nohup /bin/bash -c '/bin/bash "$FL_SH" --update; "$FL_SELF" _app-ended "$FL_ID" "$?"' > "$d/$id.log" 2>&1 < /dev/null &
+  printf 'pid=%s\nid=%s\nfrom=%s\n' "$!" "$id" "$was" > "$d/current"; printf '%s\n' "$id" > "$d/last"
+  log_ev APP-UPDATE-START "id=$id version=$VERSION sha=$(release_sha) from=$(clean "${was% *}") from_sha=$(clean "${was#* }")"
+}
+
+app_ended() {  # app_ended <id> <exit status|lost>: the log line first, then the "running" mark goes (3.0.34's order)
+  local id="$1" rc="$2" d ro
+  d="$(app_dir)"
+  # reopen= (3.0.42): yes, no (it was running and is not now: The owner opens it) or - (it was not running)
+  ro=-; grep -q '^reopened: ' "$d/$id.log" 2>/dev/null && ro=yes; grep -q '^not reopened: ' "$d/$id.log" 2>/dev/null && ro=no
+  if [ "$rc" = 0 ] && ! app_behind > /dev/null && [ "$ro" = no ]; then
+    # in place but not running again: a failed update for the owner, who finds their app closed (3.0.54; 3.0.41
+    # left it closed). The dispatch tries to open it again (app_reopen_tend); the build is not redone
+    log_ev APP-UPDATE-FAILED "id=$id rc=0 reason=not-reopened version=$VERSION sha=$(release_sha)"
+  elif [ "$rc" = 0 ] && ! app_behind > /dev/null; then log_ev APP-UPDATED "id=$id version=$VERSION sha=$(release_sha) reopen=$ro"; rm -f "$d/tried"
+  else log_ev APP-UPDATE-FAILED "id=$id rc=$(clean "$rc") reason=$(clean "$(grep -m 1 -E 'error:|not found' "$d/$id.log" 2>/dev/null | cut -c1-120)")"; fi
+  [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ] && rm -f "$d/current"
+  return 0
+}
+app_left_closed() {  # prints the time of the last update when it left the app closed (reason=not-reopened) and no
+  # APP-REOPEN result=yes came after it; else fails. A later update (START, UPDATED, RESTORED) ends it
+  local l t
+  l="$(grep -E ' APP-UPDATE-(START|FAILED|TIMEOUT) | APP-UPDATED | APP-RESTORED ' "$LOG" 2>/dev/null | tail -n 1)"
+  case "$l" in *" APP-UPDATE-FAILED "*" reason=not-reopened"*) ;; *) return 1 ;; esac
+  t="$(printf '%s\n' "$l" | sed -n 's/.* t=\([0-9]*\) .*/\1/p')"; is_num "$t" || return 1
+  awk -v t="$t" '$3 == "APP-REOPEN" && substr($2, 3) + 0 >= t && / result=yes/ { f = 1 } END { exit f }' "$LOG" 2>/dev/null || return 1
+  printf '%s\n' "$t"
+}
+# ---- a release's own check (3.0.57: "add release checks for work already running and for app recovery"):
+# after a DEPLOY, the runs that were going then end on their own (RUN-END and its rc), and the owner's app is updated and
+# running again (APP-UPDATED reopen, APP-REOPEN). Once all of it is known, or RUN_MAX_MIN + 30 minutes after the
+# release, one DEPLOY-VERIFIED line says how the release went for the work it found running.
+deploy_verify_tend() {
+  local l t v r sh ha=0
+  l="$(grep ' DEPLOY ' "$LOG" 2>/dev/null | tail -n 1)"; [ -n "$l" ] || return 0
+  t="$(printf '%s\n' "$l" | sed -n 's/.* t=\([0-9]*\) .*/\1/p')"; is_num "$t" || return 0
+  v="$(printf '%s\n' "$l" | sed -n 's/.* version=\([^ ]*\).*/\1/p')"
+  grep -q " DEPLOY-VERIFIED deploy=$t " "$LOG" 2>/dev/null && return 0   # this release's, by its time
+  [ "$(plat_os)" = macos ] && [ "$APP_UPDATE" = on ] && [ -n "$(plat_app_version)" ] && ha=1
+  sh="$(printf '%s\n' "$l" | sed -n 's/.* sha=\([^ ]*\).*/\1/p')"
+  # 3.0.64 (3.0.58's check counted two runs that exited 0 while their tasks ended incomplete and blocked):
+  # the tasks of the runs it found going, with how each ended (tasks=<id>:<status>,…; tasks_not_done=<n>); the app
+  # counts only when its update names this release's commit. 3.0.65: each run's task is known from its
+  # TASK-START (same session), and a run that ended is waited for until its task's TASK-DONE is written (a run that
+  # ends incomplete writes RUN-END first) or 5 minutes pass; then its task is said "unknown", never left out
+  r="$(awk -v t="$t" -v n="$(now)" -v max=$(( (RUN_MAX_MIN + 30) * 60 )) -v ha="$ha" -v sh="$sh" '
+    function val(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
+    $2 !~ /^t=/ { next }
+    { x = substr($2, 3) + 0; k = val("project") " " val("run"); ps = val("project") " " val("session") }
+    $3 == "RUN-START" && x < t { R[k] = 1; if (val("session") != "") S[ps] = k }
+    $3 == "RUN-END" && x < t { delete R[k] }
+    $3 == "RUN-END" && x >= t && (k in R) { E[k] = val("rc"); ET[k] = x }
+    $3 == "TASK-START" && (ps in S) && (S[ps] in R) { TK[S[ps]] = val("task") }
+    $3 == "TASK-DONE" && x >= t && (ps in S) && (S[ps] in R) { TK[S[ps]] = val("task"); TS[S[ps]] = (val("status") == "" ? "done" : val("status")) }
+    ($3 == "APP-UPDATED" || $3 == "APP-UPDATE-FAILED" || $3 == "APP-UPDATE-TIMEOUT") && x >= t && (sh == "" || val("sha") == "" || val("sha") == sh) { own = 1; app = ($3 == "APP-UPDATED" && val("reopen") != "no") ? "yes" : "no" }
+    $3 == "APP-REOPEN" && x >= t && own && val("result") == "yes" { app = "yes" }   # the reopening of this update only
+    END { run = 0; ok = 0; bad = 0; left = 0; nd = 0; tl = ""
+      for (k in R) { run++
+        if (k in E) { if (E[k] == "0") ok++; else bad++
+          if (TK[k] != "" && !(k in TS) && n - ET[k] < 300) left++ }   # its task line may follow its RUN-END
+        else left++
+        if (TK[k] != "") { st = (k in TS) ? TS[k] : "unknown"; tl = tl (tl == "" ? "" : ",") TK[k] ":" st; if (st != "done") nd++ } }
+      if (!ha) app = "-"
+      if ((left == 0 && app != "") || n - t >= max)
+        printf "running=%d ended_ok=%d ended_failed=%d still_running=%d app=%s after=%d tasks=%s tasks_not_done=%d\n", run, ok, bad, left, (app == "" ? "unknown" : app), n - t, (tl == "" ? "-" : tl), nd }' "$LOG" 2>/dev/null)"
+  [ -z "$r" ] || log_ev DEPLOY-VERIFIED "deploy=$t version=$(clean "$v") $r"
+}
+
+app_reopen_tend() {  # an update that left the app closed: open it again, three tries at most, each said
+  # (APP-REOPEN result=yes|no); found running, it is said once (how=found-running) and the tries end
+  local t n
+  t="$(app_left_closed)" || return 0
+  n="$(awk -v t="$t" '$3 == "APP-REOPEN" && substr($2, 3) + 0 >= t' "$LOG" 2>/dev/null | wc -l | tr -d ' ')"
+  [ "${n:-0}" -lt 3 ] || return 0
+  if plat_app_runs; then log_ev APP-REOPEN "result=yes how=found-running"; return 0; fi
+  plat_app_open > /dev/null 2>&1; sleep 3
+  if plat_app_runs; then log_ev APP-REOPEN "result=yes try=$(( n + 1 ))"; else log_ev APP-REOPEN "result=no try=$(( n + 1 ))"; fi
+}
+
+cmd_app_ended() {  # _app-ended <id> <exit status>
+  case "${1:-}" in ""|*[!A-Za-z0-9_-]*) die "usage: flarmony _app-ended <id> <exit status>" ;; esac
+  app_ended "$1" "${2:-}"
+}
+
+app_tag() {  # app_tag <version> <commit>: "tag v<version>" when that tag is this commit, "not tag v<version>'s build
+  # (v<version> is <sha>)" when it is another, "no tag v<version>" when this repository has no such tag (3.0.48, Codex
+  # that was an empty verdict and doctor said OK); nothing in a tested copy or for a bundle without a commit
+  local t
+  # only a tree that is a repository of its own: a tested copy inside ~/flarmony (.next) would find the parent's tags
+  # (3.0.44, the Mac's self-test of 3.0.43), as release_sha
+  [ "$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$ROOT" 2>/dev/null && pwd -P)" ] || return 0
+  [ -n "$2" ] || return 0
+  t="$(git -C "$ROOT" rev-parse -q --verify "refs/tags/v$1^{commit}" 2>/dev/null | cut -c1-10)"
+  [ -n "$t" ] || { echo "no tag v$1"; return 0; }
+  if [ "$t" = "$(printf '%s' "$2" | cut -c1-10)" ]; then echo "tag v$1"; else echo "not tag v$1's build (v$1 is $t)"; fi
+}
+app_status() {  # one line for doctor, health and `flarmony app`: where the owner's app stands against the live release
+  # (3.0.43: the app's version is looked up as a tag too, and its commit compared with that tag's)
+  local v c s l g
+  v="$(plat_app_version)"; [ -n "$v" ] || { echo "none: no Flarmony.app of $OWNER_NAME's (macapp/build.sh builds it)"; return 0; }
+  c="$(plat_app_commit)"; s="$(release_sha)"; g="$(app_tag "$v" "$c")"
+  if ! app_behind > /dev/null && app_left_closed > /dev/null && ! plat_app_runs; then
+    echo "closed: $v ($c${g:+, $g}), the live release, but it did not open again after its update (open Flarmony from ~/Applications)"; return 0
+  fi
+  if ! app_behind > /dev/null; then echo "current: $v ($c${g:+, $g}), the live release"; return 0; fi
+  l="$(grep -E ' APP-UPDATE-(START|FAILED|TIMEOUT) | APP-UPDATED ' "$LOG" 2>/dev/null | tail -n 1)"
+  if [ -f "$(app_dir)/current" ]; then echo "updating: $v → $VERSION (the dispatch is building it)"
+  elif [ "$APP_UPDATE" != on ]; then echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): APP_UPDATE=off, ~/flarmony/macapp/build.sh"
+  elif printf '%s' "$l" | grep -Eq ' APP-UPDATE-(FAILED|TIMEOUT) '; then echo "failed: $v, the live release is $VERSION ($s): the build failed (~/.flarmony-state/app/); ~/flarmony/macapp/build.sh"
+  elif [ -n "$(awk -v f=$(( $(now) - 900 )) '$3 == "DEPLOY" { d = substr($2, 3) + 0 } END { if (d && d < f) print d }' "$LOG" 2>/dev/null)" ]; then
+    # 3.0.36 (Codex): behind a release for over 15 minutes is no longer "the next dispatch": the dispatch is not running
+    echo "stale: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s) since over 15 minutes: is the dispatch running? ~/flarmony/macapp/build.sh"
+  else echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): the next dispatch builds it"; fi
+}
+cmd_app() {  # app [status]
+  case "${1:-status}" in
+    status) printf 'APP %s\n' "$(app_status)" ;;
+    *) die "app: status (the dispatch keeps $OWNER_NAME's Flarmony.app at the live release; APP_UPDATE=off: by hand)" ;;
+  esac
+}

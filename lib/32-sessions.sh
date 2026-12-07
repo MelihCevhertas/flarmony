@@ -1,0 +1,189 @@
+# shellcheck shell=bash
+# Part of flarmony (sourced by bin/flarmony; see its header). sessions.
+
+# ---------------------------------------------------------------------------------------------------- interactive sessions
+
+# The app's "Executor'ı başlat" opens rollout/<p>/start_session.command in Terminal: claude inside a small zsh loop.
+# A restart (the app's "Oturumu yenile", or SESSION_MAX_HOURS) ends claude at its first idle moment and the loop starts a
+# fresh session in the same window: an empty context instead of the whole day's history. In headless and off mode the
+# session is ended at its first idle moment and not started again. `flarmony dispatch` (launchd, every 2 min) does it.
+
+sess_file() { echo "$STATE/sessions/$1"; }
+
+session_pid() {  # session_pid <project>: pid of the project's Claude Code session (its scheduled_tasks.lock), if alive
+  local lockf pid
+  lockf="$(proj_path "$1")/.claude/scheduled_tasks.lock"
+  [ -f "$lockf" ] || return 1
+  pid="$(sed -n 's/.*"pid":\([0-9]*\).*/\1/p' "$lockf" | head -n 1)"
+  is_num "$pid" || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -qi claude || return 1
+  echo "$pid"
+}
+
+etime_sec() {  # etime_sec <pid>: seconds the process has been running
+  local e d=0 a b c
+  e="$(ps -p "$1" -o etime= 2>/dev/null | tr -d ' ')"
+  [ -n "$e" ] || return 1
+  case "$e" in *-*) d="${e%%-*}"; e="${e#*-}" ;; esac
+  IFS=: read -r a b c <<EOF
+$e
+EOF
+  if [ -n "${c:-}" ]; then echo $(( 10#$d * 86400 + 10#$a * 3600 + 10#$b * 60 + 10#$c ))
+  else echo $(( 10#$d * 86400 + 10#$a * 60 + 10#${b:-0} )); fi
+}
+
+session_ours() {  # session_ours <project> <pid>: the session runs inside our start_session.command loop
+  local w pp
+  w="$(kv_get "$(sess_file "$1")" wrapper 2>/dev/null)"
+  is_num "$w" || return 1
+  pp="$(ps -p "$2" -o ppid= 2>/dev/null | tr -d ' ')"
+  [ "$pp" = "$w" ]
+}
+
+session_idle() {  # session_idle <project>: not on a task, not holding the heavy lock, nothing of it left running
+  local f rf lt
+  f="$EXECS/$1"
+  [ "$(kv_get "$f" state 2>/dev/null)" = working ] && return 1
+  if [ "$(kv_get "$f" directive 2>/dev/null)" = TAKE ]; then  # between TAKE and task start
+    lt="$(kv_get "$f" last_tick)"; is_num "$lt" && [ $(( $(now) - lt )) -lt 300 ] && return 1
+  fi
+  [ -d "$LOCK" ] && [ "$(field project "$(lock_line)")" = "$1" ] && return 1
+  for rf in "$RESID/$1"__*; do [ -f "$rf" ] && return 1; done
+  return 0
+}
+
+session_files() {  # session_files <project>: write rollout/<p>/start_session.command (rewritten every time)
+  local p="$1" dir sq_path sq_self sq_dir
+  dir="$CONF_DIR/rollout/$p"
+  sqz() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+  sq_path="$(sqz "$(proj_path "$p")")"; sq_self="$(sqz "$SELF")"; sq_dir="$(sqz "$dir")"
+  cat > "$dir/start_session.command" <<CMD
+#!$(plat_zsh)
+# flarmony: the interactive executor session of "$p" (written by flarmony; do not edit).
+# When flarmony restarts the session (the app's "Oturumu yenile", or every $SESSION_MAX_HOURS hours) claude ends at an idle
+# moment and this loop starts a fresh one in this window. Quitting claude yourself ends the loop.
+cd $sq_path || { echo "folder not found: $(proj_path "$p")"; exit 1; }
+CS=$sq_self
+DIR=$sq_dir
+CLAUDE_BIN="\$(command -v claude 2>/dev/null)"
+if [ -z "\$CLAUDE_BIN" ]; then
+  for c in "\$HOME/.local/bin/claude" "\$HOME/.claude/local/claude" $(mac_claude_paths | tr '\n' ' ' | sed 's/ $//'); do
+    if [ -x "\$c" ]; then CLAUDE_BIN="\$c"; break; fi
+  done
+fi
+if [ -z "\$CLAUDE_BIN" ]; then echo "claude not found in PATH"; exec $(plat_zsh) -il; fi
+while true; do
+  /bin/bash "\$CS" _session-start $p \$\$
+  ARGS="\$(cat "\$DIR/start_args.txt" 2>/dev/null)"
+  PROMPT="\$(/bin/bash "\$CS" _render $p start_prompt.txt)"
+  "\$CLAUDE_BIN" \${=ARGS} "\$PROMPT"
+  rc=\$?
+  if /bin/bash "\$CS" _session-ended $p \$\$ \$rc; then
+    echo
+    echo "flarmony: a fresh session for $p in 5 seconds (Ctrl+C stops)"
+    sleep 5
+  else
+    break
+  fi
+done
+CMD
+  chmod +x "$dir/start_session.command"
+}
+
+cmd_session() {  # session <project> [status|restart|stop]: the project's interactive Claude Code session
+  local p="${1:-}" sub="${2:-status}" pid sf a
+  need_proj "$p"
+  sf="$(sess_file "$p")"
+  case "$sub" in
+    status)
+      if pid="$(session_pid "$p")"; then
+        a="$(etime_sec "$pid")"
+        printf 'running pid=%s age=%s ours=%s' "$pid" "${a:--}" "$(session_ours "$p" "$pid" && echo 1 || echo 0)"
+      else
+        printf 'none'
+      fi
+      [ -n "$(kv_get "$sf" pending 2>/dev/null)" ] && printf ' pending=%s' "$(kv_get "$sf" pending)"
+      echo ;;
+    restart|stop)
+      [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
+      mkdir -p "$STATE/sessions"
+      kv_set "$sf" pending "$sub"; kv_set "$sf" pending_since "$(now)"; kv_set "$sf" pending_reason manual
+      log_ev SESSION-REQUEST "project=$p action=$sub"
+      echo "REQUESTED $sub $p (at its first idle moment; flarmony dispatch checks every ${DISPATCH_SEC}s)" ;;
+    *) die "usage: flarmony session <project> [status|restart|stop]" ;;
+  esac
+}
+
+cmd_session_start() {  # _session-start <project> <wrapper pid> (start_session.command, before each claude)
+  local p="${1:-}" w="${2:-}" sf n
+  need_proj "$p"; is_num "$w" || die "bad wrapper pid"
+  mkdir -p "$STATE/sessions"; sf="$(sess_file "$p")"
+  n="$(kv_get "$sf" count 2>/dev/null)"; is_num "$n" || n=0
+  [ "$(kv_get "$sf" wrapper 2>/dev/null)" = "$w" ] || n=0
+  n=$(( n + 1 ))
+  kv_set "$sf" wrapper "$w"; kv_set "$sf" started "$(now)"; kv_set "$sf" count "$n"
+  log_ev SESSION-START "project=$p wrapper=$w n=$n"
+}
+
+cmd_session_ended() {  # _session-ended <project> <wrapper pid> <rc>: exit 0 = start a fresh session
+  local p="${1:-}" sf pend
+  need_proj "$p"
+  sf="$(sess_file "$p")"
+  pend="$(kv_get "$sf" pending 2>/dev/null)"
+  kv_set "$sf" pending ""; kv_set "$sf" pending_since ""
+  log_ev SESSION-END "project=$p rc=${3:-?} next=$([ "$pend" = restart ] && echo restart || echo none)"
+  [ "$pend" = restart ] && [ "$(mode_of "$p")" = interactive ]
+}
+
+session_tend() {  # session_tend <project> (dispatch): restart or stop the interactive session at its first idle moment
+  local p="$1" sf pid mode a want="" reason="" ps_
+  sf="$(sess_file "$p")"; mode="$(mode_of "$p")"
+  if ! pid="$(session_pid "$p")"; then
+    # restart asked, the old session is gone and nothing started a new one (no loop): open a new window
+    # (the loop of start_session.command clears "pending" itself when it starts the fresh session)
+    if [ "$(kv_get "$sf" pending 2>/dev/null)" = restart ] && [ "$mode" = interactive ]; then
+      ps_="$(kv_get "$sf" pending_since)"
+      if is_num "$ps_" && [ $(( $(now) - ps_ )) -ge "${FLARMONY_REOPEN_SEC:-60}" ] && [ "$(kv_get "$sf" killed 2>/dev/null)" = 1 ]; then
+        kv_set "$sf" pending ""; kv_set "$sf" killed ""
+        session_open "$p"
+      fi
+    fi
+    return 0
+  fi
+  case "$mode" in
+    headless|off) want=stop; reason="mode-$mode" ;;
+    *)
+      if [ "$(kv_get "$sf" pending 2>/dev/null)" = restart ]; then want=restart; reason="$(kv_get "$sf" pending_reason)"
+      elif [ "$(kv_get "$sf" pending 2>/dev/null)" = stop ]; then want=stop; reason=manual
+      else
+        a="$(etime_sec "$pid")"
+        if is_num "$a" && [ "$a" -ge $(( SESSION_MAX_HOURS * 3600 )) ]; then want=restart; reason=age; fi
+      fi ;;
+  esac
+  [ -n "$want" ] || return 0
+  session_idle "$p" || return 0
+  mkdir -p "$STATE/sessions"
+  kv_set "$sf" pending "$want"; kv_set "$sf" pending_since "$(now)"; kv_set "$sf" pending_reason "${reason:-manual}"
+  a="$(etime_sec "$pid")"
+  if session_ours "$p" "$pid"; then
+    kill -TERM "$pid" 2>/dev/null || return 0
+    log_ev "SESSION-$(echo "$want" | tr '[:lower:]' '[:upper:]')" "project=$p reason=${reason:-manual} age=${a:-?} pid=$pid loop=1"
+  else
+    # not in our loop: a restart opens a new Terminal window at the next dispatch, once this session is gone
+    kill -TERM "$pid" 2>/dev/null || return 0
+    log_ev "SESSION-$(echo "$want" | tr '[:lower:]' '[:upper:]')" "project=$p reason=${reason:-manual} age=${a:-?} pid=$pid loop=0"
+    [ "$want" = stop ] && kv_set "$sf" pending ""
+  fi
+  kv_set "$sf" killed 1
+}
+
+session_open() {  # session_open <project>: a new Terminal window with start_session.command
+  # In the foreground: launchd ends what a job leaves in the background when the job exits. `open` returns at once;
+  # Terminal is started by LaunchServices, outside this job.
+  project_files "$1" > /dev/null || return 1
+  if plat_open_terminal "$CONF_DIR/rollout/$1/start_session.command" > /dev/null 2>&1; then
+    log_ev SESSION-OPEN "project=$1"
+  else
+    log_ev SESSION-OPEN-FAILED "project=$1"
+  fi
+}

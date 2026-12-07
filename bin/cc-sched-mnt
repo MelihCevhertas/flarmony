@@ -1,0 +1,4 @@
+#!/bin/bash
+# The old name of bin/flarmony-mnt, for a reviewer task that still calls it (it finds the folders under their old
+# names too). Removed by `flarmony migrate --finish`.
+exec /bin/bash "$(dirname "$0")/flarmony-mnt" "$@"

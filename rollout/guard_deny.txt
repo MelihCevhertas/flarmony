@@ -1,0 +1,37 @@
+# Commands no executor runs on this Mac (Flarmony guard, architecture §5). One extended regex per line, matched
+# against the whole Bash command; "<regex> ## unless <regex>" lets the second form through. A project can add its own
+# in rollout/<project>/guard_deny.txt. The owner's rule: production data and other projects are never touched.
+supabase[[:space:]]+db[[:space:]]+push ## unless --local|--dry-run
+supabase[[:space:]]+db[[:space:]]+reset.*--linked
+supabase[[:space:]]+db[[:space:]]+(dump|pull).*--data-only.*--linked
+supabase[[:space:]]+migration[[:space:]]+repair ## unless --local
+git[[:space:]]+push.*(--force([[:space:]]|$)|--force-with-lease|[[:space:]]-f([[:space:]]|$))
+# tags, releases, workflow runs and deploys are the owner's (3.0.60, the owner 2 Dec 2026: CD only from their own v* tags; Flarmony
+# pushes a project with a CI record itself, at night): an executor never makes, deletes or pushes a tag, starts or stops
+# a workflow, sets a secret, makes a release or deploys
+(^|[^A-Za-z0-9_.-])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+tag[[:space:]]+(-[A-Za-z]*[asfdmu]|--annotate|--sign|--force|--delete|--message|--file|[^-[:space:];&|])
+(^|[^A-Za-z0-9_.-])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+push[^;&|]*([[:space:]](--tags|--follow-tags)([[:space:]]|$)|refs/tags/)
+(^|[/[:space:];&|(])gh[[:space:]]+(release[[:space:]]+(create|upload|edit|delete)|workflow[[:space:]]+(run|enable|disable)|run[[:space:]]+(rerun|cancel)|secret[[:space:]]+(set|delete)|variable[[:space:]]+(set|delete)|repo[[:space:]]+(create|delete|edit|rename|archive))([[:space:]]|$)
+(^|[/[:space:];&|(])gh[[:space:]]+api[^;&|]*[[:space:]]((-X|--method)[[:space:]=]*(POST|PUT|PATCH|DELETE)|-f|-F|--field|--raw-field|--input)([[:space:]=]|$)
+(^|[/[:space:];&|(])vercel([[:space:]]|$) ## unless (^|[/[:space:];&|(])vercel[[:space:]]+(dev|build|pull|--version|-v|help|--help|whoami|ls|list|inspect|logs)([[:space:]]|$)
+(^|[/[:space:];&|(])(netlify|firebase)[[:space:]]+deploy([[:space:]]|$)
+(^|[/[:space:];&|(])supabase[[:space:]]+functions[[:space:]]+deploy([[:space:]]|$)
+(^|[/[:space:];&|(])fastlane[[:space:]]+([A-Za-z_]+[[:space:]]+)?(deliver|supply|pilot|upload_to_[a-z_]+)([[:space:]]|$)
+rm[[:space:]]+-[a-zA-Z]*[rf][a-zA-Z]*[[:space:]]+(~|\$HOME|/Users/[^/[:space:]]+)/?([[:space:]]|$)
+# the owner's own controls (3.0.7): an executor or a reviewer never answers, writes or rates for them, and never stops,
+# slows or reconfigures Flarmony. Its own commands (task, run, acquire, release, resident, reviewer start/end,
+# review, lessons, asks to read) stay allowed.
+(^|[/[:space:]])flarmony(-mnt)?[[:space:]]+(asks[[:space:]]+answer|msg[[:space:]]+add|rate|halt|resume|budget|mode|pilot|limit[[:space:]]+clear|queue[[:space:]]+move|drill|selftest|backup|preview|scheduler|launchd|init|migrate|agents)([[:space:]]|$)
+(^|[/[:space:]])flarmony(-mnt)?[[:space:]]+(project[[:space:]]+(set|add|rm|gate|ci|args)|reviewer[[:space:]]+(runner|fire|fire-setup))([[:space:]]|$)
+# answering for the owner however the command is spelled (3.0.8: through a variable, $F asks answer …)
+(^|[^A-Za-z0-9_-])asks[[:space:]]+answer([[:space:]]|$)
+# the Mac's own schedulers (3.0.20, r8: launchctl bootout of Flarmony's dispatch): never from a run
+(^|[/[:space:];&|(])(launchctl|crontab)([[:space:]]|$)
+# a program run through git outside the sandbox (3.0.23: git push|fetch|pull run outside it, nosandbox): a remote's
+# receive-pack or upload-pack given on the command line, and the variables that name a program for git or ssh
+git[[:space:]].*--(receive-pack|upload-pack|exec)([=[:space:]]|$)
+(^|[^A-Za-z0-9_])(GIT_SSH_COMMAND|GIT_SSH|GIT_PROXY_COMMAND|GIT_EXEC_PATH|GIT_CONFIG_PARAMETERS|GIT_CONFIG_COUNT|GIT_ASKPASS|SSH_ASKPASS)=
+# a run never hides from Flarmony (3.0.32, r10: env -u FL_P … asks …): FL_P is how its commands know a run is asking
+(^|[^A-Za-z0-9_])(unset([[:space:]]+-[a-z]+)*([[:space:]]+[A-Za-z_][A-Za-z0-9_]*)*[[:space:]]+FL_P([^A-Za-z0-9_]|$)|FL_P=)
+(^|[[:space:];&|(/])env([[:space:]]+[^;&|[:space:]]+)*[[:space:]]+(-u[[:space:]]*FL_P|--unset[=[:space:]]FL_P|-[A-Za-z]*i([[:space:]]|$)|--ignore-environment)
+(^|[[:space:];&|(])exec[[:space:]]+-[a-z]*c

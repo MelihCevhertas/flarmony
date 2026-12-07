@@ -1,0 +1,146 @@
+# shellcheck shell=bash
+# Part of flarmony (sourced by bin/flarmony; see its header). appraise.
+
+# ---- Codex's appraisals (3.0.31; a project's since 3.0.74, lib/90-appraise-project.sh): one queue, one at a time.
+# `appraise request --project <p>` (also from a mounted view) makes the next dispatch give Codex a read-only copy in a
+# temporary folder; Codex writes its appraisal to $STATE/appraise/<p>/<id>.md, first line "SCORE: <n>/100, <k>/<n> at
+# 85+". The oldest request starts first; one is stopped after APPRAISE_MAX_MIN. Codex runs as the auditor does:
+# `exec` read-only and ephemeral in its folder, nothing it can write.
+APPRAISE_MAX_MIN=60
+
+appraise_dir() { printf '%s/appraise' "$STATE"; }
+
+appraise_model() {  # the model when nothing closer names one: the request's, else the appraisal model (3.0.99: the weekly
+  # auditor's Codex model, kept when the weekly auditor moved into the projects), else Codex's own; before the move the
+  # weekly auditor's
+  local m="${1:-}"
+  [ -n "$m" ] && { printf '%s' "$m"; return 0; }
+  m="$(kv_get "$(audit_conf)" appraise_model 2>/dev/null)"
+  [ -n "$m" ] && { printf '%s' "$m"; return 0; }
+  audit_moved && return 0
+  [ "$(auditor_of)" = codex ] && auditor_model
+  return 0
+}
+
+appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (the oldest request first: 3.0.74), stop
+  # one that runs too long. One Codex appraisal at a time
+  [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
+  local d pid id cp nx
+  d="$(appraise_dir)"
+  pid="$(kv_get "$d/current" pid 2>/dev/null)"; id="$(kv_get "$d/current" id 2>/dev/null)"; cp="$(kv_get "$d/current" project 2>/dev/null)"
+  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
+    if [ "$(age "$d/current")" -gt $(( APPRAISE_MAX_MIN * 60 )) ]; then
+      kill_tree "$pid"; log_ev APPRAISE-TIMEOUT "id=$id$(appraise_pf "$cp") after=${APPRAISE_MAX_MIN}m"
+      appraise_ended "$id" timeout "$cp"
+    fi
+    return 0
+  fi
+  if [ -f "$d/current" ]; then   # it ended without telling (the Mac slept through it)
+    if [ -n "$id" ]; then appraise_ended "$id" lost "$cp"; else rm -f "$d/current"; fi
+  fi
+  pappraise_sched_tend   # a project whose interval came round, at night (3.0.74)
+  nx="$(appraise_next)"
+  case "$nx" in
+    "") return 0 ;;
+    *) pappraise_start "$nx" ;;
+  esac
+}
+
+appraise_pf() { [ -z "${1:-}" ] || printf ' project=%s' "$1"; }   # the project= field of a project's appraisal
+
+appraise_next() {  # the oldest request waiting: a project's name; nothing when none waits
+  local d f p
+  d="$(appraise_dir)"
+  {
+    for f in "$d"/*/request; do
+      [ -f "$f" ] || continue
+      p="${f%/request}"; p="${p##*/}"
+      printf '%s %s\n' "$(kv_get "$f" id)" "$p"
+    done; } | sort | head -n 1 | cut -d' ' -f2
+}
+
+appraise_launch() {  # appraise_launch <codex> <folder> <out file> <model> <id> <prompt> <read mode> [project]: prints the
+  # pid of Codex, started in the background, read only in <folder>; at its end <out file> is its answer and
+  # `_appraise-ended <id> <exit status> [project]` is called
+  # shellcheck disable=SC2016  # the inner script expands its own variables
+  FL_BIN="$1" FL_DIR="$2" FL_OUT="$3" FL_MODEL="$4" FL_SELF="$SELF" FL_ID="$5" FL_PR="$6" FL_RS="${7%% *}" \
+    FL_RP="$CODEX_READ_PROFILE" FL_PROJ="${8:-}" \
+    nohup /bin/bash -c 'set -- exec --cd "$FL_DIR"
+      if [ "$FL_RS" = profile ]; then set -- "$@" -c "default_permissions=\"flarmony_read\"" -c "permissions.flarmony_read.filesystem=$FL_RP"
+      else set -- "$@" -s read-only; fi
+      set -- "$@" --ephemeral --skip-git-repo-check -c model_reasoning_effort=high
+      [ -n "$FL_MODEL" ] && set -- "$@" -m "$FL_MODEL"
+      "$FL_BIN" "$@" -o "$FL_OUT.tmp" "$FL_PR" < /dev/null > "$FL_OUT.log" 2>&1; rc=$?
+      if [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else rm -f "$FL_OUT.tmp"; fi
+      "$FL_SELF" _appraise-ended "$FL_ID" "$rc" ${FL_PROJ:+"$FL_PROJ"}' > /dev/null 2>&1 < /dev/null &
+  echo "$!"
+}
+
+appraise_score() {  # the overall score on an appraisal's first lines, or nothing
+  head -n 5 "$1" 2>/dev/null | sed -n 's/^[*_# ]*SCORE:[*_ ]*\([0-9][0-9]*\).*/\1/p' | head -n 1
+}
+appraise_high() {  # how many criteria it put at 85 or more ("SCORE: 64/100, 4/9 at 85+": 3.0.35, a project's 3.0.74),
+  # or nothing
+  head -n 5 "$1" 2>/dev/null | sed -n 's/^[*_# ]*SCORE:.*[^0-9]\([0-9][0-9]*\)\/[0-9][0-9]* at 85.*/\1/p' | head -n 1
+}
+
+appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: its score into the log (and into the
+  # project's record, 3.0.74), the temporary copy gone
+  local id="$1" rc="$2" p="${3:-}" d f s h r="" tmp
+  d="$(appraise_dir)"
+  if [ -z "$p" ] && [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ]; then p="$(kv_get "$d/current" project 2>/dev/null)"; fi
+  case "$p" in *[!A-Za-z0-9_-]*) p="" ;; esac
+  if [ -n "$p" ]; then f="$d/$p/$id.md"; else f="$d/$id.md"; fi
+  s="$(appraise_score "$f")"; h="$(appraise_high "$f")"   # the log line first: "current" gone means the line is there (3.0.34)
+  if [ -n "$s" ]; then log_ev APPRAISE-END "id=$id$(appraise_pf "$p") score=$s$( [ -z "$h" ] || printf ' high=%s' "$h")"
+  else r="$( [ -s "$f" ] && echo no-score || echo "rc-$rc")"; log_ev APPRAISE-FAILED "id=$id$(appraise_pf "$p") reason=$(clean "$r")"; fi
+  [ -z "$p" ] || pappraise_record "$p" "$id" "$s" "$h" "$r"
+  if [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ]; then
+    tmp="$(kv_get "$d/current" dir)"
+    case "$tmp" in */flarmony-appraise.*) rm -rf "$tmp" ;; esac
+    rm -f "$d/current"
+  fi
+}
+cmd_appraise_ended() {  # _appraise-ended <id> <exit status> [project]
+  case "${1:-}" in ""|*[!A-Za-z0-9_-]*) die "usage: flarmony _appraise-ended <id> <exit status> [project]" ;; esac
+  case "${3:-}" in *[!A-Za-z0-9_-]*) die "usage: flarmony _appraise-ended <id> <exit status> [project]" ;; esac
+  appraise_ended "$1" "${2:-}" "${3:-}"
+}
+
+cmd_appraise() {  # appraise request --project P [--model M] | appraise status|show --project P [id]
+  local sub="${1:-status}" m="" id="" p=""
+  [ $# -gt 0 ] && shift
+  case "$sub" in
+    request)
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --model) m="${2:-}"; shift 2 ;;
+          --project) p="${2:-}"; [ -n "$p" ] || die "appraise: --project <project>"; shift 2 ;;
+          *) die "usage: flarmony appraise request --project <project> [--model <model>]" ;;
+        esac
+      done
+      # an appraisal is asked for by the owner or the architect: never by a run of a project
+      if [ -n "${FL_P:-}" ]; then
+        log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=appraise-from-a-run"
+        die "an appraisal${p:+ of $p} is asked for by $OWNER_NAME or its architect, never by a run of $FL_P"
+      fi
+      if [ -n "$m" ]; then
+        printf '%s' "$m" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' || die "appraise: a model name like gpt-5.1-codex (letters, digits, . _ : -)"
+      fi
+      if [ -n "$p" ]; then   # a project's appraisal (3.0.74)
+        need_proj "$p"
+        pappraise_request "$p" "$m" ""; return
+      fi
+      die "usage: flarmony appraise request --project <project> [--model <model>]" ;;
+    status|show)
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --project) p="${2:-}"; [ -n "$p" ] || die "appraise: --project <project>"; shift 2 ;;
+          *) id="$1"; shift ;;
+        esac
+      done
+      if [ -n "$p" ]; then need_proj "$p"; pappraise_status "$sub" "$p" "$id"; return; fi
+      die "usage: flarmony appraise $sub --project <project> [id]" ;;
+    *) die "appraise: request --project P [--model M] | status --project P [id] | show --project P [id]" ;;
+  esac
+}

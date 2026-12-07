@@ -1,0 +1,226 @@
+# shellcheck shell=bash
+# Part of flarmony (sourced by bin/flarmony; see its header). reviewer-local.
+
+# ---- the local reviewer (2.6.0, architecture §8): the same reviewer prompt, run on this Mac by dispatch (claude -p)
+# `reviewer runner <p> local` makes dispatch start the project's reviewer itself at its minute of every reviewer hour
+# (REVIEWER_HOURS), instead of a scheduled task in Claude's cloud (that task then ends at once). The prompt is the
+# reviewer template filled for the project as it is now (its folder may have moved: a monthly drill), with the mounted
+# paths turned into this Mac's own. Its tokens are measured (session
+# id), it gets the guard, and it never waits: REVIEWER_LOCAL_MAX_MIN stops one that runs too long.
+REVIEWER_LOCAL_MAX_MIN=45
+
+reviewer_runner() { case "$(projset_get "$1" runner)" in local) echo local ;; *) echo cloud ;; esac; }
+
+reviewer_minute() {  # the project's minute in the hour (its own, else one from its name, spread over the hour)
+  local m; m="$(projset_get "$1" runner_minute)"
+  is_num "$m" || m=$(( $(printf '%s' "$1" | cksum | cut -d' ' -f1) % 60 ))
+  echo "$m"
+}
+
+in_reviewer_hours() {  # in_reviewer_hours <local hour>: REVIEWER_HOURS like "0,2,4,6,8-23"
+  local h="$1" part a b IFS=,
+  for part in $REVIEWER_HOURS; do
+    case "$part" in
+      *-*) a="${part%-*}"; b="${part#*-}"; { is_num "$a" && is_num "$b" && [ "$h" -ge "$a" ] && [ "$h" -le "$b" ]; } && return 0 ;;
+      *) [ "$part" = "$h" ] && return 0 ;;
+    esac
+  done
+  return 1
+}
+
+project_autosetup() {  # a project just added (3.0.42): the skill, headless, its reviewer on this Mac started at once;
+  # that first run finds no HANDOFF_reviewer.md and sets the project up (rollout/reviewer_setup_prompt.md), asking the owner
+  # in the app what is their to decide. No task starts before the owner answers: its BACKLOG items wait for their questions.
+  local p="$1" sk="$HOME/.claude/skills/reviewer-executor-loop" cm cmd=kept
+  [ -e "$sk" ] || { mkdir -p "$HOME/.claude/skills" && ln -s "$ROOT/skills/reviewer-executor-loop" "$sk"; } 2> /dev/null || true
+  # no CLAUDE.md: Flarmony writes it, its title and the Flarmony section; the reviewer adds the project's part (the owner)
+  cm="$(proj_path "$p")/CLAUDE.md"
+  if [ ! -e "$cm" ]; then
+    [ -f "$CONF_DIR/rollout/$p/CLAUDE_section.md" ] || project_files "$p" > /dev/null
+    { printf '# %s\n\n' "$p"; cat "$CONF_DIR/rollout/$p/CLAUDE_section.md"; } > "$cm.tmp.$$" && mv "$cm.tmp.$$" "$cm" && cmd=written
+  fi
+  # its reports folder at once, not at the reviewer's first run (3.0.48: doctor saw a project added 40 s
+  # before without one; the owner, 30 Nov: whatever a new or chosen project lacks is set up at its setup)
+  mkdir -p "$(reports_dir "$p")" 2> /dev/null || true
+  mkdir -p "$STATE/mode" "$STATE/projset" "$STATE/reviewer"
+  echo headless > "$STATE/mode/$p"
+  kv_set "$(projset_file "$p")" runner local
+  # in the OS sandbox from the start, as the four active projects (3.0.43: a new project without it had only the
+  # guard's reading of commands between it and the other projects)
+  cmd_project_set "$p" sandbox on > /dev/null 2>&1 || true
+  # its motors (3.0.85): the owner's defaults for a new project (3.0.99: no switch of their own); no auditor until the owner picks one
+  case "${EXECUTOR_DEFAULT:-claude}" in codex|agy) kv_set "$(projset_file "$p")" agent "$EXECUTOR_DEFAULT" ;; esac
+  [ "${REVIEWER_DEFAULT:-claude}" = codex ] && kv_set "$(projset_file "$p")" reviewer codex
+  kv_set "$(reviewer_local_file "$p")" asap 1
+  log_ev PROJECT-SETUP "project=$p mode=headless runner=local sandbox=$(projset_get "$p" sandbox) claude_md=$cmd executor=$(role_motor "$p" executor) reviewer=$(role_motor "$p" reviewer)"
+  echo "setup=auto: the reviewer on $(plat_machine) sets $p up within minutes and asks its questions in the app"
+}
+
+reviewer_set_up() {  # reviewer_set_up <project>: it has a reviewer handoff (in its reports folder, or the old one)
+  [ -f "$(reports_dir "$1")/HANDOFF_reviewer.md" ] || [ -f "$(proj_path "$1")/.cc-reports/HANDOFF_reviewer.md" ]
+}
+
+reviewer_local_prompt() {  # reviewer_local_prompt <project>: the reviewer prompt with this Mac's paths
+  local p="$1" path folder tpl="$ROOT/rollout/reviewer_scheduled_prompt.md"
+  path="$(proj_path "$p")"; folder="$(basename "$path")"
+  reviewer_set_up "$p" || tpl="$ROOT/rollout/reviewer_setup_prompt.md"   # its first run sets it up (3.0.42)
+  mkdir -p "$CONF_DIR/rollout/$p" && fill_template "$ROOT/rollout/ci_setup_task.md" "$p" > "$CONF_DIR/rollout/$p/ci_setup_task.md"   # the prompt points at it (3.0.68)
+  local mk=Mac; [ "$(plat_os)" = macos ] || mk=machine   # W1: Linux and WSL
+  printf '%s\n\n' "You run on $OWNER_NAME's $mk itself, started by Flarmony (not in Claude's cloud): every path below is a folder on $(plat_machine) and \"the device shell\" is your own shell. Flarmony's commands below are its full ones (not the mounted view): use only the ones this prompt names."
+  # a whole folder name only: ~/mnt/flarmony is not the start of ~/mnt/flarmony-drill
+  FR_ROOT="$ROOT" FR_STATE="$STATE" FR_PATH="$path" FR_FOLDER="$folder" awk '
+    function rep(s, from, to,   out, i, nx) {
+      out = ""
+      while ((i = index(s, from)) > 0) {
+        nx = substr(s, i + length(from), 1)
+        if (nx ~ /[A-Za-z0-9_-]/) { out = out substr(s, 1, i + length(from) - 1) }
+        else { out = out substr(s, 1, i - 1) to }
+        s = substr(s, i + length(from))
+      }
+      return out s }
+    { l = $0
+      l = rep(l, "~/mnt/flarmony/bin/flarmony-mnt", ENVIRON["FR_ROOT"] "/bin/flarmony")
+      l = rep(l, "~/mnt/.flarmony-state", ENVIRON["FR_STATE"])
+      l = rep(l, "~/mnt/" ENVIRON["FR_FOLDER"], ENVIRON["FR_PATH"])
+      l = rep(l, "~/mnt/flarmony", ENVIRON["FR_ROOT"])
+      print l }' <<EOF_RLP
+$(fill_template "$tpl" "$p")
+EOF_RLP
+}
+
+reviewer_local_file() { printf '%s/reviewer/%s.local' "$STATE" "$1"; }
+
+reviewer_local_tend() {  # dispatch: start a local reviewer when its minute has come; stop one that runs too long
+  local p f pid n lh slot cb sid args gs log st qk v ls_v ls_t
+  n="$(now)"; lh=$(( (n + TZ_OFFSET_SEC) % 86400 / 3600 ))
+  for p in $(proj_names); do
+    [ "$(reviewer_runner "$p")" = local ] || continue
+    f="$(reviewer_local_file "$p")"; pid="$(kv_get "$f" pid 2>/dev/null)"
+    if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then
+      # timed from its start, never from the file's time: an "asap 1" written meanwhile (a task finished) reset that
+      # and a hung reviewer ran on (3.0.47)
+      st="$(kv_get "$f" started 2>/dev/null)"; is_num "$st" || st=$(( n - $(age "$f") ))
+      if [ $(( n - st )) -gt $(( REVIEWER_LOCAL_MAX_MIN * 60 )) ]; then
+        kill_tree "$pid"; kv_set "$f" running 0; log_ev REVIEWER-LOCAL-TIMEOUT "project=$p after=${REVIEWER_LOCAL_MAX_MIN}m"
+      fi
+      continue
+    fi
+    [ "$(mode_of "$p")" = off ] && continue
+    halted && continue
+    motor_held "$(reviewer_motor "$p")" && continue   # its own motor's limit (3.0.86)
+    net_held && continue
+    slot="$(plat_date $(( n + TZ_OFFSET_SEC )) +%Y%m%d%H)"
+    # started at once when something waits for it (reviewer_fire: a finished task, a failed gate, a message);
+    # otherwise at its minute of every reviewer hour, once
+    if [ "$(kv_get "$f" asap 2>/dev/null)" != 1 ]; then
+      in_reviewer_hours "$lh" || continue
+      [ $(( (n + TZ_OFFSET_SEC) % 3600 / 60 )) -ge "$(reviewer_minute "$p")" ] || continue
+      [ "$(kv_get "$f" slot 2>/dev/null)" = "$slot" ] && continue
+    fi
+    # its motor (M2): Claude Code, or Codex where the owner set it (reviewer_motor)
+    if [ "$(reviewer_motor "$p")" = codex ]; then
+      codex_bin > /dev/null 2>&1 || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=codex-not-found motor=codex"; continue; }
+    else
+      cb="$(claude_bin)" || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=claude-not-found"; continue; }
+    fi
+    mkdir -p "$STATE/reviewer" "$(runs_dir "$p")"
+    # 3.0.75: a turn whose review says quick yes would only start, read "nothing new" and end (an Opus session for
+    # nothing): Flarmony reads the same line and starts no session. The turn is kept (slot, asap cleared); the reviewer's
+    # clock moves as if it had run, so what came before it is not "fresh" again. Logged when the verdict changes or once
+    # in REVIEWER_SKIP_LOG_H hours, never silently
+    if [ "$REVIEWER_SKIP_EMPTY" = on ] && reviewer_set_up "$p" && qk="$(reviewer_quick "$p")" && [ "${qk%% *}" = yes ]; then
+      kv_set "$f" slot "$slot"; kv_set "$f" asap ""; kv_set "$f" running 0
+      kv_set "$STATE/reviewer/$p" started "$n"; kv_set "$STATE/reviewer/$p" ended "$n"
+      v="$(clean "${qk#yes }")"; ls_v="$(kv_get "$f" skip_verdict 2>/dev/null)"; ls_t="$(kv_get "$f" skip_logged 2>/dev/null)"; is_num "$ls_t" || ls_t=0
+      kv_set "$f" skips $(( $(kv_get "$f" skips 2>/dev/null | grep -E '^[0-9]+$' || echo 0) + 1 ))
+      if [ "$v" != "$ls_v" ] || [ $(( n - ls_t )) -ge $(( REVIEWER_SKIP_LOG_H * 3600 )) ]; then
+        log_ev REVIEWER-SKIPPED "project=$p why=quick skips=$(kv_get "$f" skips) verdict=$v"
+        kv_set "$f" skip_verdict "$v"; kv_set "$f" skip_logged "$n"; kv_set "$f" skips 0
+      fi
+      continue
+    fi
+    if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n"; continue; fi
+    reviewer_local_prompt "$p" > "$(runs_dir "$p")/reviewer.prompt"
+    args="--permission-mode auto --permission-prompts none"; sid=""
+    # the same model as the cloud tasks had (3.0.13, the owner: "if the limit spend stays the same"), so the spend stays the same
+    [ -n "$REVIEWER_LOCAL_MODEL" ] && args="$args --model $REVIEWER_LOCAL_MODEL"
+    claude_has_sid "$cb" && sid="$(gen_uuid)" && [ -n "$sid" ] && args="$args --session-id $sid"
+    # never without the guard (3.0.53: the 3.0.52 check covered executors, not local reviewers)
+    if [ "$GUARD" = on ]; then
+      if ! claude_has_settings "$cb"; then log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-unsupported"; continue; fi
+      gs="$(guard_settings "$p" "" reviewer)" || gs=""
+      [ -n "$gs" ] && [ -f "$gs" ] || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-setup"; continue; }
+      args="$args --settings $gs"
+    fi
+    log="$(runs_dir "$p")/reviewer-$(date -u +%Y%m%dT%H%M%SZ).log"
+    # shellcheck disable=SC2016  # the inner script expands its own variables
+    FL_BIN="$cb" FL_ARGS="$args" FL_DIR="$(proj_path "$p")" FL_PR="$(runs_dir "$p")/reviewer.prompt" FL_SELF="$SELF" FL_P="$p" \
+      nohup /bin/bash -c 'cd "$FL_DIR" || exit 66
+        # shellcheck disable=SC2086
+        "$FL_BIN" -p "$(cat "$FL_PR")" $FL_ARGS < /dev/null; rc=$?
+        "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
+    printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=%s\nlog=%s\nasap=\n' "$!" "$slot" "$n" "$sid" "$log" > "$f"
+    log_ev REVIEWER-LOCAL-START "project=$p${sid:+ session=$sid}"
+  done
+}
+
+# ---- the reviewer on Codex (M2, architecture §6; the owner 5 Dec 15:32: "can it be the other way round"): the same prompt with
+# a note on what differs, `codex exec` in the project folder under the write profile (lib/78-agents.sh): its project
+# and the state, never the project settings, the guard's files or Flarmony's code, never another project; no approval
+# asked. It has no pre-tool guard: it runs only where the owner chose it for the project (3.0.99: no machine-wide
+# switch) and with a write profile this Codex held.
+codex_reviewer_note() {
+  owner_text <<'EOF_CODEX_REVIEWER'
+You are Codex, running as this project's reviewer in place of Claude Code. Where the prompt below names Claude Code's own things, use yours: the project's CLAUDE.md is your instructions file (read it as you would AGENTS.md; never write an AGENTS.md); edit files with your own patch tool where it says "the Edit tool"; there are no subagents and no skills, so do that work yourself. Write questions for <owner> into the questions file it names and never answer one: only <owner> answers. Never change Flarmony's settings (flarmony project set, policy.conf) or its code. Nothing stops a step before it runs here, so keep to the prompt's rules yourself; your sandbox lets you write only this project and Flarmony's state folder.
+
+EOF_CODEX_REVIEWER
+}
+reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <slot> <now>: the reviewer's turn on Codex
+  local p="$1" f="$2" slot="$3" n="$4" cx wm cargs="" log
+  cx="$(codex_bin 2>/dev/null)" || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=codex-not-found motor=codex"; return 0; }
+  wm="$(codex_write_mode)"
+  if [ "${wm%% *}" != profile ] && [ "${CODEX_WRITE_SCOPE:-required}" != off ]; then
+    log_ev REVIEWER-LOCAL-FAILED "project=$p reason=write-scope-${wm#legacy } motor=codex"; return 0
+  fi
+  { codex_reviewer_note; reviewer_local_prompt "$p"; } > "$(runs_dir "$p")/reviewer.prompt"
+  if [ "${wm%% *}" = profile ]; then cargs="$(runs_dir "$p")/reviewer.cargs"; codex_write_args "$p" > "$cargs"; fi
+  log="$(runs_dir "$p")/reviewer-$(date -u +%Y%m%dT%H%M%SZ).log"
+  # shellcheck disable=SC2016  # the inner script expands its own variables
+  FL_BIN="$cx" FL_DIR="$(proj_path "$p")" FL_PR="$(runs_dir "$p")/reviewer.prompt" FL_SELF="$SELF" FL_P="$p" \
+    FL_CARGS="$cargs" FL_STATE="$STATE" \
+    nohup /bin/bash -c 'cd "$FL_DIR" || exit 66
+      if [ -n "$FL_CARGS" ]; then
+        set -- -c "approval_policy=\"never\""
+        while IFS= read -r a; do [ -n "$a" ] && set -- "$@" -c "$a"; done < "$FL_CARGS"
+      else
+        set -- --approve-for-me --add-dir "$FL_STATE" -c sandbox_workspace_write.network_access=true
+      fi
+      "$FL_BIN" exec --cd "$FL_DIR" "$@" "$(cat "$FL_PR")" < /dev/null; rc=$?
+      "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
+  printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=\nlog=%s\nasap=\nmotor=codex\n' "$!" "$slot" "$n" "$log" > "$f"
+  log_ev REVIEWER-LOCAL-START "project=$p motor=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)"
+}
+
+cmd_reviewer_local_ended() {  # _reviewer-local-ended <project> <exit status>
+  local p="$1" rc="${2:-}" f s w
+  need_proj "$p"; f="$(reviewer_local_file "$p")"
+  s="$(kv_get "$f" started 2>/dev/null)"; is_num "$s" || s="$(now)"
+  kv_set "$f" running 0
+  # why it stopped, when it did not end well (W1: "rc=1 took=1" said nothing; its log said the sandbox lacked bubblewrap)
+  w=""; [ "$rc" != 0 ] && w="$(fail_why "$(kv_get "$f" log 2>/dev/null)")"
+  log_ev REVIEWER-LOCAL-END "project=$p rc=$rc took=$(( $(now) - s ))${w:+ why=$w}"
+  msgs_reply_check "$p"   # also when the run stopped before its reviewer end (3.0.66)
+}
+
+cmd_reviewer_runner() {  # reviewer runner <project> [local|cloud] [--minute M]
+  local p="${1:-}" v="${2:-}" m=""
+  need_proj "$p"
+  [ "${3:-}" = --minute ] && m="${4:-}"
+  if [ -z "$v" ]; then echo "$(reviewer_runner "$p") minute=$(reviewer_minute "$p")"; return 0; fi
+  [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the reviewer's runner is set on the Mac"
+  case "$v" in local|cloud) ;; *) die "reviewer runner <project> local|cloud [--minute M]" ;; esac
+  mkdir -p "$STATE/projset"; kv_set "$(projset_file "$p")" runner "$v"
+  if [ -n "$m" ]; then { is_num "$m" && [ "$m" -lt 60 ]; } || die "--minute: 0-59"; kv_set "$(projset_file "$p")" runner_minute "$m"; fi
+  log_ev REVIEWER-RUNNER "project=$p runner=$v"
+  echo "REVIEWER $p runs $( [ "$v" = local ] && echo "on $(plat_machine) at :$(printf '%02d' "$(reviewer_minute "$p")") of every reviewer hour (pause its scheduled task)" || echo "as a scheduled task in Claude's cloud")"
+}
