@@ -3,6 +3,11 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.104 — 7 December 2026
+Plan: the desktop app builds on Linux in CI.
+- The Linux build needs `libnotify-dev` (the notifications plugin); CI installs it and `desktop/README.md` lists it.
+- CI uses `actions/checkout@v5`.
+
 ## 3.0.103 — 7 December 2026
 Plan: the first CI runs of the public repository.
 - Locks hold with uutils' coreutils (Ubuntu 26.04's default): its `mkdir` before 0.11.0 reports success to both of two

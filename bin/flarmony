@@ -11,7 +11,7 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.103
+VERSION=3.0.104
 # Numbers and character ranges as in the C locale; text stays UTF-8. A Turkish locale writes 5,45 for 5.45 (the app
 # then reads no number) and leaves "i" out of [a-z] (project folders were then not found by their names).
 if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi

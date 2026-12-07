@@ -5220,6 +5220,7 @@ absent "… not the app itself"                              'Desktop\.start' ca
 check "… its icons"                                        0 '' test -s "$ROOT/desktop/assets/tray.ico"
 check "CI builds the app on Windows and Linux"             0 'flutter build windows' cat "$ROOT/.github/workflows/desktop.yml"
 check "… its analysis: infos do not fail it (3.0.103)"     0 'run: flutter analyze --no-fatal-infos$' cat "$ROOT/.github/workflows/desktop.yml"
+check "… on Linux with libnotify-dev (3.0.104)"            0 'apt-get install -y .* libnotify-dev$' cat "$ROOT/.github/workflows/desktop.yml"
 absent "… no plugin left at any version (3.0.103)"         ': any$' cat "$ROOT/desktop/pubspec.yaml"
 check "… the tray at the API the app is written against"  0 '^  tray_manager: \^0\.5\.3$' cat "$ROOT/desktop/pubspec.yaml"
 check "… not in a private backup copy"                     0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/desktop.yml"

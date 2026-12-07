@@ -7,9 +7,9 @@ Linux machine yet (`.github/workflows/desktop.yml` builds it on both for each re
 `wsl.exe -e /bin/bash -c …`, elsewhere directly. It changes nothing by itself; an answer goes through
 `flarmony asks answer`.
 
-Building needs, on Windows, Visual Studio with "Desktop development with C++"; on Linux `ninja-build`, `libgtk-3-dev`
-and `libayatana-appindicator3-dev` (the tray). The platform folders (`windows/`, `linux/`, `macos/`) are generated,
-not kept:
+Building needs, on Windows, Visual Studio with "Desktop development with C++"; on Linux `ninja-build`, `libgtk-3-dev`,
+`libayatana-appindicator3-dev` (the tray) and `libnotify-dev` (notifications). The platform folders (`windows/`,
+`linux/`, `macos/`) are generated, not kept:
 
 ```sh
 flutter create --platforms=windows,linux,macos --project-name flarmony_desktop --org com.letsworktr .
