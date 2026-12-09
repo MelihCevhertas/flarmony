@@ -404,7 +404,7 @@ fire_tend() {  # fire_tend <project>: a message that came while its reviewer was
 }
 
 review_tend() {  # review_tend <project>: with the API trigger set, start the reviewer as soon as something waits for it
-  local p="$1" cf last e st rd fresh=0 m id nr
+  local p="$1" cf last e st rd fresh=0 m id nr ds
   can_fire "$p" || return 0
   [ "$(mode_of "$p")" = off ] && return 0
   reviewer_busy "$p" && return 0
@@ -424,6 +424,10 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
   # a task the queue waits for that has no report: once, however old (3.0.59: no file's time to compare)
   nr="$(noreport_of "$p")"
   [ -n "$nr" ] && [ "$(kv_get "$cf" noreport 2>/dev/null)" != "$nr" ] && fresh=1
+  # a queued prompt that waits for a task nobody will finish: once for each such set (3.0.107: two queued tasks waited
+  # on an accepted task whose report said blocked while every reviewer turn ended at once, "backlog-waiting")
+  ds="$(deps_stuck "$p" | tr '\n' ',' | sed 's/,$//')"
+  [ -n "$ds" ] && [ "$(kv_get "$cf" depstuck 2>/dev/null)" != "$ds" ] && fresh=1
   if [ -n "$(asks_in "$p" replied noaudit)" ]; then
     m="$(mtime "$rd/$ASK_FILE")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
   fi
@@ -447,15 +451,16 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
     kv_set "$cf" drylook "$(now)" || :
     case "$(reviewer_quick "$p")" in yes*) return 0 ;; esac
   fi
-  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; }
+  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; [ -n "$ds" ] && kv_set "$cf" depstuck "$ds"; }
   return 0
 }
 
-held_fire() {  # held_fire <project>: "Şimdi başlat" on a queue that waits for the reviewer starts the reviewer (3.0.59):
-  # fired, busy (a run is going), none (no way to start it) or failed
+held_fire() {  # held_fire <project> [why]: "Şimdi başlat" on a queue that waits for the reviewer starts the reviewer (3.0.59;
+  # why "deps" since 3.0.107, a queued prompt that waits for a task nobody will finish): fired, busy (a run is going), none
+  # (no way to start it) or failed
   if ! can_fire "$1"; then echo none
   elif reviewer_busy "$1"; then echo busy
-  elif reviewer_fire "$1" > /dev/null; then log_ev REVIEWER-AUTO "project=$1 why=held"; echo fired
+  elif reviewer_fire "$1" > /dev/null; then log_ev REVIEWER-AUTO "project=$1 why=${2:-held}"; echo fired
   else echo failed; fi
 }
 
@@ -517,6 +522,8 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
     case "$d" in
       TAKE*) launch_run "$p" || out=1 ;;
       *"reason=held "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p")"; out=1; } ;;
+      # 3.0.107: a queue that waits for a task nobody will finish: the reviewer settles it (deps_stuck)
+      *"reason=depends "*" stuck=1 "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p" deps)"; out=1; } ;;
       *) [ -n "$only" ] && { echo "$p: $d"; out=1; } ;;
     esac
   done

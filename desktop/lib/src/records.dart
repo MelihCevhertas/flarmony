@@ -44,10 +44,11 @@ int? intAt(List<String> f, int i) => int.tryParse(at(f, i));
 
 /// A project's state (brief "st|project|code|a|b").
 class ProjectState {
-  const ProjectState(this.code, this.a, this.b);
+  const ProjectState(this.code, this.a, this.b, [this.c = '']);
   final String code;
   final String a;
   final String b;
+  final String c; // 3.0.107: "queued|<n>|deps|<tasks>" (or stuck), "queued|<n>|cap|<cap>"
 }
 
 /// Something that needs the owner (brief "att|severity|code|project|a|b").
@@ -96,7 +97,7 @@ class Brief {
           if (at(f, 1) == 'tz_offset') b.tzOffset = intAt(f, 2);
           if (at(f, 1) == 'agy') b.agy = at(f, 2);
         case 'st':
-          b.states[at(f, 1)] = ProjectState(at(f, 2), at(f, 3), at(f, 4));
+          b.states[at(f, 1)] = ProjectState(at(f, 2), at(f, 3), at(f, 4), at(f, 5));
         case 'm':
           b.modes[at(f, 1)] = at(f, 2);
         case 'rate':

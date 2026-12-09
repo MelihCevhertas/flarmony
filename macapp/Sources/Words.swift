@@ -275,11 +275,12 @@ enum Tone {
     }
 }
 
-/// A project's state as bin/flarmony decides it (brief "st|project|code|a|b"); here only the words.
+/// A project's state as bin/flarmony decides it (brief "st|project|code|a|b|c"); here only the words.
 struct ProjectState {
     var code = ""
     var a = ""
     var b = ""
+    var c = ""   // 3.0.107: "queued|<n>|deps|<tasks>" (or stuck), "queued|<n>|cap|<cap>"
 
     var tone: Tone {
         switch code {
@@ -349,6 +350,11 @@ struct ProjectState {
             case "night": return L("\(a) görev hazır; gece çalışacak diye işaretli, gece başlar.", "\(a) tasks ready; marked to run at night, they start at night.")
             case "gate": return L("\(a) görev hazır; önce son görevin testleri çalışacak.", "\(a) tasks ready; the last task's tests run first.")
             case "secret": return L("\(a) görev hazır ama sıra durdu: son görevin commit'inde gizli bilgi bulundu. Sorusunu cevapla.", "\(a) tasks ready but the queue stopped: a secret was found in the last task's commit. Answer its question.")
+            // 3.0.107 (the owner, 10 Dec: "2 görev hazır; birkaç dakika içinde başlar" while both waited on another task)
+            case "deps": return L("\(a) görev sırada; \(c) bitmeden başlamaz.", "\(a) tasks queued; they do not start before \(c) is done.")
+            case "stuck": return L("\(a) görev sırada ama \(c) bitmiş sayılmıyor ve kendiliğinden bitmeyecek; reviewer bir sonraki turunda sırayı düzeltir.", "\(a) tasks queued, but \(c) does not count as done and will not get done by itself; the reviewer settles the queue in its next run.")
+            case "hours": return L("\(a) görev hazır; projenin çalışma saatleri dışında, saat gelince başlar.", "\(a) tasks ready; outside the project's working hours, they start when those come.")
+            case "cap": return L("\(a) görev hazır; bugünkü görev sınırı (\(c)) doldu, yarın başlar.", "\(a) tasks ready; today's task cap (\(c)) is used up, they start tomorrow.")
             default: return L("\(a) görev hazır; birkaç dakika içinde başlar.", "\(a) tasks ready; they start within a few minutes.")
             }
         case "held": return L("\(a) yarım kaldı; reviewer bakana kadar sıradaki görev başlamaz. Senden bir şey gerekmiyor.", "\(a) was left unfinished; the next task does not start until the reviewer looks. Nothing is needed from you.")
@@ -366,7 +372,7 @@ struct ProjectState {
         case "working": return "\(a) · \(fmtDur(Int(b)))"
         case "asks": return L("\(a) soru", "\(a) questions")
         case "failing": return L("\(a) kez düştü", "fell over \(a) times")
-        case "queued": return L("\(a) görev hazır", "\(a) tasks ready")
+        case "queued": return b == "deps" || b == "stuck" ? L("\(a) görev bekliyor", "\(a) tasks waiting") : L("\(a) görev hazır", "\(a) tasks ready")
         case "limit": return Int(a).map { L("saat ", "at ") + clockText($0) } ?? ""
         default: return ""
         }

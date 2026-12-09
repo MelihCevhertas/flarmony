@@ -242,7 +242,7 @@ cmd_task() {
 
 cmd_tick() {
   [ $# -ge 1 ] || die "usage: flarmony tick <project>"
-  local p="$1" f n la state base iv dir notes="" ov prompt pp b busy cnt word prev previv mode disp=0 hd
+  local p="$1" f n la state base iv dir notes="" ov prompt pp b busy cnt word prev previv mode disp=0 hd qw
   need_proj "$p"
   [ "${2:-}" = --dispatch ] && disp=1
   mode="$(mode_of "$p")"
@@ -277,7 +277,14 @@ cmd_tick() {
     dir=IDLE
     # 3.0.59: a queue that waits for the reviewer says so ("Şimdi başlat" said "no work queued" for 28 hours)
     hd="$(held_after "$p")"
-    [ -n "$hd" ] && [ -n "$(queue_files "$p")" ] && dir="IDLE reason=held after=${hd%%|*}"
+    if [ -n "$(queue_files "$p")" ]; then
+      if [ -n "$hd" ]; then dir="IDLE reason=held after=${hd%%|*}"
+      else
+        # 3.0.107: and so does one that waits for another task (# depends:), a prompt being written,
+        # the night, the project's hours or its daily cap
+        qw="$(queue_why "$p")"; [ -n "$qw" ] && dir="IDLE reason=$qw"
+      fi
+    fi
     [ $(( n - la )) -ge $(( IDLE_AFTER_MIN * 60 )) ] && iv="$TICK_IDLE_MIN"
   elif ! prompt_complete "$prompt"; then
     dir=IDLE; notes="$notes note=prompt-incomplete"

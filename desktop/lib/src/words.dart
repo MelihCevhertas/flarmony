@@ -66,7 +66,16 @@ extension StateWords on ProjectState {
             'The background run fell over at once $a times. Open the log and fix the problem.'),
         'limit' => L('Claude limiti doldu; açılınca kendiliğinden devam eder.',
             'The Claude limit is used up; it goes on by itself when it opens.'),
-        'queued' => L('$a görev hazır.', '$a tasks ready.'),
+        'queued' => switch (b) {
+            // 3.0.107: a queue that waits for another task is not "ready"
+            'deps' => L('$a görev sırada; $c bitmeden başlamaz.', '$a tasks queued; they do not start before $c is done.'),
+            'stuck' => L('$a görev sırada ama $c bitmiş sayılmıyor ve kendiliğinden bitmeyecek; reviewer bir sonraki turunda sırayı düzeltir.',
+                '$a tasks queued, but $c does not count as done and will not get done by itself; the reviewer settles the queue in its next run.'),
+            'hours' => L('$a görev hazır; projenin çalışma saatleri dışında.', '$a tasks ready; outside the project\'s working hours.'),
+            'cap' => L('$a görev hazır; bugünkü görev sınırı ($c) doldu, yarın başlar.',
+                '$a tasks ready; today\'s task cap ($c) is used up, they start tomorrow.'),
+            _ => L('$a görev hazır.', '$a tasks ready.'),
+          },
         'held' => L('$a yarım kaldı; reviewer bakana kadar sıradaki görev başlamaz.',
             '$a was left unfinished; the next task waits for the reviewer.'),
         'gate' => L('$a bitti; testleri çalışıyor.', '$a is done; its tests are running.'),

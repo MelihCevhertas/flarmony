@@ -339,7 +339,7 @@ struct Snapshot {
             case "bl":
                 s.backlog[f.at(1)] = BacklogInfo(open: f.int(2) ?? 0, handed: f.int(3) ?? 0)
             case "st":
-                s.states[f.at(1)] = ProjectState(code: f.at(2), a: f.at(3), b: f.at(4))
+                s.states[f.at(1)] = ProjectState(code: f.at(2), a: f.at(3), b: f.at(4), c: f.at(5))
             case "att":
                 s.attention.append(AttentionItem(severity: f.at(1), code: f.at(2),
                                                  project: f.at(3) == "-" ? "" : f.at(3), a: f.at(4), b: f.at(5)))

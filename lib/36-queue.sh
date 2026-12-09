@@ -28,18 +28,109 @@ status_ok() {  # status_ok <status>: it says done, in any case and with anything
   case "$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')" in done*) return 0 ;; *) return 1 ;; esac
 }
 
-deps_missing() {  # deps_missing <project> <prompt file>: the tasks in its "# depends:" lines whose report does not say done
+dep_accepted() {  # dep_accepted <project> <task>: the reviewers' latest word on that task is "accepted" (REVIEW-OUTCOME).
+  # 3.0.107 (the owner, 10 Dec 2026): a task's report still said "blocked (permission P11)" after its reviewer had
+  # accepted it, and the two queued tasks that depended on it waited for hours with nothing that would ever move them.
+  # events.log first; the rotated lines (events.log.old) only when it has none
+  local pat r f
+  pat=" REVIEW-OUTCOME project=$1 task=$2 result="
+  for f in "$LOG" "$LOG.old"; do
+    [ -f "$f" ] || continue
+    r="$(grep -F -- "$pat" "$f" 2> /dev/null | tail -n 1)"
+    [ -n "$r" ] || continue
+    case "$r" in *" result=accepted"*) return 0 ;; *) return 1 ;; esac
+  done
+  return 1
+}
+dep_ok() {  # dep_ok <project> <task>: a "# depends:" task is done: its report says so, or a reviewer accepted it (3.0.107)
+  status_ok "$(task_status "$1" "$2")" || dep_accepted "$1" "$2"
+}
+deps_missing() {  # deps_missing <project> <prompt file>: the tasks in its "# depends:" lines that are not done (dep_ok)
   local d
   for d in $(sed -n 's/^# depends:[ ]*//p' "$2" | tr ',' ' '); do
-    status_ok "$(task_status "$1" "$d")" || printf '%s\n' "$d"
+    dep_ok "$1" "$d" || printf '%s\n' "$d"
   done
   return 0
 }
-deps_done() {  # deps_done <project> <prompt file>: every task in its "# depends:" lines has a report with Status: done
+deps_done() {  # deps_done <project> <prompt file>: every task in its "# depends:" lines is done (dep_ok)
   local d
   for d in $(sed -n 's/^# depends:[ ]*//p' "$2" | tr ',' ' '); do
-    status_ok "$(task_status "$1" "$d")" || return 1
+    dep_ok "$1" "$d" || return 1
   done
+  return 0
+}
+
+queue_first() {  # queue_first <project>: which queued prompt may move up, by the queue's own rules, one line:
+  # "take|<file>"; "writing|<file>" (one still being written stops the search, so the order is kept); "deps|<file>|<ids>"
+  # when every other one waits for a task that is not done (the first such file, its tasks comma-separated); "night"
+  # when only night prompts wait in the day; nothing when the queue is empty. promote_next moves "take"; tick and the
+  # brief say why nothing moved (3.0.107: the card said "2 görev hazır; birkaç dakika içinde başlar" and "Şimdi başlat"
+  # "sırada iş yok" while both waited on one task)
+  local q dw="" ng=0 n
+  n="$(now)"
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    prompt_complete "$q" || { printf 'writing|%s\n' "$q"; return 0; }
+    if prompt_night "$q" && ! is_night "$n"; then ng=1; continue; fi
+    if deps_done "$1" "$q"; then printf 'take|%s\n' "$q"; return 0; fi
+    [ -n "$dw" ] || dw="$q"
+  done <<EOF_QF
+$(queue_files "$1")
+EOF_QF
+  if [ -n "$dw" ]; then printf 'deps|%s|%s\n' "$dw" "$(deps_missing "$1" "$dw" | tr '\n' ',' | sed 's/,$//')"
+  elif [ "$ng" = 1 ]; then echo night; fi
+  return 0
+}
+
+queue_task_ids() {  # queue_task_ids <project>: the tasks queued, in next_prompt.md or being worked on, one per line
+  local q b
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    b="$(basename "$q")"; b="${b#*_}"; echo "${b%.md}"
+  done <<EOF_QT
+$(queue_files "$1")
+EOF_QT
+  [ -f "$(prompt_file "$1")" ] && sed -n 's/^# Task \([A-Za-z0-9_.-]*\).*/\1/p' "$(prompt_file "$1")" | head -n 1
+  [ "$(kv_get "$EXECS/$1" state 2> /dev/null)" = working ] && kv_get "$EXECS/$1" task
+  return 0
+}
+
+deps_stuck() {  # deps_stuck <project> [<prompt file>]: "<file>:<task>" for each "# depends:" task of a queued prompt (or of
+  # that one) that will not get done by itself (3.0.107): not done, never accepted, not queued, not in next_prompt.md,
+  # not being worked on and not waiting for the reviewer's look (unreviewed). The reviewer settles them (its review's
+  # deps_stuck line; review_tend starts it once for each new set)
+  local p="$1" ids q d
+  [ -n "$(queue_files "$p")" ] || return 0
+  ids=" $(queue_task_ids "$p" | tr '\n' ' ') $(unreviewed_of "$p" | tr '\n' ' ') "
+  while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    for d in $(deps_missing "$p" "$q"); do
+      case "$ids" in *" $d "*) ;; *) printf '%s:%s\n' "$(basename "$q")" "$d" ;; esac
+    done
+  done <<EOF_DS
+$(if [ -n "${2:-}" ]; then printf '%s\n' "$2"; else queue_files "$p"; fi)
+EOF_DS
+  return 0
+}
+
+queue_why() {  # queue_why <project>: why no queued prompt moved up, for tick's IDLE (3.0.107): "depends on=<ids>
+  # file=<file>" (" stuck=1" when one of them will not get done by itself) | "writing file=<file>" | "night" | "gate" |
+  # "secret" | "hours" | "cap today=<n> cap=<n>"; nothing when the queue is empty or nothing holds it
+  local p="$1" qf ds today cap st=""
+  qf="$(queue_first "$p")"
+  [ -n "$qf" ] || return 0
+  if [ "${qf%%|*}" = writing ]; then echo "writing file=$(basename "${qf#writing|}")"; return 0; fi
+  if [ "$qf" = night ]; then echo night; return 0; fi
+  if [ "${qf%%|*}" = deps ]; then
+    ds="${qf#deps|}"
+    [ -n "$(deps_stuck "$p" "${ds%|*}")" ] && st=" stuck=1"
+    echo "depends on=${ds##*|} file=$(basename "${ds%|*}")$st"; return 0
+  fi
+  gate_pending "$p" && { echo gate; return 0; }
+  secret_held "$p" && { echo secret; return 0; }
+  proj_in_hours "$p" || { echo hours; return 0; }
+  today="$(tasks_today "$p")"; cap="$(proj_cap "$p")"
+  [ "$cap" -gt 0 ] && [ "$today" -ge "$cap" ] && echo "cap today=$today cap=$cap"
   return 0
 }
 
@@ -82,29 +173,23 @@ held_after() {  # held_after <project>: "<task>|<status>|<ended>" of the last ta
 }
 
 promote_next() {  # promote_next <project>: the first queued prompt becomes next_prompt.md when the executor may take it
-  local p="$1" rd pf f first hd today ds dw
+  local p="$1" rd pf f first hd today ds qf
   rd="$(reports_dir "$p")"; pf="$rd/next_prompt.md"; f="$EXECS/$p"
   [ -e "$pf" ] && return 0
-  # the first prompt in name order whose "# depends: <id>, <id>" tasks all have a report saying Status: done
-  # (Let's Work's queue convention); one still being written stops the search, so the order is kept
-  first="$(queue_files "$p" | while IFS= read -r q; do
-      prompt_complete "$q" || { echo WAIT; break; }
-      prompt_night "$q" && ! is_night "$(now)" && continue
-      deps_done "$p" "$q" && { echo "$q"; break; }
-      echo "DEPS $q"
-    done)"
-  dw="$(printf '%s\n' "$first" | sed -n 's/^DEPS //p' | head -n 1)"
-  first="$(printf '%s\n' "$first" | grep -v '^DEPS ' | head -n 1)"
-  if [ -z "$first" ] && [ -n "$dw" ] && [ "$(kv_get "$f" state 2>/dev/null)" != working ] && ! run_active "$p"; then
+  # the first prompt in name order whose "# depends: <id>, <id>" tasks are all done (queue_first; Let's Work's queue
+  # convention); one still being written stops the search, so the order is kept
+  qf="$(queue_first "$p")"
+  if [ "${qf%%|*}" = deps ] && [ "$(kv_get "$f" state 2>/dev/null)" != working ] && ! run_active "$p"; then
     # 3.0.16: nothing may start, every queued prompt waits for a task that is not done: say so (FU37 waited
     # an hour for FU36 without a line in the log)
-    ds="$(basename "$dw")|$(deps_missing "$p" "$dw" | tr '\n' ',' | sed 's/,$//')"
+    ds="${qf#deps|}"; ds="$(basename "${ds%|*}")|${ds##*|}"
     if [ "$(kv_get "$f" deps_logged)" != "$ds" ]; then
       log_ev QUEUE-WAIT "project=$p file=${ds%%|*} reason=depends on=${ds#*|}"
       kv_set "$f" deps_logged "$ds"
     fi
   fi
-  [ -n "$first" ] && [ "$first" != WAIT ] || return 0
+  [ "${qf%%|*}" = take ] || return 0
+  first="${qf#take|}"
   [ "$(kv_get "$f" state 2>/dev/null)" = working ] && return 0
   run_active "$p" && return 0
   gate_pending "$p" && return 0   # the last task's tests run (or failed) first
@@ -419,12 +504,16 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
   [ -n "$rm" ] && [ "$quick" = yes ] && { quick=no; why=reasons; }
   # messages_noreply (3.0.66): a message an earlier run took in and left without its reply: a full run writes it
   [ -n "$nrp" ] && [ "$quick" = yes ] && { quick=no; why=reply; }
+  # deps_stuck (3.0.107): queued prompts that wait for a task nobody will finish (<file>:<task>, …): a full run settles them
+  local dst; dst="$(deps_stuck "$p" | tr '\n' ',' | sed 's/,$//')"
+  [ -n "$dst" ] && [ "$quick" = yes ] && { quick=no; why=deps; }
   echo "rules|$rules"
   echo "oldreports|$oldr"
   echo "ozet_missing|${oz:--}"
   echo "perms_granted|${pg:--}"
   echo "audit_bad|${ab:--}"
   echo "reasons_missing|${rm:--}"
+  echo "deps_stuck|${dst:--}"
   echo "quick|$quick${why:+|$why}"
   # a scheduled reviewer (mounted view, or 3.0.75 one on this Mac: FL_P is its project) told to do a full run: the daily
   # clock starts again. Before 3.0.75 a local reviewer never set it and the daily full run never came

@@ -1775,6 +1775,59 @@ printf 'until=%s\nsince=%s\nproject=gamma\nmessage=limit\n' $(( $(date -u +%s) +
 check "Claude's usage limit: limit until"                   0 '^st\|gamma\|limit\|[0-9]+$' cs brief
 check "… for Deniz"                                         0 '^att\|orange\|limit\|-\|[0-9]+$' cs brief
 rm -f "$FLARMONY_STATE_DIR/usage_hold" "$GR/ASK_DENIZ.md"
+
+# 3.0.107 (the owner, 10 Dec 2026): a task's report said "blocked (permission P11)" after its reviewer had accepted it;
+# the two queued tasks that depended on it waited for hours, the card said "2 görev hazır; birkaç dakika içinde başlar" and
+# "Şimdi başlat" said "sırada iş yok", and every reviewer turn ended at once (backlog-waiting)
+echo "== 3.0.107: a queue that waits for another task says so; a task its reviewer accepted counts as done"
+mkdir -p "$GR/queue"
+printf '# Task G5 — blocked on a file write\n\nStatus: blocked (permission P11)\n' > "$GR/task_G5.md"; old_touch "$GR/task_G5.md"
+printf 'G1\n' > "$GR/REVIEWED"
+printf '# Task G6 — needs G5\n# depends: G5\nbody\n# end of prompt\n' > "$GR/queue/50_G6.md"
+printf '# Task G7 — needs G6\n# depends: G6\nbody\n# end of prompt\n' > "$GR/queue/60_G7.md"
+check "tick: not a bare IDLE: the task it waits for, which nobody will finish" 0 '^IDLE reason=depends on=G5 file=50_G6\.md stuck=1 interval=[0-9]+$' cs tick gamma --dispatch
+check "… on its TICK line"                                  0 'TICK project=gamma directive=IDLE interval=[0-9]+ reason=depends on=G5 file=50_G6\.md stuck=1$' cat "$LOGF"
+check "… QUEUE-WAIT as before (3.0.16)"                     0 'QUEUE-WAIT project=gamma file=50_G6\.md reason=depends on=G5$' cat "$LOGF"
+check "brief: queued, stuck on G5 (not \"ready, starts within minutes\")" 0 '^st\|gamma\|queued\|2\|stuck\|G5$' cs brief
+check "review: deps_stuck names the prompt and its task (G6 is queued: G7 is not stuck)" 0 '^deps_stuck\|50_G6\.md:G5$' cs review gamma
+check "… a full run"                                        0 '^quick\|no' cs review gamma
+check "Şimdi başlat says what it waits for and calls the reviewer" 1 '^gamma: IDLE reason=depends on=G5 file=50_G6\.md stuck=1 interval=[0-9]+ reviewer=none$' cs dispatch --now gamma
+cs dispatch --now gamma > "$T/dnd.out" 2>&1
+dump dispatch-now-deps cat "$T/dnd.out"   # macapp/Tests: what "Şimdi başlat" says when the queue waits for a task
+printf 'x t=%s REVIEW-OUTCOME project=gamma task=G5 result=accepted run=3\n' "$(date -u +%s)" >> "$LOGF"
+absent "accepted by its reviewer: no longer stuck"          '^deps_stuck\|[^-]' cs review gamma
+check "… and taken, whatever its report says"               0 '^TAKE ' cs tick gamma --dispatch
+check "… it is G6"                                          0 '^# Task G6' cat "$GR/next_prompt.md"
+check "the brief: a task G6 waits for that is in next_prompt.md is not stuck" 0 '^st\|gamma\|queued\|2\|next$' cs brief
+rm -f "$GR/next_prompt.md"
+printf 'x t=%s REVIEW-OUTCOME project=gamma task=G6 result=accepted run=3\n' "$(date -u +%s)" >> "$LOGF"
+printf 'x t=%s REVIEW-OUTCOME project=gamma task=G6 result=rejected run=4\n' "$(date -u +%s)" >> "$LOGF"
+check "the reviewers' latest word counts: G6 rejected after it was accepted" 0 '^IDLE reason=depends on=G6 file=60_G7\.md stuck=1 ' cs tick gamma --dispatch
+check "brief: waiting on G6"                                0 '^st\|gamma\|queued\|1\|stuck\|G6$' cs brief
+sed -i.bak '/ task=G6 result=/d' "$LOGF"; rm -f "$LOGF.bak"
+printf 'x t=%s REVIEW-OUTCOME project=gamma task=G6 result=accepted run=3\n' "$(( $(date -u +%s) - 90 * 86400 ))" > "$LOGF.old"
+check "an acceptance in the rotated lines (events.log.old) counts too" 0 '^TAKE ' cs tick gamma --dispatch
+check "… it is G7"                                          0 '^# Task G7' cat "$GR/next_prompt.md"
+rm -f "$GR/next_prompt.md" "$GR/task_G5.md" "$GR/REVIEWED" "$LOGF.old"; rm -rf "$GR/queue"
+printf 'G1\n' > "$GR/REVIEWED"; old_touch "$GR/REVIEWED"; mkdir -p "$GR/queue"
+printf '# Task G11 — blocked, not reviewed yet\n\nStatus: blocked\n' > "$GR/task_G11.md"
+printf '# Task G12 — needs G13\n# depends: G13\nbody\n# end of prompt\n' > "$GR/queue/10_G12.md"
+printf '# Task G13 — needs G11\n# depends: G11\nbody\n# end of prompt\n' > "$GR/queue/20_G13.md"
+check "waiting for a queued task (G13, itself waiting for G11 to be reviewed): not stuck" 0 '^IDLE reason=depends on=G13 file=10_G12\.md interval=' cs tick gamma --dispatch
+check "… the brief: deps on G13"                            0 '^st\|gamma\|queued\|2\|deps\|G13$' cs brief
+check "… nothing stuck for the review (G11 is to review)"   0 '^deps_stuck\|-$' cs review gamma
+rm -rf "$GR/queue"; rm -f "$GR/task_G11.md"; mkdir -p "$GR/queue"
+printf '# Task G14 — half written\nbody\n' > "$GR/queue/10_G14.md"
+check "a prompt still being written: IDLE says so"          0 '^IDLE reason=writing file=10_G14\.md interval=' cs tick gamma --dispatch
+rm -f "$GR/queue/10_G14.md"
+printf '# Task G10\nbody\n# end of prompt\n' > "$GR/queue/10_G10.md"
+cs project set gamma cap 1 > /dev/null
+printf 'x t=%s TASK-START project=gamma task=G1 prio=2\n' "$(date -u +%s)" >> "$LOGF"
+check "the daily cap: IDLE says so"                         0 '^IDLE reason=cap today=[0-9]+ cap=1 interval=' cs tick gamma --dispatch
+check "… the brief too"                                     0 '^st\|gamma\|queued\|1\|cap\|1$' cs brief
+cs project set gamma cap off > /dev/null
+rm -rf "$GR/queue"; rm -f "$GR/REVIEWED"
+check "nothing queued: a bare IDLE"                         0 '^IDLE interval=[0-9]+$' cs tick gamma --dispatch
 cs mode gamma interactive > /dev/null
 
 echo "== timeline (the app's lanes)"

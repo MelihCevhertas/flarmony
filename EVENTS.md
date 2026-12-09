@@ -26,14 +26,14 @@
 ## Tasks and headless runs
 | Event | Keys | Meaning |
 |---|---|---|
-| TICK | project directive interval reason after | the decision given to an executor; `IDLE reason=held after=<task>`: work is queued but the last task has not ended and the reviewer has not looked yet |
+| TICK | project directive interval reason after on file stuck today cap | the decision given to an executor; `IDLE reason=held after=<task>`: work is queued but the last task has not ended and the reviewer has not looked yet. Every other IDLE with work queued names its reason: `depends on=<tasks> file=<prompt>` (`stuck=1`: nobody will finish that task), `writing file=`, `night`, `gate`, `secret`, `hours`, `cap today= cap=`; a bare IDLE has nothing queued |
 | TASK-START, TASK-DONE | project task prio session; status took from to said | a task started / ended, with its commit range from..to; `status` from the report's `Status:` line; `said`: the executor's own `--status` |
 | TASK-REQUEUED | project task reason took | a task stopped without doing anything; its prompt went back to the head of the queue; `reason=limit`: Claude's limit stopped it with no report, commit or change. No TASK-DONE; not counted against the daily cap |
 | RUN-START | project run model session guard sandbox agent | a headless run started (`guard=on`: the guard hook is on; `sandbox=on`: its Bash commands run in Claude Code's OS sandbox; `agent=codex`: Codex ran it; `scope=profile|off`: under Codex's write profile, or the old sandbox with `CODEX_WRITE_SCOPE=off`; `agent=agy guard=on`: the Antigravity CLI ran it, the guard in its hook) |
 | RUN-END, RUN-INCOMPLETE, RUN-OVERDUE, RUN-LOST, RUN-STOP, RUN-FAILED, RUN-BACKOFF | project run rc reason why … | ended (`why`: on a nonzero exit, the reason from its log, such as `sandbox-unavailable` or `not-logged-in`); its task is unfinished; over its time; its process was lost (the machine restarted); stopped; could not start (`reason=guard-unsupported|guard-setup`: no run starts without the guard; `own-settings`: the project's own --settings would leave the guard out); failed several times in a row |
 | SLEPT | for | the machine slept between two dispatches (seconds); not counted in the runs' time |
 | PROMPT-PROMOTED, QUEUE-HELD, QUEUE-CAP | project file / after status reason q / today cap | a queued prompt moved up / was held / the daily cap; `reason=secret q=Q<n>`: a commit holds something like a key, held until the owner answers (only their answer releases it; a question deleted unanswered is asked again, `was=Q<old>`) |
-| QUEUE-WAIT | project file reason on | no prompt can start: the first one waits for the tasks in its `# depends:` line (`on=`) to report done |
+| QUEUE-WAIT | project file reason on | no prompt can start: the first one waits for the tasks in its `# depends:` line (`on=`) to report done or be accepted by a reviewer |
 | QUEUE-RELEASED | project after reason q | a secret hold ended: the owner answered |
 | USAGE-LIMIT, USAGE-LIMIT-CLEARED | project until motor by | Claude's limit was reached; nothing on Claude starts. `motor=codex`: Codex's limit was reached; only the work on Codex waits, until the "try again in …" Codex names. `motor=agy`: the Antigravity CLI's weekly limit is used up (`agy usage`); only the work on agy waits, until it resets |
 | PILOT, PILOT-SET, BUDGET | mode slots why | the pilot's and the budget's decision |
@@ -86,7 +86,7 @@
 | REVIEWER-START, REVIEWER-END | project run accepted rejected quick | a reviewer run (`quick=1`: nothing to do, it ended at once) |
 | REVIEW-OUTCOME | project task result run | a task accepted or turned back |
 | REASON-MISSING | project task run | the reviewer decided on a task with no reason in `--reasons` or review_notes.md |
-| REVIEWER-FIRED, REVIEWER-FIRE-FAILED, REVIEWER-FIRE-SETUP, REVIEWER-AUTO | project http why | a reviewer started at once; `why=held`: "Start now" while the queue waits for it |
+| REVIEWER-FIRED, REVIEWER-FIRE-FAILED, REVIEWER-FIRE-SETUP, REVIEWER-AUTO | project http why | a reviewer started at once; `why=held`: "Start now" while the queue waits for it; `why=deps`: "Start now" while the queue waits for a task nobody will finish |
 | REVIEWER-RUNNER | project runner | where the reviewer runs: `local` (this machine, the dispatch) or `cloud` (a scheduled task) |
 | REVIEWER-LOCAL-START, REVIEWER-LOCAL-END, REVIEWER-LOCAL-TIMEOUT, REVIEWER-LOCAL-FAILED | project session rc took after reason why | a reviewer run on this machine; END `why`: the reason of a nonzero exit, from its log; `FAILED reason=guard-unsupported|guard-setup`: no run without the guard; `motor=codex`: the reviewer runs on Codex, `scope=profile|off` as for a run; `FAILED reason=codex-not-found|write-scope-…` |
 | REVIEWER-CLOUD-SKIPPED | project | the reviewer runs on this machine; the cloud's scheduled task ended without doing anything |

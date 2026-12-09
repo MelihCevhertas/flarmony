@@ -529,7 +529,12 @@ final class Model: ObservableObject {
     static func runNowText(_ name: String, _ out: String) -> (String, Bool) {
         if out.contains("LAUNCHED") { return (L("\(name): arka planda başladı.", "\(name): started in the background."), false) }
         if out.contains("reason=held") { return (Model.heldText(name, out), false) }   // 3.0.59: before IDLE, which it also says
-        if out.contains("IDLE") { return (L("\(name): sırada iş yok; reviewer iş verince kendiliğinden başlar.", "\(name): no work queued; it starts by itself when the reviewer gives work."), false) }
+        // 3.0.107 (the owner, 10 Dec: "sırada iş yok" while two queued tasks waited on another one): an IDLE
+        // with a reason has work queued; only a bare IDLE has none
+        if out.contains("reason=depends") { return (Model.dependsText(name, out), false) }
+        if out.contains("reason=writing") { return (L("\(name): reviewer sıradaki görevi yazıyor; bitince başlar.", "\(name): the reviewer is writing the next task; it starts when that is done."), false) }
+        if out.contains("reason=cap") { return (L("\(name): bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.", "\(name): today's task cap is used up; the next tasks start tomorrow."), false) }
+        if out.contains("IDLE") && !out.contains("reason=") { return (L("\(name): sırada iş yok; reviewer iş verince kendiliğinden başlar.", "\(name): no work queued; it starts by itself when the reviewer gives work."), false) }
         if out.contains("already going") { return (L("\(name): zaten bir çalışma sürüyor.", "\(name): a run is already going."), false) }
         if out.contains("not headless") { return (L("\(name): arka planda çalışmıyor (çalışma biçimi başka).", "\(name): it does not run in the background (another way of running)."), true) }
         if out.contains("budget") { return (L("\(name): Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).", "\(name): waiting for the Claude limit (the New tasks setting or the pilot)."), false) }
@@ -559,6 +564,24 @@ final class Model: ObservableObject {
         case "fired": return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", " I started the reviewer now; the queue goes on by itself once it has looked.")
         case "busy": return head + L(" Reviewer şu an çalışıyor; bitince sıra devam eder.", " The reviewer is running now; the queue goes on when it ends.")
         default: return head + L(" Reviewer bir sonraki turunda bakar.", " The reviewer looks in its next run.")
+        }
+    }
+
+    /// "p: IDLE reason=depends on=G167 file=50_G169.md stuck=1 interval=15 reviewer=fired": every queued task waits for
+    /// another task (3.0.107); with stuck=1 that task will not get done by itself and "Şimdi başlat" started the reviewer
+    static func dependsText(_ name: String, _ out: String) -> String {
+        func field(_ k: String) -> String {
+            out.split(separator: " ").first { $0.hasPrefix(k + "=") }.map { String($0.dropFirst(k.count + 1)) } ?? ""
+        }
+        let on = field("on").isEmpty ? L("başka bir görev", "another task") : field("on").replacingOccurrences(of: ",", with: ", ")
+        if field("stuck") != "1" {
+            return L("\(name): sıradaki görevler \(on) görevini bekliyor; o bitince başlar.", "\(name): the next tasks wait for \(on); they start when it is done.")
+        }
+        let head = L("\(name): sıradaki görevler \(on) görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.", "\(name): the next tasks wait for \(on); it does not count as done and will not get done by itself.")
+        switch field("reviewer") {
+        case "fired": return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", " I started the reviewer now; it settles the queue.")
+        case "busy": return head + L(" Reviewer şu an çalışıyor; sırayı o düzeltir.", " The reviewer is running now; it settles the queue.")
+        default: return head + L(" Reviewer bir sonraki turunda sırayı düzeltir.", " The reviewer settles the queue in its next run.")
         }
     }
 

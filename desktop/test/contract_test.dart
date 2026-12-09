@@ -3,6 +3,7 @@
 import 'dart:io';
 
 import 'package:flarmony_desktop/src/records.dart';
+import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -66,6 +67,19 @@ void main() {
     final s = sections(fixture('snapshot')!)!;
     expect(s.map((x) => x.name), contains('motors'));
   }, skip: skip);
+
+  test('a queue that waits for another task says so, not "ready" (3.0.107)', () {
+    final b = Brief.parse('v|1\nst|p|queued|2|stuck|T5\nst|q|queued|1|deps|T9\nst|r|queued|1|next\n');
+    expect(b.states['p']!.c, 'T5');
+    Words.turkish = false;
+    expect(b.states['p']!.detail, contains('T5 does not count as done'));
+    expect(b.states['p']!.detail, isNot(contains('ready')));
+    expect(b.states['q']!.detail, contains('before T9 is done'));
+    expect(b.states['r']!.detail, '1 tasks ready.');
+    Words.turkish = true;
+    expect(b.states['p']!.detail, contains('T5 bitmiş sayılmıyor'));
+    Words.turkish = false;
+  });
 
   test('a snapshot cut before @@end is not used', () {
     expect(sections('@@brief 0\nv|1\n'), isNull);

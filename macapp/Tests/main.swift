@@ -395,6 +395,30 @@ if let out = fixture("dispatch-now-held") {   // 3.0.59: flarmony's own words wh
     let (m, failed) = Model.runNowText("gamma", out.trimmingCharacters(in: .whitespacesAndNewlines))
     expect(m.contains("G72 yarım kaldı") && !m.contains("sırada iş yok") && !failed, "dispatch --now: flarmony's held answer, in words")
 }
+// 3.0.107 (the owner, 10 Dec: the card said "2 görev hazır; birkaç dakika içinde başlar" and "Şimdi başlat" said "sırada iş
+// yok" while both queued tasks waited on a task whose report said blocked although its reviewer had accepted it)
+if let out = fixture("dispatch-now-deps") {
+    let (m, failed) = Model.runNowText("gamma", out.trimmingCharacters(in: .whitespacesAndNewlines))
+    expect(m.contains("G5 görevini bekliyor") && m.contains("kendiliğinden bitmeyecek") && !m.contains("sırada iş yok") && !failed,
+           "dispatch --now: flarmony's answer when the queue waits for a task nobody will finish, in words")
+}
+do {
+    let d = Model.runNowText("p", "p: IDLE reason=depends on=T5 file=50_T6.md stuck=1 interval=15 reviewer=fired")
+    expect(d.0.contains("T5 görevini bekliyor") && d.0.contains("Reviewer'ı şimdi başlattım") && !d.0.contains("sırada iş yok") && !d.1,
+           "dispatch --now: a queue stuck on a task, and the reviewer started, in words")
+    expect(Model.runNowText("p", "p: IDLE reason=depends on=T1,T2 file=20_T3.md interval=15").0.contains("T1, T2 görevini bekliyor; o bitince başlar"),
+           "dispatch --now: a queue that waits for other tasks, in words")
+    expect(Model.runNowText("p", "p: IDLE reason=night interval=15").0.contains("gece"), "dispatch --now: only night tasks queued is not \"no work\"")
+    expect(Model.runNowText("p", "p: IDLE reason=cap today=8 cap=8 interval=15").0.contains("görev sınırı"), "dispatch --now: the daily cap, in words")
+    expect(Model.runNowText("p", "p: IDLE reason=hours interval=15").0.contains("çalışma saatleri"), "dispatch --now: outside the hours, in words")
+    expect(Model.runNowText("p", "p: IDLE reason=writing file=10_T4.md interval=15").0.contains("yazıyor"), "dispatch --now: a task being written, in words")
+    let st = ProjectState(code: "queued", a: "2", b: "stuck", c: "T5")
+    expect(st.detail.contains("T5 bitmiş sayılmıyor") && !st.detail.contains("birkaç dakika") && st.short.contains("bekliyor"),
+           "card: a queue stuck on a task is not \"ready, starts within minutes\"")
+    expect(ProjectState(code: "queued", a: "1", b: "deps", c: "T9").detail.contains("T9 bitmeden başlamaz"), "card: a queue that waits for a task")
+    expect(ProjectState(code: "queued", a: "1", b: "cap", c: "8").detail.contains("(8)"), "card: the daily cap, with its number")
+    expect(ProjectState(code: "queued", a: "1", b: "next").detail.contains("birkaç dakika"), "card: a ready queue still starts within minutes")
+}
 if let out = fixture("events") {
     let e = Tool.records(out).filter { $0.at(0) == "e" }
     expect(e.count > 20 && e.allSatisfy { !$0.at(1).isEmpty && !$0.at(2).isEmpty }, "events: time and text in every record")

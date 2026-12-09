@@ -16,7 +16,7 @@ cmd_project_args() {  # project args <name> [--set "<claude flags>"]: the flags 
 
 cmd_brief() {  # machine-readable status (menu-bar app): one record per line, fields separated by "|"
   local n l t m a flags eff since x prio task step state touched act pos=0 p f st tk fo lt iv pf pfs nt u ws ev
-  local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq
+  local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq qf uc
   bar() { printf '%s' "${1:-}" | tr '|\n' '/ '; }
   n="$(now)"
   read -r pm psl pwhy <<EOF
@@ -130,17 +130,32 @@ QUEUE
     elif [ -n "$qh" ]; then sc="held|$(bar "$qh")"
     elif [ "$pfs" != none ] || [ "$qn" -gt 0 ]; then
       a="$qn"; [ "$pfs" != none ] && a=$(( qn + 1 ))
-      u=next
-      case "$eb" in
-        stop) u=budget ;;
-        tight) [ "$(proj_prio "$p")" = 1 ] || u=budget ;;
-      esac
+      u=next; uc=""
+      # 3.0.107: what the queue's own rules let move up first (queue_first): a queue that waits for another task is
+      # "deps" (or "stuck", when nobody will finish that task) with its tasks, not "ready, starts within minutes"
+      if [ "$pfs" = none ]; then
+        qf="$(queue_first "$p")"
+        if [ "${qf%%|*}" = deps ]; then
+          uc="${qf##*|}"; u=deps; qf="${qf#deps|}"
+          [ -n "$(deps_stuck "$p" "${qf%|*}")" ] && u=stuck
+        elif [ "$qf" = night ]; then u=night; fi
+      fi
+      if [ "$u" = next ]; then
+        case "$eb" in
+          stop) u=budget ;;
+          tight) [ "$(proj_prio "$p")" = 1 ] || u=budget ;;
+        esac
+      fi
       [ "$u" = next ] && [ "$(proj_prio "$p")" != 1 ] && share_over "$p" && u=share
-      [ "$u" = next ] && [ "$pfs" = none ] && prompt_night "$(queue_files "$p" | head -n 1)" && ! is_night "$n" && u=night
       [ "$u" = next ] && [ "$(count_words "$(busy_list "$p")")" -ge "$psl" ] && u=slot
       [ "$u" = next ] && gate_pending "$p" && u=gate
       [ "$u" = next ] && secret_held "$p" && u=secret
-      sc="queued|$a|$u"
+      [ "$u" = next ] && ! proj_in_hours "$p" "$n" && u=hours
+      if [ "$u" = next ] && [ "$pfs" = none ]; then
+        uc="$(proj_cap "$p")"
+        if [ "$uc" -gt 0 ] && [ "$(tasks_today "$p")" -ge "$uc" ]; then u=cap; else uc=""; fi
+      fi
+      sc="queued|$a|$u${uc:+|$(bar "$uc")}"
     else sc=idle; fi
     echo "st|$p|$sc"
     # what needs the owner (att|severity|code|project|…): the app shows these first, each with what to do

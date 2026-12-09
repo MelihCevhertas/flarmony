@@ -3,6 +3,20 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.107 — 10 December 2026
+Plan: a queue that waited for a task nobody would finish, while the app said "2 tasks ready; they start within a few
+minutes" and "Start now" said "no work queued".
+- A `# depends:` task is done when its report says so or when a reviewer's latest word on it is accepted
+  (`REVIEW-OUTCOME`, in `events.log` or `events.log.old`). An executor that could not write one file had marked an
+  accepted task's report "blocked", and the two tasks that depended on it never started.
+- Every IDLE with work queued names its reason: `IDLE reason=depends on=<tasks> file=<prompt>` (`stuck=1` when nobody
+  will finish that task), `writing`, `night`, `gate`, `secret`, `hours`, `cap`. A bare IDLE means nothing is queued.
+  "Start now" says so, and with `stuck=1` it starts the reviewer.
+- The project card says what the queue waits for (`queued|<n>|deps|<tasks>`, `stuck`, `hours`, `cap|<cap>`) instead of
+  "ready".
+- A dependency nobody will finish goes to the reviewer: the review's `deps_stuck` line makes a full run, the reviewer is
+  started once for each new set, and the reviewer prompt says how to settle it.
+
 ## 3.0.106 — 7 December 2026
 Plan: a README that says in its first screen what Flarmony is for.
 - The README opens with what Flarmony does, an example morning digest, what it does that a bare agent does not, and a
