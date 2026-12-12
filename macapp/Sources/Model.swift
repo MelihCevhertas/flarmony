@@ -72,6 +72,15 @@ final class Model: ObservableObject {
     var onMorning: (() -> Void)?
 
     private var timers: [Timer] = []
+    /// Who can see the app now (3.0.108): the AppDelegate says it (setPresence); the 15-second look reads by it.
+    private(set) var presence: Presence = .window
+    /// What the look watches (the snapshot's @@watch) and how it stood when the snapshot was last read.
+    private var watch = Watch()
+    private var lastStamp = ""
+    private var lastAskStamp = ""
+    private var lastSnapshot = Date.distantPast
+    private var lastUsage = Date.distantPast
+    private var lastQuota = Date.distantPast
     private var busy = false
     private var pending = false
     private var usageBusy = false
@@ -85,10 +94,40 @@ final class Model: ObservableObject {
         Lang.useCached()   // the owner's language from the last start, for the first frame (3.0.71)
         refresh()
         refreshUsage()
-        let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.refresh() }
-        let u = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refreshUsage() }
-        for timer in [t, u] { RunLoop.main.add(timer, forMode: .common) }
-        timers = [t, u]
+        // one 15-second look (3.0.108; before it a snapshot every 15 seconds and seven commands every minute, whoever
+        // could see the app): stat on the watched paths, the reads only when PollPlan says
+        let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.look() }
+        t.tolerance = 3   // the system may run it with other wake-ups
+        RunLoop.main.add(t, forMode: .common)
+        timers = [t]
+    }
+
+    /// The 15-second look (3.0.108): no process unless the plan reads something.
+    func look() {
+        let now = Date()
+        let plan = PollPlan.decide(presence, watched: !watch.all.isEmpty,
+                                   changed: Watch.stamp(watch.all) != lastStamp,
+                                   askChanged: Watch.stamp(watch.asks) != lastAskStamp,
+                                   sinceSnapshot: now.timeIntervalSince(lastSnapshot),
+                                   sinceUsage: now.timeIntervalSince(lastUsage),
+                                   sinceQuota: now.timeIntervalSince(lastQuota))
+        if plan.snapshot { refresh() }
+        if plan.usage { refreshUsage() }
+        if plan.quota { readQuota() }
+    }
+
+    /// The AppDelegate: the window was seen or hidden, the screens slept or woke (3.0.108). What comes into view is read
+    /// at once.
+    func setPresence(_ p: Presence) {
+        guard p != presence else { return }
+        let was = presence
+        presence = p
+        if p == .window {
+            refresh()
+            refreshUsage()
+        } else if was == .away {
+            refresh()
+        }
     }
 
     var openAskCount: Int { asks.filter { $0.state == "open" }.count }
@@ -162,6 +201,8 @@ final class Model: ObservableObject {
     func refreshUsage() {
         if usageBusy { return }
         usageBusy = true
+        lastUsage = Date()
+        lastQuota = lastUsage
         let sel = selectedProject
         DispatchQueue.global(qos: .utility).async {
             let parsed = UsageInfo.parse(Tool.run(["usage", "--records"]).out)
@@ -180,6 +221,20 @@ final class Model: ObservableObject {
                 self.stats = st
                 self.score = sc
                 self.usageBusy = false
+            }
+        }
+    }
+
+    /// The menu's limit line while only the menu bar is seen (3.0.108): `quota --records` alone, every five minutes.
+    func readQuota() {
+        if quotaBusy { return }
+        quotaBusy = true
+        lastQuota = Date()
+        DispatchQueue.global(qos: .utility).async {
+            let q = QuotaInfo.parse(Tool.run(["quota", "--records"]).out)
+            DispatchQueue.main.async {
+                self.quota = q
+                self.quotaBusy = false
             }
         }
     }
@@ -246,6 +301,10 @@ final class Model: ObservableObject {
             return
         }
         busy = true
+        // how the watched paths stand as this read starts: a change while it runs is seen by the next look
+        lastSnapshot = Date()
+        lastStamp = Watch.stamp(watch.all)
+        lastAskStamp = Watch.stamp(watch.asks)
         DispatchQueue.global(qos: .utility).async {
             // one call (W2, `flarmony snapshot`): brief, the projects, their progress, the events and the questions;
             // a flarmony without it is read the old way, one command at a time
@@ -265,6 +324,8 @@ final class Model: ObservableObject {
             var snap = Snapshot()
             if b.code == 0 { snap = Snapshot.parse(b.out) } else { snap.error = b.out }
             let rawMotors = secs?.first(where: { $0.name == "motors" })?.body ?? ""   // M5: a flarmony before it has none
+            let newWatch = Watch.parse(secs?.first(where: { $0.name == "watch" })?.body ?? "")   // 3.0.108: none before it
+            let readWhole = secs != nil
             snap.motors = MotorInfo.parse(rawMotors)
             let projects = ProjectItem.parse(rawProjects)
             var prog: [String: ProgressInfo] = [:]
@@ -295,6 +356,7 @@ final class Model: ObservableObject {
                 if changed("events") { self.events = newEvents }
                 if changed("asks") { self.asks = newAsks }
                 if let n = self.askNotice, !n.stillOpen(self.asks) { self.askNotice = nil }   // answered elsewhere
+                if readWhole { self.watch = newWatch }   // a cut-off read keeps the list it had
                 self.lastRaw = raw
                 self.busy = false
                 if newSnap.ok { self.checkMorning(); self.checkUrgent() }
@@ -524,78 +586,6 @@ final class Model: ObservableObject {
         guard let p = projects.first(where: { $0.name == project }),
               let file = progress[project]?.file, !file.isEmpty, file != "-" else { return }
         reveal(p.path + "/" + p.reports + "/" + file)
-    }
-    /// What `dispatch --now <project>` answered, in words (a pure function: macapp/Tests reads flarmony's own output).
-    static func runNowText(_ name: String, _ out: String) -> (String, Bool) {
-        if out.contains("LAUNCHED") { return (L("\(name): arka planda başladı.", "\(name): started in the background."), false) }
-        if out.contains("reason=held") { return (Model.heldText(name, out), false) }   // 3.0.59: before IDLE, which it also says
-        // 3.0.107 (the owner, 10 Dec: "sırada iş yok" while two queued tasks waited on another one): an IDLE
-        // with a reason has work queued; only a bare IDLE has none
-        if out.contains("reason=depends") { return (Model.dependsText(name, out), false) }
-        if out.contains("reason=writing") { return (L("\(name): reviewer sıradaki görevi yazıyor; bitince başlar.", "\(name): the reviewer is writing the next task; it starts when that is done."), false) }
-        if out.contains("reason=cap") { return (L("\(name): bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.", "\(name): today's task cap is used up; the next tasks start tomorrow."), false) }
-        if out.contains("IDLE") && !out.contains("reason=") { return (L("\(name): sırada iş yok; reviewer iş verince kendiliğinden başlar.", "\(name): no work queued; it starts by itself when the reviewer gives work."), false) }
-        if out.contains("already going") { return (L("\(name): zaten bir çalışma sürüyor.", "\(name): a run is already going."), false) }
-        if out.contains("not headless") { return (L("\(name): arka planda çalışmıyor (çalışma biçimi başka).", "\(name): it does not run in the background (another way of running)."), true) }
-        if out.contains("budget") { return (L("\(name): Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).", "\(name): waiting for the Claude limit (the New tasks setting or the pilot)."), false) }
-        if out.contains("reason=secret") {
-            return (L("\(name): son görevin commit'inde gizli bilgi bulundu; soruyu cevaplayınca sıra devam eder.", "\(name): a secret was found in the last task's commit; the queue goes on when you answer the question."), false)
-        }
-        if out.contains("reason=share") { return (L("\(name): haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.", "\(name): it reached its weekly share; only priority tasks start."), false) }
-        if out.contains("reason=night") { return (L("\(name): görev gece çalışacak diye işaretli.", "\(name): the task is marked to run at night."), false) }
-        if out.contains("reason=gate") { return (L("\(name): önce son görevin testleri çalışıyor.", "\(name): the last task's tests run first."), false) }
-        if out.contains("reason=dryrun") { return (L("\(name): deneme modunda; görev başlamadı, yalnız kaydedildi.", "\(name): in trial mode; the task did not start, it was only recorded."), false) }
-        if out.contains("reason=hours") { return (L("\(name): çalışma saatleri dışında.", "\(name): outside its working hours."), false) }
-        if out.contains("reason=halt") { return (L("\(name): her şey durduruldu; önce devam et.", "\(name): everything is stopped; resume first."), false) }
-        if out.contains("HOLD") { return (L("\(name): görev yerleri dolu; sıra gelince başlar.", "\(name): all task slots are taken; it starts when its turn comes."), false) }
-        if out.contains("flarmony:") { return (out.replacingOccurrences(of: "flarmony: ", with: ""), true) }
-        return (out, false)
-    }
-
-    /// "p: IDLE reason=held after=L84 interval=60 reviewer=fired": the queue waits for the reviewer to look at the last
-    /// task, and "Şimdi başlat" started the reviewer (3.0.59, the owner 2 Dec: it said "no work queued" for 28 hours)
-    static func heldText(_ name: String, _ out: String) -> String {
-        func field(_ k: String) -> String {
-            out.split(separator: " ").first { $0.hasPrefix(k + "=") }.map { String($0.dropFirst(k.count + 1)) } ?? ""
-        }
-        let task = field("after").isEmpty ? L("son görev", "the last task") : field("after")
-        let head = L("\(name): \(task) yarım kaldı; sıradaki görevler reviewer'ın ona bakmasını bekliyor.", "\(name): \(task) was left unfinished; the next tasks wait for the reviewer to look at it.")
-        switch field("reviewer") {
-        case "fired": return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", " I started the reviewer now; the queue goes on by itself once it has looked.")
-        case "busy": return head + L(" Reviewer şu an çalışıyor; bitince sıra devam eder.", " The reviewer is running now; the queue goes on when it ends.")
-        default: return head + L(" Reviewer bir sonraki turunda bakar.", " The reviewer looks in its next run.")
-        }
-    }
-
-    /// "p: IDLE reason=depends on=G167 file=50_G169.md stuck=1 interval=15 reviewer=fired": every queued task waits for
-    /// another task (3.0.107); with stuck=1 that task will not get done by itself and "Şimdi başlat" started the reviewer
-    static func dependsText(_ name: String, _ out: String) -> String {
-        func field(_ k: String) -> String {
-            out.split(separator: " ").first { $0.hasPrefix(k + "=") }.map { String($0.dropFirst(k.count + 1)) } ?? ""
-        }
-        let on = field("on").isEmpty ? L("başka bir görev", "another task") : field("on").replacingOccurrences(of: ",", with: ", ")
-        if field("stuck") != "1" {
-            return L("\(name): sıradaki görevler \(on) görevini bekliyor; o bitince başlar.", "\(name): the next tasks wait for \(on); they start when it is done.")
-        }
-        let head = L("\(name): sıradaki görevler \(on) görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.", "\(name): the next tasks wait for \(on); it does not count as done and will not get done by itself.")
-        switch field("reviewer") {
-        case "fired": return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", " I started the reviewer now; it settles the queue.")
-        case "busy": return head + L(" Reviewer şu an çalışıyor; sırayı o düzeltir.", " The reviewer is running now; it settles the queue.")
-        default: return head + L(" Reviewer bir sonraki turunda sırayı düzeltir.", " The reviewer settles the queue in its next run.")
-        }
-    }
-
-    func runNow(_ name: String) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let out = Tool.run(["dispatch", "--now", name]).out.trimmingCharacters(in: .whitespacesAndNewlines)
-            let (msg, failed) = Model.runNowText(name, out)
-            let shown = msg
-            let isError = failed
-            DispatchQueue.main.async {
-                self.notify(shown, error: isError)
-                self.refresh()
-            }
-        }
     }
     func stopRun(_ name: String) { act(["stop", name], success: L("\(name): çalışma durduruldu.", "\(name): the run was stopped.")) }
     func installDispatcher() { act(["launchd", "install"], success: L("Mac kontrolü kuruldu.", "The Mac check is installed.")) }

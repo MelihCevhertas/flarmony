@@ -184,4 +184,77 @@ extension Model {
         act(["project", "rm", name], success: L("\(name) Flarmony'den kaldırıldı (klasörüne dokunulmadı).", "\(name) removed from Flarmony (its folder was not touched)."))
         if selectedProject == name { selectedProject = nil }
     }
+
+    /// What `dispatch --now <project>` answered, in words (a pure function: macapp/Tests reads flarmony's own output).
+    static func runNowText(_ name: String, _ out: String) -> (String, Bool) {
+        if out.contains("LAUNCHED") { return (L("\(name): arka planda başladı.", "\(name): started in the background."), false) }
+        if out.contains("reason=held") { return (Model.heldText(name, out), false) }   // 3.0.59: before IDLE, which it also says
+        // 3.0.107 (the owner, 10 Dec: "sırada iş yok" while two queued tasks waited on another one): an IDLE
+        // with a reason has work queued; only a bare IDLE has none
+        if out.contains("reason=depends") { return (Model.dependsText(name, out), false) }
+        if out.contains("reason=writing") { return (L("\(name): reviewer sıradaki görevi yazıyor; bitince başlar.", "\(name): the reviewer is writing the next task; it starts when that is done."), false) }
+        if out.contains("reason=cap") { return (L("\(name): bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.", "\(name): today's task cap is used up; the next tasks start tomorrow."), false) }
+        if out.contains("IDLE") && !out.contains("reason=") { return (L("\(name): sırada iş yok; reviewer iş verince kendiliğinden başlar.", "\(name): no work queued; it starts by itself when the reviewer gives work."), false) }
+        if out.contains("already going") { return (L("\(name): zaten bir çalışma sürüyor.", "\(name): a run is already going."), false) }
+        if out.contains("not headless") { return (L("\(name): arka planda çalışmıyor (çalışma biçimi başka).", "\(name): it does not run in the background (another way of running)."), true) }
+        if out.contains("budget") { return (L("\(name): Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).", "\(name): waiting for the Claude limit (the New tasks setting or the pilot)."), false) }
+        if out.contains("reason=secret") {
+            return (L("\(name): son görevin commit'inde gizli bilgi bulundu; soruyu cevaplayınca sıra devam eder.", "\(name): a secret was found in the last task's commit; the queue goes on when you answer the question."), false)
+        }
+        if out.contains("reason=share") { return (L("\(name): haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.", "\(name): it reached its weekly share; only priority tasks start."), false) }
+        if out.contains("reason=night") { return (L("\(name): görev gece çalışacak diye işaretli.", "\(name): the task is marked to run at night."), false) }
+        if out.contains("reason=gate") { return (L("\(name): önce son görevin testleri çalışıyor.", "\(name): the last task's tests run first."), false) }
+        if out.contains("reason=dryrun") { return (L("\(name): deneme modunda; görev başlamadı, yalnız kaydedildi.", "\(name): in trial mode; the task did not start, it was only recorded."), false) }
+        if out.contains("reason=hours") { return (L("\(name): çalışma saatleri dışında.", "\(name): outside its working hours."), false) }
+        if out.contains("reason=halt") { return (L("\(name): her şey durduruldu; önce devam et.", "\(name): everything is stopped; resume first."), false) }
+        if out.contains("HOLD") { return (L("\(name): görev yerleri dolu; sıra gelince başlar.", "\(name): all task slots are taken; it starts when its turn comes."), false) }
+        if out.contains("flarmony:") { return (out.replacingOccurrences(of: "flarmony: ", with: ""), true) }
+        return (out, false)
+    }
+
+    /// "p: IDLE reason=held after=L84 interval=60 reviewer=fired": the queue waits for the reviewer to look at the last
+    /// task, and "Şimdi başlat" started the reviewer (3.0.59, the owner 2 Dec: it said "no work queued" for 28 hours)
+    static func heldText(_ name: String, _ out: String) -> String {
+        func field(_ k: String) -> String {
+            out.split(separator: " ").first { $0.hasPrefix(k + "=") }.map { String($0.dropFirst(k.count + 1)) } ?? ""
+        }
+        let task = field("after").isEmpty ? L("son görev", "the last task") : field("after")
+        let head = L("\(name): \(task) yarım kaldı; sıradaki görevler reviewer'ın ona bakmasını bekliyor.", "\(name): \(task) was left unfinished; the next tasks wait for the reviewer to look at it.")
+        switch field("reviewer") {
+        case "fired": return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", " I started the reviewer now; the queue goes on by itself once it has looked.")
+        case "busy": return head + L(" Reviewer şu an çalışıyor; bitince sıra devam eder.", " The reviewer is running now; the queue goes on when it ends.")
+        default: return head + L(" Reviewer bir sonraki turunda bakar.", " The reviewer looks in its next run.")
+        }
+    }
+
+    /// "p: IDLE reason=depends on=G167 file=50_G169.md stuck=1 interval=15 reviewer=fired": every queued task waits for
+    /// another task (3.0.107); with stuck=1 that task will not get done by itself and "Şimdi başlat" started the reviewer
+    static func dependsText(_ name: String, _ out: String) -> String {
+        func field(_ k: String) -> String {
+            out.split(separator: " ").first { $0.hasPrefix(k + "=") }.map { String($0.dropFirst(k.count + 1)) } ?? ""
+        }
+        let on = field("on").isEmpty ? L("başka bir görev", "another task") : field("on").replacingOccurrences(of: ",", with: ", ")
+        if field("stuck") != "1" {
+            return L("\(name): sıradaki görevler \(on) görevini bekliyor; o bitince başlar.", "\(name): the next tasks wait for \(on); they start when it is done.")
+        }
+        let head = L("\(name): sıradaki görevler \(on) görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.", "\(name): the next tasks wait for \(on); it does not count as done and will not get done by itself.")
+        switch field("reviewer") {
+        case "fired": return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", " I started the reviewer now; it settles the queue.")
+        case "busy": return head + L(" Reviewer şu an çalışıyor; sırayı o düzeltir.", " The reviewer is running now; it settles the queue.")
+        default: return head + L(" Reviewer bir sonraki turunda sırayı düzeltir.", " The reviewer settles the queue in its next run.")
+        }
+    }
+
+    func runNow(_ name: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let out = Tool.run(["dispatch", "--now", name]).out.trimmingCharacters(in: .whitespacesAndNewlines)
+            let (msg, failed) = Model.runNowText(name, out)
+            let shown = msg
+            let isError = failed
+            DispatchQueue.main.async {
+                self.notify(shown, error: isError)
+                self.refresh()
+            }
+        }
+    }
 }

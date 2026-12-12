@@ -227,14 +227,14 @@ quota_report() {  # Q|ok epoch|tried epoch|error or -|plan, W|window|%|reset, K|
         }
       }
     }' "$qf" "$(quota_log)" "$(quota_calib)" "$b"
-  mv "$STATE/quota.est.tmp.$$" "$STATE/quota.est"
+  replace_if_changed "$STATE/quota.est.tmp.$$" "$STATE/quota.est"
   if [ -s "$c" ]; then
     cat "$c" >> "$(quota_calib)"
     if [ $(( $(wc -l < "$(quota_calib)") )) -gt 300 ]; then
       tail -n 200 "$(quota_calib)" > "$(quota_calib).tmp.$$" && mv "$(quota_calib).tmp.$$" "$(quota_calib)"
     fi
   fi
-  mv "$STATE/quota.shares.tmp.$$" "$STATE/quota.shares"
+  replace_if_changed "$STATE/quota.shares.tmp.$$" "$STATE/quota.shares"
   rm -f "$b" "$c"
   return 0
 }

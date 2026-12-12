@@ -3,6 +3,34 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.109 — 12 December 2026
+Plan: the Mac app still read every minute with its window open and nothing happening.
+- With the window open, the window's own commands (tokens, limits, tasks, lessons, stats, score, the open project's
+  work) run when a watched path changed (at most once a minute), else every five minutes; they ran every minute.
+- One snapshot costs less again: the brief's per-project values are read into variables (`kv_get_v`, which tells an
+  empty value from none, `field_v`, `line1_v`, `now_v`), and the helpers it asks for each project start no subshell or
+  program. On a copy of a six-project setup: 1.7 → 1.15 s, 1,609 → 1,045 subshells; the output is the same.
+- The tests of 3.0.108 are in the public tree too, in a file of their own (`test/t108.sh`, sourced by
+  `test/run_tests.sh`).
+
+## 3.0.108 — 12 December 2026
+Plan: the Mac app kept its Mac busy and hot while nobody could see it.
+- The Mac app read `flarmony snapshot` every 15 seconds (about 4 s of CPU and ~1,800 programs on a Mac) and
+  seven more commands every minute, with its window closed and the screens asleep. Now it reads as often as someone
+  can see it. Its 15-second look is `stat` alone, on the paths the snapshot's new `@@watch` section names (`flarmony
+  watch`: the events log, the project list, the settings, the heavy lock, each project's reports folder, questions
+  file, backlog, inbox, next prompt, queue and mode). With the window seen: the snapshot when one of them changed,
+  else every minute, and the window's own commands every minute. With only the menu bar: on a change at most once a
+  minute, else every five minutes, and the menu's limit line every five. With the screens asleep or locked, or another
+  user's session in front: only a changed questions file is read (a high-risk question still comes at once); the rest
+  is read when the screens wake.
+- The desktop app (Windows, Linux) reads every two minutes while it is hidden in the tray or minimized.
+- One snapshot starts far fewer programs: projects.conf, key=value files and record fields are read with bash
+  builtins, the events with one awk, the clock once per read; on macOS `stat` is called in its own form at once. On a
+  copy of a six-project setup: 1,758 → 315 programs, 3,914 → 1,592 subshells; the output is the same.
+- `kv_get` matches its key as it is (it was a sed pattern: `a.b` also found `axb=`).
+- `quota.est` and `quota.shares` are only touched, not rewritten, when their bytes are the same.
+
 ## 3.0.107 — 10 December 2026
 Plan: a queue that waited for a task nobody would finish, while the app said "2 tasks ready; they start within a few
 minutes" and "Start now" said "no work queued".

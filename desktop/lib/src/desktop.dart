@@ -89,6 +89,7 @@ class Desktop with TrayListener, WindowListener {
   Future<void> show() async {
     await windowManager.show();
     await windowManager.focus();
+    model.setSeen(true); // read at once, then every 15 seconds (3.0.108)
   }
 
   @override
@@ -109,6 +110,18 @@ class Desktop with TrayListener, WindowListener {
 
   @override
   void onWindowClose() async {
-    if (await windowManager.isPreventClose()) await windowManager.hide();
+    if (await windowManager.isPreventClose()) {
+      await windowManager.hide();
+      model.setSeen(false); // in the tray: a read every two minutes (3.0.108)
+    }
   }
+
+  @override
+  void onWindowMinimize() => model.setSeen(false);
+
+  @override
+  void onWindowRestore() => model.setSeen(true);
+
+  @override
+  void onWindowFocus() => model.setSeen(true);
 }

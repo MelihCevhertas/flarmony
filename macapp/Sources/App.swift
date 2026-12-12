@@ -16,6 +16,10 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: Model
     private var window: NSWindow?
+    /// Who can see the app (3.0.108): the screens sleep or are locked, another user's session is in front.
+    private var screensAsleep = false
+    private var screenLocked = false
+    private var sessionAway = false
 
     override init() {
         Identity.moveSettings()   // before the model reads them: the settings of the old id (3.0.72)
@@ -26,7 +30,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Model.applyAppearance(model.appearance)
         model.onMorning = { [weak self] in self?.showForQuestion() }
+        watchPresence()
         showMain()
+    }
+
+    /// The model reads as often as someone can see the app (3.0.108, the owner 12 Dec 2026: with the screen off the
+    /// Mac ran hot all night on the app's reads). The window on screen, only the menu bar, or no one (Presence).
+    private func watchPresence() {
+        let ws = NSWorkspace.shared.notificationCenter
+        _ = ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.screensAsleep = true; self?.updatePresence()
+        }
+        _ = ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.screensAsleep = false; self?.updatePresence()
+        }
+        _ = ws.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionAway = true; self?.updatePresence()
+        }
+        _ = ws.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionAway = false; self?.updatePresence()
+        }
+        let dn = DistributedNotificationCenter.default()
+        _ = dn.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.screenLocked = true; self?.updatePresence()
+        }
+        _ = dn.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.screenLocked = false; self?.updatePresence()
+        }
+        let nc = NotificationCenter.default
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSWindow.willCloseNotification] {
+            _ = nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                guard let self = self, let w = n.object as? NSWindow, w === self.window else { return }
+                self.updatePresence(closing: n.name == NSWindow.willCloseNotification)
+            }
+        }
+    }
+
+    private func updatePresence(closing: Bool = false) {
+        if screensAsleep || screenLocked || sessionAway {
+            model.setPresence(.away)
+            return
+        }
+        let seen = !closing && (window.map { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) } ?? false)
+        model.setPresence(seen ? .window : .menuBar)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -42,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         makeWindow()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        updatePresence()
     }
 
     /// A question that wants the owner (3.0.63, the owner 2 Dec 22:05: a high-risk question turned the page while the owner was writing

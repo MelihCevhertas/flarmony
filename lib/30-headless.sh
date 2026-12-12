@@ -5,7 +5,7 @@
 
 mode_of() {  # interactive (default: a Claude Code session with the tick cron) | headless (flarmony dispatch) | off
   local m=interactive
-  [ -f "$STATE/mode/$1" ] && m="$(head -n 1 "$STATE/mode/$1")"
+  [ -f "$STATE/mode/$1" ] && line1_v m "$STATE/mode/$1"   # no head (3.0.109: the app's read asks it for each project)
   case "$m" in interactive|headless|off) ;; *) m=interactive ;; esac
   echo "$m"
 }
@@ -158,17 +158,18 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
 # message (local time); the run does not count as a failure. `dispatch --now` or `limit clear` lifts it.
 usage_hold_file() { printf '%s/usage_hold' "$STATE"; }
 usage_held() {
-  local u
-  u="$(kv_get "$(usage_hold_file)" until 2>/dev/null)"
-  is_num "$u" && [ "$(now)" -lt "$u" ]
+  local u tn
+  kv_get_v u "$STATE/usage_hold" until; now_v tn   # usage_hold_file, no subshell (3.0.109)
+  is_num "$u" && [ "$tn" -lt "$u" ]
 }
 # each motor its own hold (3.0.86): Codex's limit stops Codex's runs, never Claude's (before: one hold for all, and
 # Codex's "You've hit your usage limit" stopped every project). Claude's is usage_hold, as it always was.
 motor_hold_file() { case "$1" in claude|"") usage_hold_file ;; *) printf '%s/usage_hold.%s' "$STATE" "$1" ;; esac; }
 motor_held() {  # motor_held <motor>
-  local u
-  u="$(kv_get "$(motor_hold_file "$1")" until 2>/dev/null)"
-  is_num "$u" && [ "$(now)" -lt "$u" ]
+  local u tn f
+  case "$1" in claude|"") f="$STATE/usage_hold" ;; *) f="$STATE/usage_hold.$1" ;; esac   # motor_hold_file (3.0.109)
+  kv_get_v u "$f" until; now_v tn
+  is_num "$u" && [ "$tn" -lt "$u" ]
 }
 codex_reset_epoch() {  # codex_reset_epoch <message>: "try again in 2 hours 5 minutes" (Codex's words) as an epoch, else nothing
   printf '%s\n' "$1" | awk -v now="$(now)" '
@@ -301,7 +302,7 @@ net_seen() {  # net_seen <project> <exit status> <log>: a run ended; set, extend
   fi
   return 1
 }
-run_fails() { local v; v="$(head -n 1 "$(runs_dir "$1")/fails" 2>/dev/null)"; is_num "$v" || v=0; echo "$v"; }
+run_fails() { local v; line1_v v "$STATE/runs/$1/fails"; is_num "$v" || v=0; echo "$v"; }   # runs_dir/fails, no program (3.0.109)
 
 cmd_run_ended() {  # _run-ended <project> <run ts> <exit status> (called by the run wrapper)
   local p="${1:-}" ts="${2:-}" rc="${3:-}" runs f st task started="" took="" logf="" lim="" until ag=claude tree0=""

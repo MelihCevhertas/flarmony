@@ -69,6 +69,87 @@ enum Tool {
     }
 }
 
+// MARK: - How often the app reads (3.0.108)
+
+/// The owner, 12 Dec 2026: Flarmony.app kept the Mac hot all night with its screen off. It read `flarmony snapshot`
+/// (~4,000 processes, 4 seconds of CPU on the Mac) every 15 seconds and seven more commands every minute, whoever could
+/// see it. Now the 15-second look is stat alone, on the paths `flarmony watch` names (the snapshot's @@watch): the
+/// snapshot is read again when one of them changed, and by the clock only as often as someone can see the app.
+enum Presence: Equatable {
+    case window    // the main window is on an awake screen
+    case menuBar   // the screens are awake but the window is not seen: only the menu bar is
+    case away      // the screens sleep or are locked, or another user's session is in front
+}
+
+/// The snapshot's @@watch section: "w|<path>" (any change there), "a|<path>" (a questions file).
+struct Watch: Equatable {
+    var all: [String] = []
+    var asks: [String] = []
+
+    static func parse(_ body: String) -> Watch {
+        var w = Watch()
+        for line in body.split(separator: "\n") {
+            guard line.count > 2, let kind = line.first, line.dropFirst().first == "|" else { continue }
+            let path = String(line.dropFirst(2))   // a path may hold "|" itself: it is the rest of the line
+            switch kind {
+            case "a": w.asks.append(path); w.all.append(path)
+            case "w": w.all.append(path)
+            default: break
+            }
+        }
+        return w
+    }
+
+    /// Each path's modification time and size, "-" when it is not there: two looks differ when something changed.
+    static func stamp(_ paths: [String]) -> String {
+        var out = ""
+        for p in paths {
+            var st = stat()
+            if stat(p, &st) == 0 {
+                out += "\(p)|\(st.st_mtimespec.tv_sec).\(st.st_mtimespec.tv_nsec)|\(st.st_size)\n"
+            } else {
+                out += "\(p)|-\n"
+            }
+        }
+        return out
+    }
+}
+
+/// What one 15-second look starts. The window: the snapshot when a watched path changed, else every minute, and the
+/// window's own commands (tokens, limits, tasks, lessons, stats, score, the open project's work) when a watched path
+/// changed (at most once a minute), else every five minutes (3.0.109: every minute before, with nothing changed). Only
+/// the menu bar: the snapshot when a watched path changed (at most once a minute), else every five minutes, and the
+/// menu's limit line every five.
+/// Away: only a changed questions file reads it (a high-risk question still reaches the owner at once); the rest is read
+/// when the screens wake. A flarmony without @@watch is read every look, as before.
+struct PollPlan: Equatable {
+    var snapshot = false
+    var usage = false
+    var quota = false
+
+    static let windowEvery: TimeInterval = 60
+    static let menuEvery: TimeInterval = 300
+    static let usageEvery: TimeInterval = 60       // the window's commands at most this often, on a change
+    static let usageIdleEvery: TimeInterval = 300  // … and this often with nothing changed (3.0.109)
+    static let quotaEvery: TimeInterval = 300
+
+    static func decide(_ p: Presence, watched: Bool, changed: Bool, askChanged: Bool,
+                       sinceSnapshot: TimeInterval, sinceUsage: TimeInterval, sinceQuota: TimeInterval) -> PollPlan {
+        var plan = PollPlan()
+        switch p {
+        case .window:
+            plan.snapshot = !watched || changed || sinceSnapshot >= windowEvery
+            plan.usage = (changed && sinceUsage >= usageEvery) || sinceUsage >= usageIdleEvery
+        case .menuBar:
+            plan.snapshot = !watched || (changed && sinceSnapshot >= windowEvery) || sinceSnapshot >= menuEvery
+            plan.quota = sinceQuota >= quotaEvery
+        case .away:
+            plan.snapshot = watched ? askChanged : sinceSnapshot >= menuEvery
+        }
+        return plan
+    }
+}
+
 extension Array where Element == String {
     func at(_ index: Int) -> String { index < count ? self[index] : "" }
     func int(_ index: Int) -> Int? { Int(at(index)) }

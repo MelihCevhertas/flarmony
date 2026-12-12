@@ -40,6 +40,53 @@ if let out = fixture("snapshot") {   // W2 (3.0.78): what the app reads, in one 
         expect(ms.contains { $0.name == "claude" && $0.guarded } && ms.contains { $0.name == "codex" && !$0.guarded },
                "snapshot: the motors, Claude Code with its guard, Codex without")
     } else { expect(false, "snapshot: a motors section") }
+    // 3.0.108: what the app watches between two snapshots (stat alone)
+    if let w = s?.first(where: { $0.name == "watch" }) {
+        let ws = Watch.parse(w.body)
+        expect(ws.all.contains { $0.hasSuffix("/events.log") }, "snapshot: the watch list holds the events log")
+        expect(!ws.asks.isEmpty && ws.asks.allSatisfy { $0.hasSuffix("/ASK_DENIZ.md") && ws.all.contains($0) },
+               "snapshot: … and each project's questions file, as a| (also among all)")
+    } else { expect(false, "snapshot: a watch section") }
+}
+do {   // 3.0.108: the 15-second look is stat on the watched paths; a change, a coming and a missing path all show
+    let w = Watch.parse("w|/a\na|/b|c\nx|/y\nw\n")
+    expect(w.all == ["/a", "/b|c"] && w.asks == ["/b|c"], "watch: w| and a| records, a path with | stays whole, others skipped")
+    let d = NSTemporaryDirectory() + "flarmony-watch-\(getpid())"
+    try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+    let f = d + "/ASK_DENIZ.md", g = d + "/none"
+    try? "a\n".write(toFile: f, atomically: false, encoding: .utf8)
+    let s1 = Watch.stamp([f, g])
+    expect(s1.contains("\(g)|-\n"), "watch: a path that is not there is stamped as such")
+    expect(Watch.stamp([f, g]) == s1, "watch: two looks with nothing changed are the same")
+    try? "ab\n".write(toFile: f, atomically: false, encoding: .utf8)
+    let s2 = Watch.stamp([f, g])
+    expect(s2 != s1, "watch: a changed file is a change")
+    try? "x".write(toFile: g, atomically: false, encoding: .utf8)
+    expect(Watch.stamp([f, g]) != s2, "watch: a file that comes is a change")
+    try? FileManager.default.removeItem(atPath: d)
+}
+do {   // 3.0.108 (the owner, 12 Dec: the Mac ran hot all night with its screen off): what one look reads, by who sees it
+    func plan(_ p: Presence, changed: Bool = false, ask: Bool = false, snap: Double, usage: Double = 0, quota: Double = 0,
+              watched: Bool = true) -> PollPlan {
+        PollPlan.decide(p, watched: watched, changed: changed, askChanged: ask, sinceSnapshot: snap, sinceUsage: usage, sinceQuota: quota)
+    }
+    expect(!plan(.window, snap: 20).snapshot && plan(.window, snap: 60).snapshot && plan(.window, changed: true, snap: 15).snapshot,
+           "poll: the window reads the snapshot on a change, else every minute")
+    expect(plan(.window, changed: true, snap: 20, usage: 60).usage && !plan(.window, changed: true, snap: 20, usage: 30).usage
+           && !plan(.window, snap: 20, quota: 600).quota,
+           "poll: … and its own commands on a change, at most once a minute")
+    expect(!plan(.window, snap: 20, usage: 60).usage && !plan(.window, snap: 20, usage: 299).usage && plan(.window, snap: 20, usage: 300).usage,
+           "poll: … with nothing changed, its own commands every five minutes (3.0.109)")
+    expect(!plan(.menuBar, changed: true, snap: 30).snapshot && plan(.menuBar, changed: true, snap: 60).snapshot
+           && !plan(.menuBar, snap: 299).snapshot && plan(.menuBar, snap: 300).snapshot,
+           "poll: only the menu bar: a change at most once a minute, else every five minutes")
+    expect(!plan(.menuBar, snap: 20, usage: 3600).usage && plan(.menuBar, snap: 20, quota: 300).quota && !plan(.menuBar, snap: 20, quota: 200).quota,
+           "poll: … the window's commands not at all, the menu's limit line every five minutes")
+    let away = plan(.away, changed: true, snap: 86400, usage: 86400, quota: 86400)
+    expect(!away.snapshot && !away.usage && !away.quota, "poll: away (screens asleep or locked): nothing, however long")
+    expect(plan(.away, changed: true, ask: true, snap: 20).snapshot, "poll: … but a changed questions file is read at once")
+    expect(plan(.window, snap: 15, watched: false).snapshot && plan(.menuBar, snap: 15, watched: false).snapshot,
+           "poll: a flarmony with no watch list is read every look, as before")
 }
 if let out = fixture("progress") {
     let p = ProgressInfo.parse(out)

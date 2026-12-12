@@ -98,3 +98,12 @@ who audits. A project with no auditor has no picks.
 CI lives in each project's own repository. Once a night Flarmony pushes the last commit that passed the project's test
 gate (fast-forward only, scanned for secrets first), reads the workflow's run with `gh`, and turns a red run into a fix
 task for the reviewer. Executors never push, tag, release or deploy; deploys come only from the owner's own tags.
+
+## 13. The app reads as often as someone can see it
+Everything the apps show is printed by bash, so every read starts processes. The Mac app's 15-second look starts none:
+it compares the modification time and size of the paths `flarmony watch` names (the snapshot's `@@watch`). It reads the
+snapshot when one of them changed, or by the clock: every minute with its window seen (the window's other commands
+every five minutes when nothing changed), every five minutes with only the menu bar, never while the screens sleep or are locked (then only a changed questions file is read, so a high-risk
+question still comes at once). What comes into view is read at once. The desktop app, which cannot stat WSL's files,
+reads every two minutes while it is hidden. Rejected: a resident watcher (no daemon), file-system events on the reports
+folders (large and noisy; a missed event needs the clock anyway).

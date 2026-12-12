@@ -4,10 +4,10 @@
 # ---- the owner's controls (2.5.2): stop everything, per-project caps and hours, a dry run, the queue's order, a task's diff
 # Per-project settings live in $STATE/projset/<project> (key=value): cap (tasks a day), hours (H-H, local), dryrun (1).
 projset_file() { printf '%s/projset/%s' "$STATE" "$1"; }
-projset_get() { kv_get "$(projset_file "$1")" "$2" 2>/dev/null; }
+projset_get() { kv_get "$STATE/projset/$1" "$2" 2>/dev/null; }   # projset_file without its subshell (3.0.108)
 
 proj_cap() {  # proj_cap <project>: the day's task cap (its own, else DAILY_TASK_CAP); 0 = none
-  local c; c="$(projset_get "$1" cap)"
+  local c; kv_get_v c "$STATE/projset/$1" cap
   if is_num "$c"; then echo "$c"; else echo "$DAILY_TASK_CAP"; fi
 }
 
@@ -23,18 +23,19 @@ proj_dryrun() { [ "$(projset_get "$1" dryrun)" = 1 ]; }
 
 cmd_project_set() {  # project set <name> cap N|off | hours H-H|off | dryrun on|off | … | auditor … | appraise … | show
   local p="${1:-}" k="${2:-show}" v="${3:-}" f
-  need_proj "$p"; f="$(projset_file "$p")"; mkdir -p "$STATE/projset"
+  need_proj "$p"; f="$STATE/projset/$p"; [ -d "$STATE/projset" ] || mkdir -p "$STATE/projset"   # projset_file (3.0.109: a mkdir for each project the app read)
   case "$k" in
     show)
       # S|name|cap|hours|dryrun|agent|second|runner|auditor|auditor model|reviewer motor as set|audit share
       # second: off|claude|codex|agy (3.0.99; on|off before); auditor: who rates its picks (proj_auditor, 3.0.99:
       # owner|<AI>|off; its own setting, "-" the weekly auditor's, before); model: "-" the AI's own default;
       # reviewer as set (M5: claude, or codex; reviewer_motor says whether it runs on it); share: percent (3.0.99)
-      local c h d ag am
-      c="$(projset_get "$p" cap)"; h="$(projset_get "$p" hours)"; d="$(projset_get "$p" dryrun)"
-      ag="$(agent_of "$p")"; am="$(proj_auditor_model "$p" | head -n 1)"
+      local c h d ag am rw
+      kv_get_v c "$f" cap; kv_get_v h "$f" hours; kv_get_v d "$f" dryrun; kv_get_v rw "$f" reviewer
+      [ "$rw" = codex ] || rw=claude
+      ag="$(agent_of "$p")"; am="$(proj_auditor_model "$p")"; am="${am%%$'\n'*}"   # its first line
       printf 'S|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$p" "${c:--}" "${h:--}" "${d:-0}" "$ag" "$(second_motor "$p")" "$(reviewer_runner "$p")" "$(proj_auditor "$p")" "${am:--}" \
-        "$( [ "$(projset_get "$p" reviewer)" = codex ] && echo codex || echo claude)" "$(proj_audit_pct "$p")"
+        "$rw" "$(proj_audit_pct "$p")"
       return 0 ;;
     auditor) shift 2; proj_auditor_set "$p" ${1+"$@"}; return ;;
     audit)   # the share of its accepted tasks its auditor rates, percent (3.0.99, the owner: "let them choose a percentage")

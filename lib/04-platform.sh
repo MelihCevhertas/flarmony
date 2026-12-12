@@ -9,8 +9,10 @@
 # Windows (W1, 5 Dec 2026, the owner: Windows before the engines and the public repo): Flarmony runs in WSL 2, which is
 # Linux: plat_os says linux, plat_wsl says it is WSL, and lib/07-platform-wsl.sh does what differs (keeping Windows
 # awake, Windows Terminal, the Windows task scheduler when WSL has no systemd).
-plat_os() {
-  case "${FLARMONY_PLATFORM:-$(uname -s)}" in
+plat_os() {   # bash's own OSTYPE first (3.0.108: a uname for each of the ~10 asks of one brief), uname for the rest
+  local os="${FLARMONY_PLATFORM:-}"
+  if [ -z "$os" ]; then case "${OSTYPE:-}" in darwin*) os=Darwin ;; linux*) os=Linux ;; *) os="$(uname -s)" ;; esac; fi
+  case "$os" in
     Darwin|macos) echo macos ;;
     Linux|linux|wsl) echo linux ;;
     *) echo other ;;
@@ -31,8 +33,16 @@ plat_epoch_of() {  # plat_epoch_of <ISO 8601 time in UTC, 2026-12-11T09:30:00Z o
   case "$t" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]) ;; *) return 1 ;; esac
   date -u -d "${t}Z" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%S' "$t" +%s 2>/dev/null
 }
-mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
-fsize() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1" 2>/dev/null; }
+# On macOS its own stat, at once (3.0.108: "stat -c" failed first there, two programs for each of these); elsewhere
+# GNU's form first, BSD's after it.
+case "${OSTYPE:-}" in
+  darwin*)
+    mtime() { /usr/bin/stat -f %m "$1" 2>/dev/null; }
+    fsize() { /usr/bin/stat -f %z "$1" 2>/dev/null; } ;;
+  *)
+    mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+    fsize() { stat -c %s "$1" 2>/dev/null || stat -f %z "$1" 2>/dev/null; } ;;
+esac
 
 # the app (3.0.75, init --app): built from source and opened. 0 built, 1 the build failed (its log), 2 not here (why
 # on stdout). FLARMONY_APP_BUILD: a stand-in build script (tests)

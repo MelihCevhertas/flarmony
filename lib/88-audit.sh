@@ -29,7 +29,7 @@ auditor_of() {  # the weekly auditor before 3.0.99 (the move reads it once): the
   if [ -n "$a" ] && auditor_known "$a"; then echo "$a"; else echo codex; fi
 }
 auditor_model() { kv_get "$(audit_conf)" auditor_model 2>/dev/null; }
-audit_moved() { is_num "$(kv_get "$(audit_conf)" moved 2>/dev/null)"; }   # the weekly auditor went into the projects (3.0.99)
+audit_moved() { local m; kv_get_v m "$STATE/projset/_flarmony" moved; is_num "$m"; }   # (audit_conf; no subshell, 3.0.109)   # the weekly auditor went into the projects (3.0.99)
 audit_migrate() {  # once (3.0.99): the weekly auditor and its model into each project with no auditor of its own; one
   # with its own AI but no model of its own took the weekly auditor's when it was the same AI, and keeps it so. The
   # appraisals keep the Codex model it had as their default (appraise_model). From now on picks come from the projects' shares.
@@ -68,7 +68,7 @@ auditor_names() {  # owner and the AIs with an adapter, comma-separated (in MOTO
 }
 proj_auditor() {  # proj_auditor <project>: who rates its picks: its own setting (owner|<AI>|off); none: off (3.0.99),
   # or the weekly auditor while it has not moved into the projects yet
-  local a; a="$(projset_get "$1" auditor)"
+  local a; kv_get_v a "$STATE/projset/$1" auditor
   case "$a" in off) echo off; return 0 ;; melih) echo owner; return 0 ;; esac
   if [ -n "$a" ] && auditor_known "$a"; then echo "$a"
   elif audit_moved; then echo off
@@ -76,13 +76,13 @@ proj_auditor() {  # proj_auditor <project>: who rates its picks: its own setting
 }
 proj_auditor_model() {  # proj_auditor_model <project>: its own model (none: the AI's own default); before the move, an
   # AI with no model of its own took the weekly auditor's when it was the same AI (M2: a Codex model never goes to Claude)
-  local m a; m="$(projset_get "$1" auditor_model)"; a="$(projset_get "$1" auditor)"
+  local m a; kv_get_v m "$STATE/projset/$1" auditor_model; kv_get_v a "$STATE/projset/$1" auditor
   if [ -n "$m" ] || audit_moved; then [ -n "$m" ] && printf '%s\n' "$m"; return 0; fi
   if [ -z "$a" ] || [ "$a" = "$(auditor_of)" ]; then auditor_model; fi
   return 0
 }
 proj_audit_pct() {  # proj_audit_pct <project>: the share of its accepted tasks picked, percent (its own, else AUDIT_PCT)
-  local v; v="$(projset_get "$1" audit_pct)"
+  local v; kv_get_v v "$STATE/projset/$1" audit_pct
   { is_num "$v" && [ "$v" -ge 1 ] && [ "$v" -le 100 ]; } || v="$AUDIT_PCT"
   { is_num "$v" && [ "$v" -ge 1 ] && [ "$v" -le 100 ]; } || v=5
   echo "$v"

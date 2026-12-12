@@ -8,7 +8,8 @@
 agent_of() {  # agent_of <project>: claude | codex | agy, as the owner set it. Since 3.0.99 Codex needs no switch of its
   # own (CODEX_EXECUTOR, the owner 30 Nov): choosing it for a project is the consent; it has no pre-tool guard, only its
   # write profile (M2). agy (M3, 3.0.91): its runs carry the guard, and none starts on an agy whose guard is not proven
-  case "$(projset_get "$1" agent)" in
+  local a; kv_get_v a "$STATE/projset/$1" agent   # projset_get, no subshell (3.0.109)
+  case "$a" in
     codex) echo codex ;;
     agy) echo agy ;;
     *) echo claude ;;
@@ -240,7 +241,8 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
 # SECOND-END verdict=ok|concerns. Codex runs `codex exec` read-only in the project and reads git itself; Claude Code and
 # agy get the task's prompt, its commits and its diff in their prompt and have no tool (motor_text_start).
 second_motor() {  # second_motor <project>: off | claude | codex | agy
-  case "$(projset_get "$1" second)" in on|codex) echo codex ;; claude) echo claude ;; agy) echo agy ;; *) echo off ;; esac
+  local s; kv_get_v s "$STATE/projset/$1" second
+  case "$s" in on|codex) echo codex ;; claude) echo claude ;; agy) echo agy ;; *) echo off ;; esac
 }
 second_prompt() {  # second_prompt <from> <to> <task> <its prompt file> [inline]
   if [ "${5:-}" = inline ]; then

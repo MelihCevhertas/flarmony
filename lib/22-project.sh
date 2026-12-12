@@ -351,11 +351,19 @@ cmd_progress() {  # progress <project> [n]: the newest task report — title, st
 }
 
 cmd_events() {  # events [n]: the last n events, newest last
-  local n="${1:-100}" ev t rest
+  # One awk (3.0.108): a subshell and a tr for each of the 200 events the app read every 15 seconds. The time is
+  # fmt_local's, the rest of the line as `read -r ev t rest` gave it, its "|" as "/".
+  local n="${1:-100}"
   is_num "$n" || n=100
   [ -f "$LOG" ] || return 0
-  tail -n "$n" "$LOG" | while read -r ev t rest; do
-    t="${t#t=}"; is_num "$t" || continue
-    printf 'e|%s|%s\n' "$(fmt_local "$t")" "$(printf '%s' "$rest" | tr '|' '/')"
-  done
+  tail -n "$n" "$LOG" | LC_ALL=C awk -v tzo="${TZ_OFFSET_SEC:-0}" '
+    function fl(t,   e, z, era, doe, yoe, doy, mp, d, m) {
+      e = t + tzo; z = int(e / 86400) + 719468; era = int(z / 146097); doe = z - era * 146097
+      yoe = int((doe - int(doe / 1460) + int(doe / 36524) - int(doe / 146096)) / 365)
+      doy = doe - (365 * yoe + int(yoe / 4) - int(yoe / 100)); mp = int((5 * doy + 2) / 153)
+      d = doy - int((153 * mp + 2) / 5) + 1; m = (mp < 10) ? mp + 3 : mp - 9
+      return sprintf("%02d.%02d %02d:%02d", d, m, int((e % 86400) / 3600), int((e % 3600) / 60)) }
+    { t = $2; sub(/^t=/, "", t); if (t !~ /^[0-9]+$/) next
+      rest = $0; sub(/^[ \t]*[^ \t]+[ \t]+[^ \t]+[ \t]*/, "", rest); sub(/[ \t]+$/, "", rest); gsub(/\|/, "/", rest)
+      printf "e|%s|%s\n", fl(t), rest }'
 }

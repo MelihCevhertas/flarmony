@@ -24,14 +24,14 @@ APPRAISE_EVERY="7 14 30"     # the intervals the owner may choose (days)
 pappraise_dir() { printf '%s/appraise/%s' "$STATE" "$1"; }
 
 proj_appraise_every() {  # proj_appraise_every <project>: its interval in days, or nothing (off)
-  local e; e="$(projset_get "$1" appraise)"
+  local e; kv_get_v e "$STATE/projset/$1" appraise
   case " $APPRAISE_EVERY " in *" $e "*) [ -n "$e" ] && echo "$e" ;; esac
   return 0
 }
 
 proj_appraise_model() {  # proj_appraise_model <project> [the request's model]: the model Codex appraises it with
   [ -n "${2:-}" ] && { printf '%s' "$2"; return 0; }
-  if [ "$(proj_auditor "$1")" = codex ]; then proj_auditor_model "$1" | head -n 1 | tr -d '\n'; return 0; fi
+  local m; if [ "$(proj_auditor "$1")" = codex ]; then m="$(proj_auditor_model "$1")"; printf '%s' "${m%%$'\n'*}"; return 0; fi   # its first line
   appraise_model ""
 }
 

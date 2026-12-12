@@ -279,7 +279,7 @@ asks_pending_tend() {  # dispatch: the questions a busy lock kept out, written n
 # ---- the test gate: a finished task's tests run before the next task starts
 
 gate_file() { printf '%s/rollout/%s/gate.txt' "$CONF_DIR" "$1"; }
-gate_cmd() { head -n 1 "$(gate_file "$1")" 2>/dev/null; }
+gate_cmd() { local g; [ -f "$CONF_DIR/rollout/$1/gate.txt" ] || return 1; line1_v g "$CONF_DIR/rollout/$1/gate.txt"; printf '%s\n' "$g"; }   # head -n 1 of gate_file (3.0.109)
 gate_pending() {  # the last finished task waits for (or failed) its test gate
   local f="$EXECS/$1" lt r
   [ -n "$(gate_cmd "$1")" ] || return 1

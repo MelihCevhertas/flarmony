@@ -3,7 +3,7 @@
 
 # ---------------------------------------------------------------------------------------------------- reviewer support
 
-reports_dir() { printf '%s/%s' "$(proj_path "$1")" "$(rep_name "$1")"; }
+reports_dir() { local _rd_p _rd_r; proj_path_v _rd_p "$1"; rep_name_v _rd_r "$1"; printf '%s/%s' "$_rd_p" "$_rd_r"; }
 
 # ASK_<OWNER>.md: "## Q<n> · <date> · <task> · <state>" headings, then "**Question:** …", "**Why it matters:** …",
 # "**Options:** …", "**Recommendation:** …", "**Answer:** …". Executors without the format at hand write the fields in
@@ -343,16 +343,16 @@ secrets_dir() {  # where the fire tokens live (0600 files, never in a mounted fo
   printf '%s' "$d"
 }
 fire_token_file() { printf '%s/fire_%s.token' "$(secrets_dir)" "$1"; }
-fire_ready() { [ -n "$(kv_get "$(fire_conf "$1")" url 2>/dev/null)" ] && [ -s "$(fire_token_file "$1")" ]; }
+fire_ready() { local u; kv_get_v u "$STATE/reviewer/$1.fire" url; [ -n "$u" ] && [ -s "$(fire_token_file "$1")" ]; }   # fire_conf
 # the reviewer can be started now: its API trigger is set, or it runs on this Mac (2.7.1: dispatch starts it at once)
-can_fire() { fire_ready "$1" || [ "$(reviewer_runner "$1")" = local ]; }
+can_fire() { local r; fire_ready "$1" && return 0; kv_get_v r "$STATE/projset/$1" runner; [ "$r" = local ]; }   # reviewer_runner local
 
 reviewer_busy() {  # reviewer_busy <project>: a reviewer run started, has not ended, and is younger than REVIEWER_BUSY_SEC
-  local f="$STATE/reviewer/$1" s e
-  s="$(kv_get "$f" started 2>/dev/null)"; e="$(kv_get "$f" ended 2>/dev/null)"
+  local f="$STATE/reviewer/$1" s e tn
+  kv_get_v s "$f" started; kv_get_v e "$f" ended
   is_num "$s" || return 1
   is_num "$e" && [ "$e" -ge "$s" ] && return 1
-  [ $(( $(now) - s )) -lt "$REVIEWER_BUSY_SEC" ]
+  now_v tn; [ $(( tn - s )) -lt "$REVIEWER_BUSY_SEC" ]
 }
 
 reviewer_fire() {  # reviewer_fire <project>: start the project's scheduled reviewer now (its API trigger)

@@ -9,7 +9,7 @@
 # id), it gets the guard, and it never waits: REVIEWER_LOCAL_MAX_MIN stops one that runs too long.
 REVIEWER_LOCAL_MAX_MIN=45
 
-reviewer_runner() { case "$(projset_get "$1" runner)" in local) echo local ;; *) echo cloud ;; esac; }
+reviewer_runner() { local rn; kv_get_v rn "$STATE/projset/$1" runner; case "$rn" in local) echo local ;; *) echo cloud ;; esac; }
 
 reviewer_minute() {  # the project's minute in the hour (its own, else one from its name, spread over the hour)
   local m; m="$(projset_get "$1" runner_minute)"

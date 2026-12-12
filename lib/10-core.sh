@@ -4,7 +4,10 @@
 # ---------------------------------------------------------------------------------------------------- helpers
 
 die() { echo "flarmony: $*" >&2; exit 2; }
-now() { if [ -n "${FLARMONY_NOW:-}" ]; then echo "$FLARMONY_NOW"; else date -u +%s; fi; }
+now() { if [ -n "${FLARMONY_NOW:-}" ]; then echo "$FLARMONY_NOW"; elif [ -n "${NOW_HELD:-}" ]; then echo "$NOW_HELD"; else date -u +%s; fi; }
+# now_hold: a read that is one moment (brief, snapshot) asks the clock once. The caller declares `local NOW_HELD` first,
+# so the held time ends with it; `local NOW_HELD="${NOW_HELD:-}"` keeps an outer one (3.0.108: brief ran date 32 times; the app reads it every 15 seconds).
+now_hold() { [ -n "${FLARMONY_NOW:-}" ] || [ -n "${NOW_HELD:-}" ] || NOW_HELD="$(date -u +%s)"; }
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 age() {  # seconds since $1 was modified; 0 when it vanished meanwhile (never "ancient": that would look stale)
   local m
@@ -26,11 +29,56 @@ clean() {  # a value safe for a space-separated key=value line
   printf '%s' "$v"
 }
 
-field() {  # field <key> <line>: the value of key=value in a line
-  printf '%s\n' "$2" | awk -v k="$1" '{ for (i = 1; i <= NF; i++) if (index($i, k "=") == 1) { print substr($i, length(k) + 2); exit } }'
+field() {  # field <key> <line>: the value of key=value in a line (the first word that starts with "<key>="). Builtins
+  # only (3.0.108: an awk for each field the brief reads); words are split at spaces, tabs and line ends as awk did.
+  local _fd_v
+  field_v _fd_v "$1" "${2:-}" && printf '%s\n' "$_fd_v"
+  return 0
+}
+field_v() {  # field_v <var> <key> <line>: field into a variable (3.0.109); 1 when no word starts with "<key>="
+  local _fv_s=" ${3:-}" _fv_t=$'\t' _fv_n=$'\n' _fv_sp=' '
+  printf -v "$1" '%s' ""
+  _fv_s="${_fv_s//$_fv_t/$_fv_sp}"; _fv_s="${_fv_s//$_fv_n/$_fv_sp}"
+  case "$_fv_s" in *" $2="*) _fv_s="${_fv_s#*" $2="}"; printf -v "$1" '%s' "${_fv_s%% *}"; return 0 ;; esac
+  return 1
 }
 
-kv_get() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -n 1; }
+replace_if_changed() {  # replace_if_changed <new> <file>: <new> becomes <file> only when its bytes differ; when they
+  # are the same <new> goes and <file> is only touched (its age still says "fresh"). 3.0.108: the app's reads rewrote
+  # the same bytes every minute.
+  if [ -f "$2" ] && cmp -s "$1" "$2"; then rm -f "$1"; touch "$2"; else mv "$1" "$2"; fi
+}
+kv_get() {  # kv_get <file> <key>: the value of the first "<key>=" line. Builtins only (3.0.108: sed and head for each of
+  # the ~300 values one brief reads, every 15 seconds). The key is matched as it is, not as a pattern.
+  [ -f "$1" ] || return 1
+  local _kv_l
+  while IFS= read -r _kv_l || [ -n "$_kv_l" ]; do
+    case "$_kv_l" in "$2="*) printf '%s\n' "${_kv_l#"$2="}"; return 0 ;; esac
+  done < "$1"
+  return 0
+}
+kv_get_v() {  # kv_get_v <var> <file> <key>: kv_get into a variable, no subshell (3.0.109). 0 when the key is there,
+  # 1 when it or the file is not (the variable is then empty): "$(kv_get …)" could not tell an empty value from none.
+  local _kg_l
+  printf -v "$1" '%s' ""
+  [ -f "$2" ] || return 1
+  while IFS= read -r _kg_l || [ -n "$_kg_l" ]; do
+    case "$_kg_l" in "$3="*) printf -v "$1" '%s' "${_kg_l#"$3="}"; return 0 ;; esac
+  done 2> /dev/null < "$2"
+  return 1
+}
+line1_v() {  # line1_v <var> <file>: its first line (head -n 1 in "$( )"), no program; empty when it is not there (3.0.109)
+  local _l1=""
+  printf -v "$1" '%s' ""
+  [ -f "$2" ] || return 1
+  { IFS= read -r _l1 || [ -n "$_l1" ]; } 2> /dev/null < "$2"
+  printf -v "$1" '%s' "$_l1"
+}
+now_v() {  # now_v <var>: now's answer, no subshell when the time is held (now_hold) or set (3.0.109)
+  if [ -n "${FLARMONY_NOW:-}" ]; then printf -v "$1" '%s' "$FLARMONY_NOW"
+  elif [ -n "${NOW_HELD:-}" ]; then printf -v "$1" '%s' "$NOW_HELD"
+  else printf -v "$1" '%s' "$(date -u +%s)"; fi
+}
 proc_age() {  # proc_age <pid>: seconds since that process started (ps etime: [[dd-]hh:]mm:ss), empty if unknown
   ps -o etime= -p "$1" 2> /dev/null | awk 'NF { s = $1; d = 0; if (i = index(s, "-")) { d = substr(s, 1, i - 1); s = substr(s, i + 1) }
     n = split(s, a, ":"); t = 0; for (j = 1; j <= n; j++) t = t * 60 + a[j]; print d * 86400 + t; exit }'

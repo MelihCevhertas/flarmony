@@ -68,7 +68,7 @@ struct TimelineTab: View {
             .padding(22)
         }
         .onAppear { model.loadTimeline() }
-        .onReceive(ticker) { _ in model.loadTimeline() }
+        .onReceive(ticker) { _ in if model.presence == .window { model.loadTimeline() } }   // a closed window reads nothing (3.0.108)
     }
 }
 

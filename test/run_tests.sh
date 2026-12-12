@@ -1707,7 +1707,7 @@ dump brief cs brief
 # W2 (3.0.78): what the app reads, in one call
 dump snapshot cs snapshot
 dump motors cs motors --records   # M5: the motors and the roles, for the apps' parsers
-check "snapshot: its sections, in order"                    0 '^@@flarmony @@brief @@projects @@progress @@events @@asks @@motors @@end $' bash -c "'$CS' snapshot | grep '^@@' | sed 's/ .*//' | uniq | tr '\n' ' '"
+check "snapshot: its sections, in order"                    0 '^@@flarmony @@brief @@projects @@progress @@events @@asks @@motors @@watch @@end $' bash -c "'$CS' snapshot | grep '^@@' | sed 's/ .*//' | uniq | tr '\n' ' '"
 check "… brief's exit status"                              0 '^@@brief 0$' cs snapshot
 check "… a section for each project's progress"            0 '^@@progress gamma$' cs snapshot
 check "… brief as brief prints it"                         0 '^$' bash -c "diff <(FLARMONY_NOW=$(date +%s) '$CS' snapshot | awk '/^@@brief/ { f = 1; next } /^@@/ { f = 0 } f') <(FLARMONY_NOW=$(date +%s) '$CS' brief)"
@@ -6723,6 +6723,9 @@ check "… an app not yet updated sends melih: kept as owner" 0 '^SET gamma audi
 check "… AUDITOR-SET auditor=owner"                         0 'AUDITOR-SET project=gamma auditor=owner ' cat "$LOGF"
 cs rate gamma Z1 good > /dev/null
 check "a rating now: by=owner"                              0 'RATING project=gamma task=Z1 rating=good by=owner via=app' cat "$LOGF"
+# 3.0.108–3.0.109: the apps read as often as someone can see them, and a read starts few programs (test/t108.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t108.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

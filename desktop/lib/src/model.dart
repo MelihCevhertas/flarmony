@@ -1,5 +1,7 @@
-// The app's data: one `flarmony snapshot` every 15 seconds. Nothing here changes the page the owner is on (the
-// owner, 2 Dec: "Let a question come; the page must not change").
+// The app's data: one `flarmony snapshot` every 15 seconds while the window is seen, every two minutes while it is
+// hidden in the tray or minimized (3.0.108: the Mac app kept its Mac hot all night reading every 15 seconds whoever
+// could see it). Nothing here changes the page the owner is on (the owner, 2 Dec: "Let a question come; the page must
+// not change").
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -29,9 +31,27 @@ class Model extends ChangeNotifier {
   String? notice;
   final Set<String> _seen = {};
 
+  /// Whether the window is on screen (3.0.108): set by Desktop. Hidden, the snapshot is read every [hiddenEvery]
+  /// (a question still comes as a notification, at most that late).
+  bool seen = true;
+  static const hiddenEvery = Duration(minutes: 2);
+  DateTime _read = DateTime.fromMillisecondsSinceEpoch(0);
+
   void start({Duration every = const Duration(seconds: 15)}) {
     refresh();
-    _timer = Timer.periodic(every, (_) => refresh());
+    _timer = Timer.periodic(every, (_) => tick());
+  }
+
+  /// The timer's turn: the window seen, a read every time; hidden, one every [hiddenEvery].
+  void tick([DateTime? now]) {
+    if (seen || (now ?? DateTime.now()).difference(_read) >= hiddenEvery) refresh();
+  }
+
+  /// The window was shown or hidden: what comes into view is read at once.
+  void setSeen(bool v) {
+    if (seen == v) return;
+    seen = v;
+    if (v) refresh();
   }
 
   @override
@@ -43,6 +63,7 @@ class Model extends ChangeNotifier {
   Future<void> refresh() async {
     if (_busy) return;
     _busy = true;
+    _read = DateTime.now();
     try {
       final r = await cli.run(['snapshot']);
       if (r.out == _last) return;

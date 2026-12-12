@@ -21,7 +21,7 @@
 pilot_file() { printf '%s/pilot' "$STATE"; }
 pilot_get() {  # pilot_get <key> <default>: a setting from `flarmony pilot`, else the default
   local v
-  v="$(kv_get "$(pilot_file)" "$1" 2>/dev/null)"
+  kv_get_v v "$STATE/pilot" "$1"   # pilot_file, no subshell (3.0.109)
   if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${2:-}"; fi
 }
 

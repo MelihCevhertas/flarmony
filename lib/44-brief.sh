@@ -17,7 +17,10 @@ cmd_project_args() {  # project args <name> [--set "<claude flags>"]: the flags 
 cmd_brief() {  # machine-readable status (menu-bar app): one record per line, fields separated by "|"
   local n l t m a flags eff since x prio task step state touched act pos=0 p f st tk fo lt iv pf pfs nt u ws ev
   local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq qf uc
-  bar() { printf '%s' "${1:-}" | tr '|\n' '/ '; }
+  local fp="" ag bx by bz bw fd gc   # 3.0.109: values read into variables, not "$( )" (the app reads the brief)
+  local NOW_HELD="${NOW_HELD:-}"; now_hold   # one moment: the clock is asked once (3.0.108)
+  bar() { local _b_s; bar_v _b_s "${1:-}"; printf '%s' "$_b_s"; }   # tr '|\n' '/ ' (3.0.108)
+  bar_v() { local _bv_s="${2:-}" _bv_p='|' _bv_sl=/ _bv_n=$'\n' _bv_sp=' '; _bv_s="${_bv_s//$_bv_p/$_bv_sl}"; printf -v "$1" '%s' "${_bv_s//$_bv_n/$_bv_sp}"; }   # into a variable (3.0.109)
   n="$(now)"
   read -r pm psl pwhy <<EOF
 $(pilot_eval)
@@ -49,29 +52,33 @@ EOF
 $(queue_rows)
 QUEUE
   for p in $(proj_names); do
-    f="$EXECS/$p"; pf="$(prompt_file "$p")"
+    [ -n "$fp" ] || fp="$p"   # the first project (proj_names | head -n 1)
+    f="$EXECS/$p"; proj_path_v bx "$p"; rep_name_v by "$p"; pf="$bx/$by/next_prompt.md"   # prompt_file
     if [ -f "$pf" ]; then if prompt_complete "$pf"; then pfs=waiting; else pfs=writing; fi; else pfs=none; fi
-    st="$(kv_get "$f" state 2>/dev/null)"; [ -n "$st" ] || st=unknown
-    tk="$(kv_get "$f" task 2>/dev/null)"; fo="-"
-    if [ "$st" = working ]; then u="$(kv_get "$f" since)"; is_num "$u" && fo=$(( n - u )); fi
-    lt="$(kv_get "$f" last_tick 2>/dev/null)"; iv="$(kv_get "$f" interval 2>/dev/null)"; nt=0
+    kv_get_v st "$f" state; [ -n "$st" ] || st=unknown
+    kv_get_v tk "$f" task; fo="-"
+    if [ "$st" = working ]; then kv_get_v bx "$f" since; is_num "$bx" && fo=$(( n - bx )); fi
+    kv_get_v lt "$f" last_tick; kv_get_v iv "$f" interval; nt=0
     if is_num "$lt"; then
       lt=$(( n - lt ))
       if is_num "$iv" && [ "$lt" -gt $(( iv * 120 + 300 )) ]; then nt=1; fi
     else
       lt="-"
     fi
-    echo "x|$p|$(proj_prio "$p")|$st|$(bar "$tk")|$fo|$lt|${iv:--}|$(kv_get "$f" directive 2>/dev/null)|$pfs|$nt"
+    proj_get_v bz "$p" 2; is_num "$bz" || bz=2; bar_v bw "$tk"; kv_get_v fd "$f" directive   # proj_prio, bar, kv_get
+    echo "x|$p|$bz|$st|$bw|$fo|$lt|${iv:--}|$fd|$pfs|$nt"
     mo="$(mode_of "$p")"; ra=0; rage="-"
     echo "m|$p|$mo"
-    u="$(runs_dir "$p")"
+    u="$STATE/runs/$p"   # runs_dir
     if run_active "$p"; then
-      a="$(kv_get "$u/current" started)"; is_num "$a" && a=$(( n - a ))
+      kv_get_v a "$u/current" started; is_num "$a" && a=$(( n - a ))
       ra=1; rage="${a:--}"
-      echo "run|$p|running|$(kv_get "$u/current" pid)|${a:--}|$(kv_get "$u/current" log)"
+      kv_get_v bx "$u/current" pid; kv_get_v by "$u/current" log
+      echo "run|$p|running|$bx|${a:--}|$by"
     elif [ -f "$u/last" ]; then
-      a="$(kv_get "$u/last" ended)"; is_num "$a" && a=$(( n - a ))
-      echo "run|$p|ended|rc=$(kv_get "$u/last" rc)|${a:--}|$u/$(kv_get "$u/last" ts).log"
+      kv_get_v a "$u/last" ended; is_num "$a" && a=$(( n - a ))
+      kv_get_v bx "$u/last" rc; kv_get_v by "$u/last" ts
+      echo "run|$p|ended|rc=$bx|${a:--}|$u/$by.log"
     else
       echo "run|$p|none|-|-|-"
     fi
@@ -87,31 +94,38 @@ QUEUE
     # the held ones too, in what needs the owner (3.0.7): how many come and the earliest hour
     for q in $nh; do is_num "$q" && { [ "$th" = 0 ] || [ "$q" -lt "$th" ]; } && th="$q"; tn=$(( tn + 1 )); done
     u="$(cmd_session "$p" status 2>/dev/null)"; ss="${u%% *}"
-    echo "sess|$p|$ss|$(field pid "$u")|$(field age "$u")|$(field ours "$u")|$(field pending "$u")"
+    field_v bx pid "$u"; field_v by age "$u"; field_v bz ours "$u"; field_v bw pending "$u"
+    echo "sess|$p|$ss|$bx|$by|$bz|$bw"
     rfv="$(run_fails "$p")"
     echo "rf|$p|$rfv|$RUN_FAILS_MAX"
     u="$STATE/reviewer/$p"
     if [ -f "$u" ]; then
-      echo "rv|$p|$(bar "$(kv_get "$u" id)")|$(kv_get "$u" started)|$(kv_get "$u" ended)|$(bar "$(kv_get "$u" summary)")"
+      kv_get_v bx "$u" id; bar_v bx "$bx"; kv_get_v by "$u" started; kv_get_v bz "$u" ended; kv_get_v bw "$u" summary; bar_v bw "$bw"
+      echo "rv|$p|$bx|$by|$bz|$bw"
     fi
-    u="$(fire_conf "$p")"
-    [ "$p" = "$(proj_names | head -n 1)" ] && if usage_held; then
-      echo "hold|$(kv_get "$(usage_hold_file)" until)|$(kv_get "$(usage_hold_file)" message)"
+    u="$STATE/reviewer/$p.fire"   # fire_conf
+    [ "$p" = "$fp" ] && if usage_held; then
+      kv_get_v bx "$STATE/usage_hold" until; kv_get_v by "$STATE/usage_hold" message   # usage_hold_file
+      echo "hold|$bx|$by"
     else echo "hold|-|"; fi
-    echo "fire|$p|$(can_fire "$p" && echo 1 || echo 0)|$([ "$(kv_get "$u" pending 2>/dev/null)" = 1 ] && echo 1 || echo 0)|$(kv_get "$u" fired 2>/dev/null | sed 's/^$/-/')|$(reviewer_busy "$p" && echo 1 || echo 0)"
+    if can_fire "$p"; then bx=1; else bx=0; fi
+    kv_get_v by "$u" pending; [ "$by" = 1 ] || by=0
+    if kv_get_v bz "$u" fired; then [ -n "$bz" ] || bz=-; fi   # a fired= line with no value: "-"; none: empty
+    if reviewer_busy "$p"; then bw=1; else bw=0; fi
+    echo "fire|$p|$bx|$by|$bz|$bw"
     u="$(reports_dir "$p")/BACKLOG.md"
     echo "bl|$p|$(grep -c '^- \[ \]' "$u" 2>/dev/null || echo 0)|$(grep -c '^- \[~\]' "$u" 2>/dev/null || echo 0)"
     msgs_full "$p" | tail -n 8 | sed 's/^M|/msg|/'
     # the hold as it stands now (3.0.59: not as the last promotion saw it), only with something queued behind it
     qn="$(queue_files "$p" | grep -c .)"; hd="$(held_after "$p")"; qh="${hd%%|*}"; [ "$qn" -gt 0 ] || qh=""
     echo "qd|$p|$qn|${qh:--}|$(tasks_today "$p")|$(proj_cap "$p")"
-    cmd_project_set "$p" show | sed 's/^S|/ps|/'   # ps|project|cap|hours|dryrun (2.5.2)|…|auditor|model (3.0.73)|…|share (3.0.99)
-    proj_dryrun "$p" && [ "$mo" != off ] && atn="${atn}att|info|dryrun|$p"$'\n'
-    gr="-"; gt="$(kv_get "$f" gate_task 2>/dev/null)"
-    if [ -n "$(gate_cmd "$p")" ]; then
-      gr="$(kv_get "$f" gate_result 2>/dev/null)"; [ -n "$gr" ] || gr=none
+    bx="$(cmd_project_set "$p" show)"; [ -z "$bx" ] || echo "ps|${bx#S|}"   # ps|project|cap|hours|dryrun (2.5.2)|…|auditor|model (3.0.73)|…|share (3.0.99)
+    kv_get_v bx "$STATE/projset/$p" dryrun; [ "$bx" = 1 ] && [ "$mo" != off ] && atn="${atn}att|info|dryrun|$p"$'\n'   # proj_dryrun
+    gr="-"; kv_get_v gt "$f" gate_task; line1_v gc "$CONF_DIR/rollout/$p/gate.txt"   # gate_cmd
+    if [ -n "$gc" ]; then
+      kv_get_v gr "$f" gate_result; [ -n "$gr" ] || gr=none
       gate_pending "$p" && [ "$gr" != running ] && [ "$gr" != fail ] && gr=due
-      echo "gate|$p|$gr|${gt:--}|$(bar "$(gate_cmd "$p")")"
+      bar_v bx "$gc"; echo "gate|$p|$gr|${gt:--}|$bx"
     fi
     echo "share|$p|$(pilot_get "share.$p" "-")|$(awk -F'|' -v p="$p" '$1 == "P" && $2 == "seven_day" && $3 == p { v = $5 } END { print (v == "" ? "-" : v) }' "$STATE/quota.shares" 2>/dev/null)"
     # One state per project for the app, as a code (the app words it); the first that applies wins:
@@ -121,7 +135,7 @@ QUEUE
     elif [ "$st" = working ]; then sc="working|$(bar "$tk")|$fo"
     elif [ "$ra" = 1 ]; then sc="starting|$rage"
     elif [ "$gr" = running ]; then sc="gate|$(bar "$gt")"
-    elif motor_held "$(agent_of "$p")"; then sc="limit|$(kv_get "$(motor_hold_file "$(agent_of "$p")")" until)"   # its motor's (3.0.86)
+    elif ag="$(agent_of "$p")"; motor_held "$ag"; then sc="limit|$(kv_get "$(motor_hold_file "$ag")" until)"   # its motor's (3.0.86)
     elif [ "$mo" = headless ] && [ "$rfv" -ge "$RUN_FAILS_MAX" ]; then sc="failing|$rfv"
     elif [ "$mo" = interactive ] && [ "$ss" != running ] && { [ "$lt" = - ] || [ "$nt" = 1 ]; }; then sc=nosession
     elif [ "$mo" = interactive ] && [ "$nt" = 1 ]; then sc="notick|$lt"
@@ -352,12 +366,13 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
 }
 
 # ---- snapshot (W2): what an app reads, in one call — brief, the project list, each project's
-# progress, the last 200 events, the questions. Every 15 s the Mac app ran 4 + one per project commands, each a bash
+# progress, the last 200 events, the questions (and since 3.0.108 what to watch for a change: cmd_watch). Every 15 s the Mac app ran 4 + one per project commands, each a bash
 # that loads the whole of lib/; the Windows app reaches flarmony through wsl.exe, where each call costs more. A line
 # "@@<name>[ <arg>]" opens a section (no record of these commands starts with "@@"); "@@brief <exit status>";
 # "@@end" closes it (an output without it was cut off).
 cmd_snapshot() {  # snapshot
-  local o rc p
+  local o rc p NOW_HELD="${NOW_HELD:-}"
+  now_hold   # every section the same moment, the clock asked once (3.0.108)
   o="$( ( cmd_brief ) 2>&1 )"; rc=$?
   printf '@@flarmony %s\n' "$VERSION"
   printf '@@brief %s\n' "$rc"; [ -z "$o" ] || printf '%s\n' "$o"
@@ -369,5 +384,23 @@ cmd_snapshot() {  # snapshot
   printf '@@asks\n'; ( cmd_asks full ) 2>&1
   # the motors and each project's roles (M5), their logins as last checked (no claude or codex started for it)
   printf '@@motors\n'; ( MOTOR_CACHED=1 cmd_motors --records ) 2>&1
+  printf '@@watch\n'; ( cmd_watch ) 2>&1   # what the Mac app looks at before it reads this again (3.0.108)
   printf '@@end\n'
+}
+
+# ---- watch (3.0.108): what the Mac app looks at between two snapshots, with stat alone (no program started). While
+# none of these changed it does not read the snapshot again (the owner, 12 Dec 2026: Flarmony.app kept the Mac hot all
+# night with its screen off; every 15 seconds a snapshot, ~4,000 processes, whatever was on screen). "w|<path>": a
+# change reads the snapshot while the window or the menu bar can be seen; "a|<path>": a questions file, read at once
+# even while the screens sleep (a high-risk question reaches the owner day or night, 27 Nov). A path that is not there
+# counts too: its coming is a change. The app also reads the snapshot every minute while its window is seen and every
+# five while only the menu bar is, so what this list leaves out is late, never missing.
+cmd_watch() {  # watch: w|<path> and a|<path> records, one per line
+  local p d
+  printf 'w|%s\n' "$LOG" "$PROJECTS" "$CONF_DIR/policy.conf" "$LOCK" "$STATE/halt" "$BUDGET"
+  for p in $(proj_names); do
+    d="$(reports_dir "$p")"
+    printf 'a|%s\n' "$d/$ASK_FILE"
+    printf 'w|%s\n' "$d" "$d/BACKLOG.md" "$d/INBOX.md" "$d/next_prompt.md" "$d/queue" "$STATE/mode/$p"
+  done
 }

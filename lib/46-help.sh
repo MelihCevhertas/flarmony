@@ -237,6 +237,7 @@ Owner:
   brief                                  the same as "|"-separated records (menu-bar app; st| = each project's
                                          state, att| = what needs the owner)
   snapshot                               what the app reads, in one call: brief, projects, progress, events, asks
+  watch                                  what the Mac app watches (stat only) before it reads the snapshot again
   timeline [--hours N]                   tasks, heavy-lock holds, waits, reviewer runs and limits per project (app)
   project list | add <name> --path DIR [--prio N] [--reports DIR] [--emulator AVD] [--simulator NAME]
           [--ports LIST] [--note TEXT] | new <name> [--in DIR] [add's options] | rm <name> | setup <name>
