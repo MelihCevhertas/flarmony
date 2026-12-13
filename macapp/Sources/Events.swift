@@ -403,11 +403,20 @@ struct EventsTab: View {
 }
 
 /// Lessons one project learned that the others may use; reviewers read them every run.
+/// The box sits above the event list, outside any scrolling, so its height becomes part of the window's smallest size
+/// (3.0.110, the owner 12 Dec 19:05: opening it made the window taller than the screen, its top and the sidebar went
+/// off screen and only the list's empty rows showed). Its height has a ceiling whatever the lessons are: past
+/// `unscrolled` lessons they scroll in `listHeight`, a lesson shows at most three lines (the whole text on hover), and
+/// nothing here asks for its full height (no fixedSize).
 struct LessonsBox: View {
     @ObservedObject var model: Model
     @State private var open = false
     @State private var project = ""
     @State private var text = ""
+    /// Up to this many lessons show without scrolling (3.0.110).
+    static let unscrolled = 4
+    /// The height the lessons scroll in when there are more (3.0.110).
+    static let listHeight: CGFloat = 220
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
@@ -416,22 +425,15 @@ struct LessonsBox: View {
                     Text(L("Henüz ders yok. Reviewer'lar bir projede öğrendiklerini buraya yazar; diğer projelerin reviewer'ları okur.", "No lesson yet. The reviewers write here what they learned in one project; the other projects' reviewers read it."))
                         .font(.caption)
                         .foregroundColor(.secondary)
-                }
-                ForEach(model.lessons.prefix(12)) { l in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(l.project)
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(model.quotaColor(l.project))
-                            .frame(width: 110, alignment: .leading)
-                        Text(l.text)
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Text(localTime(l.at))
-                            .font(.caption)
-                            .foregroundColor(.secondary)
+                        .lineLimit(2)
+                } else if model.lessons.count <= Self.unscrolled {
+                    rows
+                } else {
+                    ScrollView {
+                        rows
+                            .padding(.trailing, 14)
                     }
+                    .frame(height: Self.listHeight)
                 }
                 HStack {
                     Picker(L("Proje", "Project"), selection: $project) {
@@ -453,5 +455,31 @@ struct LessonsBox: View {
                 .font(.headline)
         }
         .onAppear { if project.isEmpty { project = model.projects.first?.name ?? "" } }
+    }
+
+    /// One row per lesson, newest first; a lesson's text at most three lines, the whole of it in the tooltip (3.0.110).
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(model.lessons) { l in
+                HStack(alignment: .top, spacing: 8) {
+                    Text(l.project)
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(model.quotaColor(l.project))
+                        .lineLimit(1)
+                        .frame(width: 110, alignment: .leading)
+                    Text(l.text)
+                        .font(.callout)
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                        .help(l.text)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(localTime(l.at))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

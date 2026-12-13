@@ -21,6 +21,44 @@ jobs:
         working-directory: desktop
     steps:
       - uses: actions/checkout@v5
+      - name: An unzip for flutter-action (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        # windows-latest's image 20261207.335.1 (Git for Windows 2.56.1.windows.2) has no unzip on Git Bash's PATH,
+        # and flutter-action's setup.sh opens the Windows SDK with `unzip -q -o ARCHIVE -d DEST`: exit 127 (3.0.111;
+        # upstream: actions/runner-images#15504). Windows' own tar.exe (bsdtar) reads zip: a small unzip that calls
+        # it, tried once on a zip of its own before flutter-action needs it. Nothing to do where the image has unzip
+        run: |
+          if command -v unzip > /dev/null 2>&1; then echo "unzip: $(command -v unzip)"; exit 0; fi
+          x=/c/Windows/System32/tar.exe
+          if [ ! -f "$x" ]; then echo "::error::no unzip, and no $x to stand in for it"; exit 1; fi
+          d="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"; t="$(cygpath -u "$RUNNER_TEMP")/unzip-try"
+          mkdir -p "$d" "$t/in" "$t/out"
+          cat > "$d/unzip" << 'EOF'
+          #!/usr/bin/env bash
+          # unzip [-q] [-o] ARCHIVE [-d DEST], through Windows' own tar.exe (desktop.yml, 3.0.111)
+          set -eu
+          a=""; d="."
+          while [ $# -gt 0 ]; do
+            case "$1" in
+              -d) d="$2"; shift 2 ;;
+              -*) shift ;;
+              *) if [ -z "$a" ]; then a="$1"; fi; shift ;;
+            esac
+          done
+          if [ -z "$a" ]; then echo "unzip (tar.exe): no archive" >&2; exit 2; fi
+          mkdir -p "$d"
+          exec /c/Windows/System32/tar.exe -xf "$a" -C "$d"
+          EOF
+          chmod +x "$d/unzip"
+          printf 'flarmony\n' > "$t/in/a.txt"
+          (cd "$t/in" && "$x" -a -cf ../a.zip a.txt)
+          if ! PATH="$d:$PATH" unzip -q -o "$(cygpath -w "$t/a.zip")" -d "$(cygpath -w "$t/out")" ||
+            ! grep -qx flarmony "$t/out/a.txt"; then
+            echo "::error::the unzip through tar.exe did not open a zip"; exit 1
+          fi
+          cygpath -w "$d" >> "$GITHUB_PATH"
+          echo "unzip: $d/unzip (tar.exe)"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable

@@ -3,6 +3,25 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.111 — 13 December 2026
+Plan: the desktop workflow's Windows job stopped at setting up Flutter (exit 127).
+- GitHub's `windows-latest` image 20261207.335.1 (Git for Windows 2.56.1.windows.2) has no `unzip` on Git Bash's
+  PATH, and `subosito/flutter-action@v2` opens the Windows SDK's zip with `unzip` (actions/runner-images#15504). A step
+  before it, on Windows only, does nothing where the image has `unzip`; else it writes a small `unzip` that calls
+  Windows' own `tar.exe` (bsdtar), tries it once on a zip of its own and puts it on the PATH.
+- Tests: the step's place and parts; where a bsdtar is at hand, its `unzip` opens a zip the way flutter-action calls it.
+- Two agy weekly-limit tests (3.0.96) expected a fixed reset time, 2026-12-12T23:02:16Z; a reset in the past is not
+  taken, so they failed from that night on. The fake `agy usage` now reports a reset three days after the test starts.
+
+## 3.0.110 — 12 December 2026
+Plan: opening the events page's lessons box pushed the Mac app's window past the screen.
+- The lessons box sits above the event list, outside its scrolling, and showed twelve lessons at their full height, so
+  its height became part of the window's smallest size: with long lessons the window grew taller than the screen, the
+  page's top and the sidebar went off screen and only the list's empty rows showed. Now the box has a ceiling: up to
+  four lessons show as they are, more scroll in a 220 pt list (all of them, newest first), and a lesson shows at most
+  three lines with its whole text on hover.
+- Test: `test/t110.sh`, sourced by `test/run_tests.sh`.
+
 ## 3.0.109 — 12 December 2026
 Plan: the Mac app still read every minute with its window open and nothing happening.
 - With the window open, the window's own commands (tokens, limits, tasks, lessons, stats, score, the open project's

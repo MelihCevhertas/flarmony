@@ -5169,7 +5169,7 @@ rm -f "${GR:?}/${AQ:?}"
 cat > "$AG/agyrun" <<'EOF_AGR'
 #!/bin/sh
 case "$1" in --version) echo "agy 1.5.25"; exit 0 ;; esac
-[ "$1" = usage ] && { [ -n "${FAKE_AGY_NOUSAGE:-}" ] && exit 1; printf 'Gemini Models\tWeekly Limit Remaining\t%s\t2026-12-12T23:02:16Z\n' "${FAKE_AGY_LEFT:-97%}"; exit 0; }
+[ "$1" = usage ] && { [ -n "${FAKE_AGY_NOUSAGE:-}" ] && exit 1; printf 'Gemini Models\tWeekly Limit Remaining\t%s\t%s\n' "${FAKE_AGY_LEFT:-97%}" "${FAKE_AGY_RESET:-2026-12-12T23:02:16Z}"; exit 0; }
 dir=""; prev=""; for a in "$@"; do [ "$prev" = --add-dir ] && dir="$a"; prev="$a"; done
 echo "ARGS: $*" | cut -c1-40 >> "$FAKE_AGY_LOG"; { printf 'FLAGS:'; for a in "$@"; do case "$a" in --*) printf ' %s' "$a" ;; esac; done; echo; } >> "$FAKE_AGY_LOG"
 echo "PWD: $(pwd) DIR: $dir" >> "$FAKE_AGY_LOG"
@@ -5226,12 +5226,17 @@ check "… the run ended"                                    0 'RUN-END project=
 absent "… no GUARD-MISSING"                                 'GUARD-MISSING' cat "$LOGF"
 check "… its login seen"                                   0 '^M\|agy\|Antigravity CLI\|.*\|in\|-\|yes\|executor second-opinion auditor\|yes\|' cs motors --records
 # 3.0.96: its weekly limit (agy usage): what is left and when it resets; nothing left: its runs wait for the reset
-check "agy's weekly limit read"                            0 '^97 1797116536$' bash -c ". '$T/fl-lib.sh'; agy_quota"
+# 3.0.111: the reset three days from now; a fixed one (2026-12-12T23:02:16Z) became the past, and a reset in the past
+# or more than 8 days ahead is not taken (agy_quota_hold), so the two checks below failed from that night on
+AGY_RESET=$(( $(date +%s) + 3 * 86400 ))
+FAKE_AGY_RESET="$(date -u -r "$AGY_RESET" +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || date -u -d "@$AGY_RESET" +%Y-%m-%dT%H:%M:%SZ)"
+export FAKE_AGY_RESET
+check "agy's weekly limit read"                            0 "^97 $AGY_RESET\$" bash -c ". '$T/fl-lib.sh'; agy_quota"
 check "… unreadable: no reading"                           1 '' env FAKE_AGY_NOUSAGE=1 bash -c ". '$T/fl-lib.sh'; agy_quota"
 printf '# Task G102 — by agy\nBrief: agy yapar.\n## Steps\n# end of prompt\n' > "$GR/next_prompt.md"
 check "nothing left: no run"                               1 "^not started: agy's weekly limit is used up \\(until " env FAKE_AGY_LEFT=0% "$CS" dispatch --now gamma
-check "… USAGE-LIMIT motor=agy, until it resets"           0 'USAGE-LIMIT project=gamma until=1797116536 motor=agy$' cat "$LOGF"
-check "… its project shows the limit"                      0 '^st\|gamma\|limit\|1797116536' cs brief
+check "… USAGE-LIMIT motor=agy, until it resets"           0 "USAGE-LIMIT project=gamma until=$AGY_RESET motor=agy\$" cat "$LOGF"
+check "… its project shows the limit"                      0 "^st\\|gamma\\|limit\\|$AGY_RESET" cs brief
 check "… Claude's own limit untouched"                     0 '^FREE$' cs limit
 R1="$(grep -c 'RUN-START project=gamma' "$LOGF")"
 cs dispatch > /dev/null 2>&1
@@ -5277,6 +5282,24 @@ check "… on Linux with libnotify-dev (3.0.104)"            0 'apt-get install 
 check "… deprecations stay warnings there (3.0.105)"       0 "sed -i 's/-Wall -Werror\\)/-Wall -Werror -Wno-error=deprecated-declarations\\)/' linux/CMakeLists\\.txt" cat "$ROOT/.github/workflows/desktop.yml"
 check "… the README says so too"                           0 "sed -i 's/-Wall -Werror\\)/-Wall -Werror -Wno-error=deprecated-declarations\\)/' linux/CMakeLists\\.txt" cat "$ROOT/desktop/README.md"
 check "… on both Ubuntus"                                  0 'os: \[windows-latest, ubuntu-latest, ubuntu-24\.04\]' cat "$ROOT/.github/workflows/desktop.yml"
+# 3.0.111: windows-latest's image 20261207 has no unzip, flutter-action opens the Windows SDK with one (exit 127)
+check "… an unzip for flutter-action on Windows, before it (3.0.111)" 0 '^shim<flutter$' awk '/name: An unzip for flutter-action \(Windows\)$/ { s = NR } /uses: subosito\/flutter-action@v2$/ { f = NR } END { if (s && s < f) print "shim<flutter" }' "$ROOT/.github/workflows/desktop.yml"
+check "… only where the image has none"                    0 'if command -v unzip > /dev/null 2>&1; then .*exit 0; fi$' cat "$ROOT/.github/workflows/desktop.yml"
+check "… through Windows' own tar.exe"                     0 'exec /c/Windows/System32/tar\.exe -xf "\$a" -C "\$d"$' cat "$ROOT/.github/workflows/desktop.yml"
+check "… tried on a zip before it goes on the PATH"        0 'grep -qx flarmony "\$t/out/a\.txt"; then$' cat "$ROOT/.github/workflows/desktop.yml"
+bt111=""
+if command -v bsdtar > /dev/null 2>&1; then bt111="$(command -v bsdtar)"
+elif tar --version 2> /dev/null | grep -q bsdtar; then bt111="$(command -v tar)"; fi
+if [ -n "$bt111" ]; then
+  # its unzip, with a bsdtar here in tar.exe's place, called the way flutter-action calls it
+  U111="$T/u111"; mkdir -p "$U111/z/flutter/bin/cache" "$U111/out"
+  awk '/<< .EOF.$/ { on = 1; next } on && /^ *EOF$/ { on = 0 } on { sub(/^          /, ""); print }' \
+    "$ROOT/.github/workflows/desktop.yml" | sed "s#/c/Windows/System32/tar\.exe#$bt111#" > "$U111/unzip"
+  printf 'x\n' > "$U111/z/flutter/bin/flutter"; printf 'y\n' > "$U111/z/flutter/bin/cache/a"
+  (cd "$U111/z" && "$bt111" -a -cf ../f.zip flutter)
+  check "… its unzip opens the SDK's zip the way flutter-action calls it" 0 '^x y$' sh -c "bash '$U111/unzip' -q -o '$U111/f.zip' -d '$U111/out/stable-x64' && printf '%s %s\n' \"\$(cat '$U111/out/stable-x64/flutter/bin/flutter')\" \"\$(cat '$U111/out/stable-x64/flutter/bin/cache/a')\""
+  check "… and stops without an archive"                   2 'no archive' bash "$U111/unzip" -q -d "$U111/out"
+fi
 absent "… no plugin left at any version (3.0.103)"         ': any$' cat "$ROOT/desktop/pubspec.yaml"
 check "… the tray at the API the app is written against"  0 '^  tray_manager: \^0\.5\.3$' cat "$ROOT/desktop/pubspec.yaml"
 check "… not in a private backup copy"                     0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/desktop.yml"
@@ -5319,7 +5342,8 @@ Overview.swift|ProjectWaitLine\(model: model, per: per\)|the overview counts wha
 Window.swift|case 6: AuditTab\(model: model\)|the weekly audit has its own page in the sidebar (30 Nov 00:04)
 Window.swift|AskNoticeView\(model: model\)|a question that comes in shows a notice over the page (2 Dec 22:05)
 Asks.swift|^ *top$|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)
-TimelineView.swift|LegendToggle\(model: model, key: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)'
+TimelineView.swift|LegendToggle\(model: model, key: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)
+Events.swift|^ *LessonsBox\(model: model\)$|the lessons box stays on the events page, mended (12 Dec 19:06)'
 UILOST=""
 while IFS='|' read -r f re why; do
   grep -qE "$re" "$ROOT/macapp/Sources/$f" || UILOST="$UILOST; $why"
@@ -6726,6 +6750,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.108–3.0.109: the apps read as often as someone can see them, and a read starts few programs (test/t108.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t108.sh"
+# 3.0.110: the events page's lessons box keeps the window on the screen (test/t110.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t110.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \
