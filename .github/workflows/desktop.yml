@@ -91,3 +91,25 @@ jobs:
         with:
           name: flarmony-desktop-windows
           path: desktop/build/windows/x64/runner/Release
+  setup:
+    # Flarmony-Setup.exe with the Windows app inside (windows/build.sh, 3.0.113; the owner, 17 Dec 2026: no GitHub login
+    # to install). Only the Windows leg's app is needed, so a failed Ubuntu leg does not stop it; without the app (the
+    # Windows leg failed) its download fails, and so does this job. NSIS on Linux, as the setup was built from the start
+    needs: desktop
+    if: ${{ !cancelled() && !endsWith(github.repository, '-private') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: flarmony-desktop-windows
+          path: ${{ runner.temp }}/app
+      - name: NSIS
+        run: sudo apt-get update && sudo apt-get install -y nsis
+      - name: Flarmony-Setup.exe
+        run: bash windows/build.sh --app "$RUNNER_TEMP/app" --out "$RUNNER_TEMP/out"
+      - name: The Windows setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: flarmony-setup-windows
+          path: ${{ runner.temp }}/out/Flarmony-Setup.exe

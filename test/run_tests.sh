@@ -8,6 +8,9 @@ CS="$ROOT/bin/flarmony"
 FIX="$ROOT/test/fixtures"
 TD="${TMPDIR:-/tmp}"; TD="${TD%/}"   # macOS TMPDIR ends with /: a // in paths breaks exact-path checks
 T="$(mktemp -d "$TD/flarmony-test.XXXXXX")"
+# 3.0.113: with no temp folder every "$T/…" is a path at the root: a run under a TMPDIR that did not exist wrote its
+# stand-ins there for five minutes (a claude in /usr/bin among them) and spoiled the next run on that machine
+if [ -z "$T" ] || [ ! -d "$T" ]; then echo "run_tests.sh: no temp folder under $TD (does it exist?): nothing run" >&2; exit 2; fi
 # No test may ever start the real claude or codex (they would spend the owner's limits): stand-ins that only record the
 # call come first on PATH, and FLARMONY_CLAUDE points at one whenever a test does not set its own fake.
 GUARD="$T/guard"; mkdir -p "$GUARD"
@@ -4684,7 +4687,7 @@ if command -v git > /dev/null 2>&1; then
   (cd "$IR" && git -c init.defaultBranch=main init -q && git add -A && git -c user.name=t -c user.email=t@t commit -q -m now && git tag v9.9.9)
   printf '#!/bin/sh\n[ "$1" = --help ] && { echo "  --session-id"; echo "  --settings"; }\nexit 0\n' > "$IH/bin/claude"; chmod +x "$IH/bin/claude"
   NI() { env -u FLARMONY_STATE_DIR -u FLARMONY_CONF_DIR -u FLARMONY_CLAUDE -u FLARMONY_CODEX HOME="$IH" PATH="$IH/bin:$PATH" \
-    FLARMONY_LAUNCH_AGENTS="$IH/Library/LaunchAgents" FLARMONY_LAUNCHCTL=true FLARMONY_PLATFORM=macos "$@"; }
+    FLARMONY_LAUNCH_AGENTS="$IH/Library/LaunchAgents" FLARMONY_LAUNCHCTL=true FLARMONY_XCODE_SELECT=true FLARMONY_PLATFORM=macos "$@"; }
   t0=$(date +%s)
   NI bash "$IR/install.sh" --from "$IR" > "$T/inst.out" 2>&1
   check "install.sh on a new Mac"                            0 '^INIT DONE in [0-9]+s$' cat "$T/inst.out"
@@ -6756,6 +6759,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.112: a Codex-only install needs no Claude Code; Add takes ~ and a Windows path (test/t112.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t112.sh"
+# 3.0.113: the Windows setup in windows/, built by windows/build.sh and CI (test/t113.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t113.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

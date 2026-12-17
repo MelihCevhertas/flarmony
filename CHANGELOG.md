@@ -3,6 +3,24 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.113 — 17 December 2026
+Plan: the Windows setup's sources were nowhere in the repository; CI should build the setup with the app inside.
+- The Windows setup is in the repository: `windows/setup/` (NSIS installer, the PowerShell window and its work, the
+  administrator step, the scripts it runs in WSL; `.ps1` and `.nsi` carry UTF-8's byte order mark, which Windows
+  PowerShell 5.1 needs to read non-ASCII text) and `windows/build.sh [--app DIR] [--out DIR]` (makensis; `--app` puts
+  the Windows app inside the setup, which then needs no GitHub login).
+- CI: a `setup` job in `desktop.yml` takes the Windows leg's `flarmony-desktop-windows`, builds `Flarmony-Setup.exe`
+  on Ubuntu with NSIS and uploads it as `flarmony-setup-windows`. It runs when an Ubuntu leg failed, not when the
+  Windows leg did. The tests' Linux legs install NSIS so the build is tested there too.
+- Setup 0.4.1: it clones Flarmony from `FLARMONY_REPO_URL` (default: this repository), `gh`'s owner/name derived from it.
+- install.sh says why a clone failed: on a Mac without Apple's Command Line Tools (`/usr/bin/git` is then only a
+  stand-in that asks for them) it asks for them (`xcode-select --install`) and stops; a failed clone shows git's own
+  last line (it was thrown away, and the message asked for a gh login the public repository does not need).
+- The test suite stops (exit 2) when it cannot make its temp folder: under a TMPDIR that did not exist it ran with an
+  empty folder name and wrote its stand-ins under the root.
+- README: the Windows setup (where to get it, what it does, unsigned, how to build it).
+- Tests: `test/t113.sh`.
+
 ## 3.0.112 — 17 December 2026
 Plan: the first Windows install (Codex alone): "I added a project and nothing appeared", and the Windows app should
 look and work like the Mac app.

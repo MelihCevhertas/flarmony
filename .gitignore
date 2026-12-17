@@ -5,6 +5,8 @@
 .DS_Store
 .xfer/
 test/.coverage-missed
+windows/out/
+windows/setup/app/
 # your own setup: never tracked (policy.conf.example shows the settings)
 policy.conf
 projects.conf

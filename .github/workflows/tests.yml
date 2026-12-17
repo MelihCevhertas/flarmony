@@ -25,5 +25,8 @@ jobs:
           fetch-depth: 0
       - name: A git identity for the suite's own test repositories
         run: git config --global user.name tests && git config --global user.email tests@example.invalid
+      - name: NSIS for windows/build.sh's test (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nsis
       - name: The suite
         run: /bin/bash test/run_tests.sh
