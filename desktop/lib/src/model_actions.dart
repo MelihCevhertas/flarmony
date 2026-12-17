@@ -408,6 +408,10 @@ extension ModelActions on Model {
   Future<void> restartSession(String name) => act(['session', name, 'restart'],
       success: L('$name: oturum ilk boş anında boş bağlamla yenilenecek.', '$name: the session will restart with an empty context at its first idle moment.'));
 
+  /// "Claude'u aç" (a reviewer that is off or silent): the Claude app on the Mac; elsewhere claude.ai, where the
+  /// scheduled tasks are.
+  void openClaude() => host.open(host.isMac ? '/Applications/Claude.app' : 'https://claude.ai');
+
   Future<void> clearLimit() => act(['limit', 'clear'],
       success: L('Limit beklemesi kaldırıldı; limit hâlâ doluysa bir sonraki çalışma yeniden kaydeder.',
           'The limit wait is cleared; if the limit is still used up, the next run records it again.'));

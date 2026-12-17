@@ -161,6 +161,17 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  test("flarmony's output that is not UTF-8 is read as Swift reads it, not lost (3.0.116)", () async {
+    final home = Directory.systemTemp.createTempSync('fl116');
+    final bin = Directory('${home.path}/flarmony/bin')..createSync(recursive: true);
+    // a title cut inside "ş" (0xC5 0x9F) by a byte count
+    File('${bin.path}/flarmony').writeAsStringSync("#!/bin/bash\nprintf 'Q|G1|Yeni i\\xc5\\n'\n");
+    final r = await ProcessCli(home: home.path).run(['work', 'x']);
+    home.deleteSync(recursive: true);
+    expect(r.code, 0);
+    expect(r.out, 'Q|G1|Yeni i\uFFFD\n');
+  }, skip: Platform.isWindows);
+
   test('off macOS "Mac" is "bilgisayar" / "computer" (PLAN-FLUTTER karar 4)', () {
     addTearDown(() {
       Lang.mac = true;

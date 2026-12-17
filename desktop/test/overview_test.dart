@@ -1,0 +1,207 @@
+// Genel bakış as the Mac app draws it (Overview.swift, OverviewProjects.swift, Tasks.swift's MessagesSheet;
+// PLAN-FLUTTER D1b), through the window.
+import 'package:flarmony_desktop/src/app.dart';
+import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/clock.dart';
+import 'package:flarmony_desktop/src/model.dart';
+import 'package:flarmony_desktop/src/overview.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
+
+const now = 1796083200 + 8 * 3600; // 2026-12-01 08:00 UTC
+
+Future<Model> open(WidgetTester tester, FakeCli cli, {FakeHost? host}) async {
+  final m = fakeModel(cli, host);
+  await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false));
+  await m.refresh();
+  await tester.pumpAndSettle();
+  return m;
+}
+
+/// gamma and delta (delta second).
+String two({List<String> brief = const [], List<String> asks = const []}) =>
+    snap(brief: brief, asks: asks).replaceFirst('@@progress gamma', 'P|delta|2|/x/delta|.flarmony-reports|-|-|-|-|-\n@@progress gamma');
+
+Future<void> tapShown(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => Clock.fixedNow = now);
+  tearDown(() => Clock.fixedNow = null);
+
+  uiTest('nothing waits: the green card with the calm line', (tester) async {
+    await open(tester, FakeCli(snap()));
+    expect(find.text('All is well, nothing is waiting on you.'), findsOneWidget);
+    expect(find.text('No task running now; tasks start when the reviewers give new work.'), findsOneWidget);
+  });
+
+  uiTest('what waits: the count of the urgent ones, one line per project, what belongs to no project with its buttons', (tester) async {
+    final held = 'A|gamma|Q7|2026-12-05|G1|open|Later?|w|A) x|A|||||-|${now + 3600}';
+    final cli = FakeCli(snap(
+      brief: ['att|red|halt|-|-|', 'att|amber|budget|-|tight|', 'att|orange|failing|gamma|3|', 'att|info|selftest|-|-|'],
+      asks: [askLine('Q1'), held],
+    ));
+    final m = await open(tester, cli);
+    // halt, budget and failing are urgent (rank ≤ 2); the info is not counted
+    expect(find.text('3 things are waiting on you'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 question, 1 alert, 1 later')), findsOneWidget);
+    // gamma's alert is on its page, not here
+    expect(find.byKey(const Key('att-failing/gamma/3')), findsNothing);
+    await tapShown(tester, find.byKey(const Key('act-budget-Let all start')));
+    expect(cli.calls.where((c) => c.first == 'budget').single, ['budget', 'normal']);
+    await tapShown(tester, find.byKey(const Key('act-halt-Resume')));
+    expect(cli.count('resume'), 1);
+    await tapShown(tester, find.byKey(const Key('wait-gamma')));
+    expect(m.tab, 1, reason: 'an alert waits there: its page');
+  });
+
+  uiTest('only questions wait in a project: its line opens its questions', (tester) async {
+    final m = await open(tester, FakeCli(snap(brief: ['att|orange|asks|gamma|2'], asks: [askLine('Q1'), askLine('Q2')])));
+    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('2 questions')), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('wait-gamma')));
+    expect(m.tab, 2);
+    expect(m.prefs.asksFilter, 'gamma');
+  });
+
+  uiTest("a reviewer that is off: Claude'u aç opens Claude", (tester) async {
+    final host = FakeHost();
+    await open(tester, FakeCli(snap(brief: ['att|orange|offreviewer|-|-|'])), host: host);
+    await tapShown(tester, find.byKey(const Key('act-offreviewer-Open Claude')));
+    expect(host.opened.single, host.isMac ? '/Applications/Claude.app' : 'https://claude.ai');
+  });
+
+  uiTest('the limits: both windows, the shares, the pilot and its settings', (tester) async {
+    final cli = FakeCli(snap(brief: ['pilot|normal|2|-|normal|on|20|5|on']));
+    cli.answers['quota'] = CliResult(0, [
+      'Q|${now - 100}|${now - 100}|-|max',
+      'W|five_hour|42|${now + 3600}',
+      'W|seven_day|80|${now + 86400}',
+      'K|50|500|3',
+      'P|five_hour|gamma|10|20',
+      'P|seven_day|gamma|10|4',
+      'O|five_hour|5',
+    ].join('\n'));
+    final m = await open(tester, cli);
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    expect(find.text('Max'), findsOneWidget, reason: 'the plan, capitalized');
+    expect(find.descendant(of: find.byKey(const Key('limit-five_hour')), matching: find.text('42%')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('limit-seven_day')), matching: find.text('80%')), findsOneWidget);
+    expect(find.text('gamma  5 h ≈20% · week ≈4%'), findsOneWidget);
+    expect(find.text('Other  5 h ≈5%'), findsOneWidget);
+    expect(find.textContaining('Pilot on: the limits are fine'), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('quota-read')));
+    expect(cli.calls.any((c) => c.join(' ') == 'quota --refresh --records'), isTrue);
+    await tapShown(tester, find.byKey(const Key('pilot-settings')));
+    expect(find.text('Slow new work down near the limit'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pilot-week')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'pilot').single, ['pilot', 'week', 'off']);
+  });
+
+  uiTest('the limits before a reading: what it says instead of numbers', (tester) async {
+    await open(tester, FakeCli(snap()));
+    expect(find.byKey(const Key('limit-five_hour')), findsNothing);
+    expect(find.byKey(const Key('limits')), findsOneWidget);
+  });
+
+  uiTest("a project's card: its state's buttons, the ⋯ menu, a stop asked first", (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|working|G3||', 'run|gamma|running|123|60|/x/run.log', 'm|gamma|headless']));
+    await open(tester, cli);
+    expect(find.descendant(of: find.byKey(const Key('chips-gamma')), matching: find.text('In the background')), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('do-gamma-stop')));
+    expect(find.text('Stop the run of gamma?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('stop-cancel')));
+    await tester.pumpAndSettle();
+    expect(cli.count('stop'), 0);
+    await tapShown(tester, find.byKey(const Key('more-gamma')));
+    expect(find.text('Start now'), findsNothing, reason: 'it is running');
+    await tester.tap(find.text('Stop the run…'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stop-yes')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'stop').single, ['stop', 'gamma']);
+  });
+
+  uiTest('a failing project: open the log, try again', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|failing|3||', 'run|gamma|ended|rc=1|60|/x/run.log']));
+    await open(tester, cli);
+    await tapShown(tester, find.byKey(const Key('do-gamma-log')));
+    expect(cli.calls.where((c) => c.first == 'term').single, ['term', 'log', '/x/run.log']);
+    await tapShown(tester, find.byKey(const Key('do-gamma-retry')));
+    expect(cli.calls.where((c) => c.first == 'dispatch').single, ['dispatch', '--now', 'gamma']);
+  });
+
+  uiTest('a right click moves a card in the order', (tester) async {
+    final m = await open(tester, FakeCli(two()));
+    expect(m.projects.map((p) => p.name).toList(), ['gamma', 'delta']);
+    await tester.ensureVisible(find.byKey(const Key('card-delta')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('card-delta')), buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to the top'));
+    await tester.pumpAndSettle();
+    expect(m.projects.map((p) => p.name).toList(), ['delta', 'gamma']);
+    expect(m.prefs.projectOrder, ['delta', 'gamma']);
+  });
+
+  uiTest("Reviewer'a yaz: the messages, a quick question, Send", (tester) async {
+    final cli = FakeCli(snap(brief: [
+      'msg|gamma|M1|12:00|answered|Where are we?|All good.',
+      'msg|gamma|M2|13:00|open|And the tests?|',
+      'fire|gamma|0|0||0',
+    ]));
+    cli.answers['msg'] = const CliResult(0, 'ADDED|M3\nNOT-SET|');
+    await open(tester, cli);
+    expect(find.text('Write to the reviewer (1)'), findsOneWidget, reason: 'one not answered yet');
+    await tapShown(tester, find.byKey(const Key('write-gamma')));
+    expect(find.text('All good.'), findsOneWidget);
+    expect(find.text('M2 · 13:00 · sent'), findsOneWidget);
+    expect(find.textContaining('is a task tied to this Mac'), findsOneWidget, reason: 'no instant start');
+    await tester.tap(find.byKey(const Key('msg-status')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reviewer-send')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'msg').single, ['msg', 'add', 'gamma', 'Where are we?']);
+    expect(find.text("Sent. It is answered in the reviewer's next run (within 1 hour by day, 2 hours at night)."), findsOneWidget);
+    await tester.tap(find.byKey(const Key('messages-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('messages')), findsNothing);
+  });
+
+  uiTest('the heavy steps: who has the lock, who waits, what was left on, the waiting this week', (tester) async {
+    await open(tester, FakeCli(two(brief: [
+      'lock|HELD|gamma|G3|build|300|10|-',
+      'q|1|delta|D2|test|2|waiting|120|1',
+      'r|gamma|emulator|10:00|12:00|1|',
+      'w|3600|7200|1',
+    ])));
+    expect(find.text('gamma · G3 · build'), findsOneWidget);
+    expect(find.text('· 5 min'), findsOneWidget);
+    expect(find.text('delta · D2 · test'), findsOneWidget);
+    expect(find.text('· waiting 2 min · moved ahead after a long wait'), findsOneWidget);
+    expect(find.text('Left on: gamma · emulator · until 12:00 · overdue'), findsOneWidget);
+    expect(find.text('Waiting for heavy steps: this week 1 h 0 min · last week 2 h 0 min · the Mac mini criterion is met'), findsOneWidget);
+  });
+
+  uiTest('Flarmony cannot be read: the red card on the overview', (tester) async {
+    final cli = FakeCli(snap())..snapshotCode = 1;
+    cli.answers['brief'] = const CliResult(1, 'flarmony: broken');
+    await open(tester, cli);
+    expect(find.byKey(const Key('read-error')), findsOneWidget);
+    expect(find.text('Could not read Flarmony: flarmony: broken'), findsOneWidget);
+  });
+
+  test("capitalized: Swift's", () {
+    expect(capitalized('max'), 'Max');
+    expect(capitalized('PRO plan'), 'Pro Plan');
+    expect(capitalized(''), '');
+  });
+}

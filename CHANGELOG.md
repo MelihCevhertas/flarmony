@@ -3,6 +3,21 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.116 — 18 December 2026
+Plan: the desktop app's overview, drawn as the Mac app draws it.
+- What waits on the owner: the number of urgent items, the card in the first one's colour; all clear, a green card with
+  what runs now. One line per project ("n questions, n alerts, n later": its questions when only questions wait there,
+  else its page); what belongs to no project with the Mac app's buttons for its 24 kinds.
+- This week (five tiles), Claude's limits (the 5-hour and weekly columns, the reset or a local estimate, each project's
+  part in the bar and the legend, "Other on the Mac", "Other", the plan, read now) and the pilot with its settings.
+- The projects: a grid of cards at least 340 pt wide, each with its state, its chips, its newest report, the buttons
+  of its state, "Write to the reviewer (n)" and the ⋯ menu; a right click moves it in the order; a stop is asked first.
+- "Write to the reviewer" is the Mac app's sheet: the messages and their answers, two quick messages, ⌘/Ctrl+↩ sends,
+  the instant start line. The heavy steps: who has the lock, who waits, what was left on, the waiting this week.
+- When Flarmony cannot be read, the red card is on the overview, as on the Mac.
+- Fix: a byte of flarmony's output that is not UTF-8 (a letter cut by a byte count) failed the whole read; it is read
+  as the Mac app reads it.
+
 ## 3.0.115 — 17 December 2026
 Plan: one Flutter app for macOS, Windows and Linux, screen for screen the Mac app's; its first delivery is the
 foundation and the window's shell. The SwiftUI app stays as it is.

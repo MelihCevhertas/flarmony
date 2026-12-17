@@ -490,7 +490,10 @@ class PopUp<T> extends StatelessWidget {
           boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 1, offset: Offset(0, 1))],
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context))),
+          Flexible(
+            child: Text(label,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context))),
+          ),
           const SizedBox(width: 4),
           Icon(Icons.unfold_more, size: 14, color: Look.secondary(context)),
         ]),
@@ -550,7 +553,8 @@ class Seg<T> extends StatelessWidget {
       onTap: on ? null : () => onPick(v),
       child: Container(
         alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        // a fixed width (the overview's 320) shares it out evenly, as the Mac's segments do: less room around the words
+        padding: EdgeInsets.symmetric(horizontal: width == null ? 10 : 4, vertical: 3),
         decoration: BoxDecoration(
           color: on ? Look.control(context) : null,
           borderRadius: const BorderRadius.all(Radius.circular(5)),

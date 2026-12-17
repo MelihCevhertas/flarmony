@@ -2,6 +2,7 @@
 // window's read-only commands (<folder>/in/<command>.txt) is shown on every page, light and dark, and each page is
 // written as <folder>/out/<page>-<look>.png with real fonts; what the drawing said (an overflow, an exception) goes to
 // <folder>/out/errors.txt. It never fails: it is for looking at. Without FLARMONY_SHOTS it is skipped.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -39,7 +40,7 @@ class ShotsCli implements Cli {
     final name = _file(args);
     final f = File('$dir/in/$name.txt');
     if (name.isEmpty || !f.existsSync()) return const CliResult(1, 'not drawn');
-    return CliResult(0, f.readAsStringSync());
+    return CliResult(0, utf8.decode(f.readAsBytesSync(), allowMalformed: true));
   }
 }
 
@@ -94,7 +95,18 @@ void main() {
       if (first.isNotEmpty) await tester.runAsync(() => m.loadWork(first));
       for (final look in ['light', 'dark']) {
         m.setAppearance(look);
-        for (final (name, tab) in [('overview', 0), ('timeline', 4), ('questions', 2), ('events', 3), ('audit', 6), ('settings', 5), ('project', 1)]) {
+        // overview-long: the whole overview in one tall window (3.0.116: its cards below the fold)
+        for (final (name, tab, high) in [
+          ('overview', 0, 820.0),
+          ('overview-long', 0, 2600.0),
+          ('timeline', 4, 820.0),
+          ('questions', 2, 820.0),
+          ('events', 3, 820.0),
+          ('audit', 6, 820.0),
+          ('settings', 5, 820.0),
+          ('project', 1, 820.0),
+        ]) {
+          tester.view.physicalSize = Size(1280, high);
           if (tab == 1) {
             if (first.isEmpty) continue;
             m.selectedProject = first;

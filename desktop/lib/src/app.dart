@@ -204,7 +204,6 @@ class MainViewState extends State<MainView> {
                   child: Stack(children: [
                     Positioned.fill(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        if (!model.snap.ok && model.snap.error.isNotEmpty) ErrorBar(text: model.snap.error, onRetry: _refresh),
                         Expanded(child: _page()),
                       ]),
                     ),
@@ -570,41 +569,4 @@ class SidebarFooter extends StatelessWidget {
       ]),
     );
   }
-}
-
-/// Flarmony could not be read: what it said, and a button to read it again.
-class ErrorBar extends StatelessWidget {
-  const ErrorBar({super.key, required this.text, required this.onRetry});
-
-  final String text;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        key: const Key('error-bar'),
-        width: double.infinity,
-        margin: const EdgeInsets.fromLTRB(22, 16, 22, 0),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-            color: toneAt(context, Tone.bad, 0.12), borderRadius: kRadius, border: Border.all(color: Look.red(context))),
-        child: Row(children: [
-          Icon(sf('exclamationmark.triangle.fill'), color: Look.red(context), size: 18),
-          const SizedBox(width: 10),
-          Expanded(child: SelectableText(problemText(text), style: TextStyle(color: Look.text(context)))),
-          SmallButton(L('Yeniden oku', 'Read again'), onPressed: onRetry),
-        ]),
-      );
-}
-
-/// What a failed read means to the owner (3.0.112: the app showed bash's own error when Flarmony was not installed).
-String problemText(String raw) {
-  if (raw.contains('No such file or directory') && raw.contains('flarmony')) {
-    return L("Flarmony bu bilgisayarda kurulu değil ya da yarım kalmış. Başlat menüsünden \"Flarmony kurulumu\"nu çalıştır.",
-        'Flarmony is not installed on this computer, or only partly. Run "Flarmony setup" from the Start menu.');
-  }
-  if (raw.contains('cannot run flarmony') || raw.contains('wsl.exe')) {
-    return L('Flarmony çalıştırılamadı (WSL). Ayarlar\'da WSL dağıtımına bak ya da kurulumu yeniden çalıştır.\n$raw',
-        'Flarmony could not be run (WSL). Look at the WSL distribution in Settings, or run the setup again.\n$raw');
-  }
-  return L('Flarmony okunamadı: $raw', 'Could not read Flarmony: $raw');
 }

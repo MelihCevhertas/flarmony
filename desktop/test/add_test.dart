@@ -4,6 +4,7 @@ import 'package:flarmony_desktop/src/add_project.dart';
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/model.dart';
+import 'package:flarmony_desktop/src/overview.dart';
 import 'package:flarmony_desktop/src/pages.dart';
 import 'package:flarmony_desktop/src/records.dart';
 import 'package:flarmony_desktop/src/words.dart';
@@ -57,11 +58,11 @@ void main() {
     expect(find.byKey(const Key('add-error')), findsOneWidget, reason: 'the answer stays until the owner changes something');
     expect(find.descendant(of: find.byKey(const Key('add-error')), matching: find.textContaining('is not a folder')), findsOneWidget);
     expect(find.byKey(const Key('message')), findsNothing, reason: 'said in the window, not again in a note under it');
-    expect(find.text('Add a project'), findsOneWidget, reason: 'the window stays open');
+    expect(find.byKey(const Key('add-confirm')), findsOneWidget, reason: 'the window stays open');
     cli.addResult = const CliResult(0, 'ADDED proje-bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
-    expect(find.text('Add a project'), findsNothing);
+    expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
     expect(m.selectedProject, 'proje-bir');
   });
@@ -80,7 +81,7 @@ void main() {
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'new', 'proje-iki', '--prio', '2', '--reports', '.flarmony-reports']);
-    expect(find.text('Add a project'), findsNothing);
+    expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
     expect(m.selectedProject, 'proje-iki');
   });
@@ -100,12 +101,12 @@ void main() {
     expect(find.byKey(const Key('add-existing')), findsOneWidget);
     expect(find.textContaining('flarmony project add', findRichText: true), findsNothing, reason: 'no CLI line for the owner');
     expect(find.textContaining('/home/u/test', findRichText: true), findsWidgets);
-    expect(find.text('Add a project'), findsOneWidget, reason: 'the window stays');
+    expect(find.byKey(const Key('add-confirm')), findsOneWidget, reason: 'the window stays');
     await tester.tap(find.byKey(const Key('add-existing')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'project').last,
         ['project', 'add', 'test', '--path', '/home/u/test', '--prio', '2', '--reports', '.flarmony-reports']);
-    expect(find.text('Add a project'), findsNothing);
+    expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
     expect(m.selectedProject, 'test');
   });

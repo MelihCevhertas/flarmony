@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'icons.dart';
 import 'look.dart';
+import 'messages.dart';
 import 'model.dart';
-import 'overview.dart';
 import 'pages.dart';
 import 'questions.dart';
 import 'records.dart';
@@ -99,7 +99,7 @@ class _ProjectPageState extends State<ProjectPage> {
             leading: Dot(m.quotaColor(p), size: 12),
             subtitle: st.detail,
             trailing: SmallButton(L("Reviewer'a yaz", 'Write to the reviewer'),
-                key: Key('write-page-$p'), icon: sf('bubble.left'), onPressed: () => writeToReviewer(context, m, p)),
+                key: Key('write-page-$p'), icon: sf('bubble.left'), onPressed: () => showMessagesSheet(context, m, p)),
           ),
           Row(children: [
             StatusBadge(title: st.title, icon: st.icon, tone: st.tone),
@@ -329,3 +329,5 @@ class _ProjectPageState extends State<ProjectPage> {
     if (ok == true) await widget.model.removeProject(p);
   }
 }
+
+String agoText(int? seconds) => seconds == null ? '' : L('${fmtDur(seconds)} önce', '${fmtDur(seconds)} ago');

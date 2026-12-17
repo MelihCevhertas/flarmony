@@ -5357,7 +5357,7 @@ ok "Deniz's app decisions are in place (lost:${UILOST:- none})"  '[ -z "$UILOST"
 # 3.0.115 (PLAN-FLUTTER D1a): the same decisions in the Flutter app, where its pages have them so far (the timeline's
 # legend comes with D2a, the lessons box with D2b)
 DUIDEC='app.dart|Text\(L\(.Ekle., .Add.\),|the sidebar Add button shows the word "Ekle" (26 Nov, 2.4.6)
-overview.dart|model\.openAsks\(p\)|Cevapla on a project card opens that project'"'"'s questions (29 Nov 09:33)
+overview_projects.dart|model\.openAsks\(p\)|Cevapla on a project card opens that project'"'"'s questions (29 Nov 09:33)
 model_actions.dart|prefs\.asksFilter = p;|the questions page opens filtered (29 Nov 09:33)
 questions.dart|pickOption\(text\.text, o, opts\)|an option only fills the answer box, Send saves it (29 Nov 14:08)
 overview.dart|Key\(.wait-lines.\)|the overview counts what waits per project in one line (30 Nov 00:04)

@@ -40,8 +40,10 @@ class ProcessCli implements Cli {
     }
     try {
       final p = await Process.start(exe, all);
-      final out = p.stdout.transform(utf8.decoder).join();
-      final err = p.stderr.transform(utf8.decoder).join();
+      // as Swift's String(decoding:as: UTF8.self): a byte that is not UTF-8 (a line cut inside a letter) becomes �
+      // instead of failing the whole read (3.0.116: a work list did)
+      final out = p.stdout.transform(const Utf8Decoder(allowMalformed: true)).join();
+      final err = p.stderr.transform(const Utf8Decoder(allowMalformed: true)).join();
       if (input != null) p.stdin.write(input);
       await p.stdin.close();
       final code = await p.exitCode;

@@ -76,6 +76,8 @@ void main() {
   uiTest("Cevapla on a project opens that project's questions (the owner, 29 Nov)", (tester) async {
     final cli = FakeCli(snap(asks: [q1]));
     final m = await open(tester, cli);
+    await tester.ensureVisible(find.byKey(const Key('answer-gamma')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('answer-gamma')));
     await tester.pumpAndSettle();
     expect(m.tab, 2);
@@ -116,7 +118,7 @@ void main() {
     cli.snapshot = snap(brief: ['att|red|halt|-|-|']);
     await m.refresh();
     await tester.pumpAndSettle();
-    expect(find.text('Resume'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('halt')), matching: find.text('Resume')), findsOneWidget);
     await tester.tap(find.byKey(const Key('halt')));
     await tester.pumpAndSettle();
     expect(cli.count('resume'), 1, reason: 'stopped: the same place resumes, without a question');
@@ -127,7 +129,7 @@ void main() {
     // one pill for gamma, its question and its alert together (3.0.112: as on the Mac)
     final lines = find.descendant(of: find.byKey(const Key('wait-lines')), matching: find.byKey(const Key('wait-gamma')));
     expect(lines, findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 questions, 1 alerts')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 question, 1 alert')), findsOneWidget);
   });
 
   uiTest('the questions header stays above the list', (tester) async {
