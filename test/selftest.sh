@@ -189,7 +189,7 @@ if [ -d desktop ]; then
       ( cd "$D" && "$fl" --suppress-analytics analyze ) > "$P.flutteranalyze" 2>&1; rc=$?
       grep -E '(^| )(error|warning|info) •' "$P.flutteranalyze" | head -n 40
       need flutter-analyze "$rc" "$(grep -c -E '(^| )error •' "$P.flutteranalyze") error(s), $(grep -c -E '(^| )warning •' "$P.flutteranalyze") warning(s), $(grep -c -E '(^| )info •' "$P.flutteranalyze") info(s)"
-      ( cd "$D" && FLARMONY_CONTRACT_OUT="$C" "$fl" --suppress-analytics test ) > "$P.fluttertests" 2>&1; rc=$?
+      ( cd "$D" && FLARMONY_SHOTS="${shots:-}" FLARMONY_CONTRACT_OUT="$C" "$fl" --suppress-analytics test ) > "$P.fluttertests" 2>&1; rc=$?
       grep -E 'FAILED|Error:|Expected:|Actual:|error:' "$P.fluttertests" | head -n 40
       need flutter-tests "$rc" "$(tail -n 1 "$P.fluttertests" | cut -c1-200)"
     else

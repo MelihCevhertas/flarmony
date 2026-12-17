@@ -188,10 +188,12 @@ Modes (per project) and headless runs:
                                          headless: `flarmony dispatch` starts `claude -p` per prompt; off: no new work
   dispatch [--now <project>]             start headless runs where a prompt is ready (launchd calls it every 2 min)
   stop <project>                         end the project's headless run
-  session <project> [status|restart|stop]
-                                         the interactive session (start_session.command loop): restart = a fresh
+  session <project> [status|open|restart|stop]
+                                         the interactive session (start_session.command loop): open = a terminal
+                                         window with it (macOS Terminal, Windows Terminal on WSL); restart = a fresh
                                          session at its first idle moment; also every SESSION_MAX_HOURS hours; in
                                          headless/off mode dispatch ends it at its first idle moment
+  term status|events|log <file>          a terminal window that watches the live status, the event log or a log
   scheduler install|uninstall|status     the dispatch job: a launchd agent (macOS) or a systemd user timer (Linux)
   launchd install|uninstall|status       the same, always launchd (macOS)
   platform                               what this machine uses: P|os, P|scheduler, P|secrets, P|awake, P|app

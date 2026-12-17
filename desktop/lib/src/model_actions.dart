@@ -1,0 +1,475 @@
+// The model's actions and the words of the window's parts (macapp/Sources/ModelActions.swift, Model.swift's
+// attention and limit lines, Audit.swift's Model extension): every button's flarmony command with what the toast says.
+// Part of model.dart (no source file over 700 lines).
+part of 'model.dart';
+
+extension ModelActions on Model {
+  /// What needs the owner: bin/flarmony's list, then the limit warnings, most urgent first (a stable order).
+  List<AttentionItem> get allAttention {
+    final items = [...snap.attention];
+    final q = quota;
+    // with the pilot on, Flarmony acts on the limits itself: no "the limit is filling" warning for the owner
+    if (q.hasNumbers && !snap.pilot.on) {
+      for (final (key, code) in const [('five_hour', 'quota5'), ('seven_day', 'quota7')]) {
+        final w = q.windows[key];
+        final r = w?.reset;
+        if (w == null || !w.isOpen || w.used < 80 || r == null) continue;
+        // the owner, 30 Nov ("it resets in 10 minutes, no need to ask"): only when the pace so far fills it before the
+        // reset, and not in its last 15 minutes
+        if (!quotaWorthAsking(used: w.used, reset: r, span: key == 'five_hour' ? 18000 : 604800, now: nowEpoch())) continue;
+        items.add(AttentionItem(w.used >= 90 ? 'orange' : 'amber', code, '', pctText(w.used), clockText(r)));
+      }
+    }
+    if (!q.off && q.failed && const ['no-login', 'keychain-denied', 'format'].contains(q.error)) {
+      items.add(AttentionItem('orange', 'quotaerr', '', q.error, ''));
+    }
+    final idx = [for (var i = 0; i < items.length; i++) i];
+    idx.sort((a, b) => items[a].rank != items[b].rank ? items[a].rank.compareTo(items[b].rank) : a.compareTo(b));
+    return [for (final i in idx) items[i]];
+  }
+
+  /// Under the overview's title.
+  String get headerLine {
+    final s = snap;
+    final parts = [s.now.isEmpty ? '–' : s.now];
+    parts.add(L('${s.working} görev çalışıyor (aynı anda en fazla ${s.maxActive})', '${s.working} tasks running (at most ${s.maxActive} at a time)'));
+    if (s.dispatchInstalled) {
+      parts.add(L('Mac kontrolü ${fmtDur(s.dispatchAge)} önce baktı', 'the Mac check looked ${fmtDur(s.dispatchAge)} ago'));
+    }
+    return parts.join(' · ');
+  }
+
+  /// The calm line when nothing needs the owner.
+  String get calmLine {
+    final codes = projects.map((p) => snap.state(p.name).code).toList();
+    final working = codes.where((c) => c == 'working' || c == 'starting').length;
+    final queued = codes.where((c) => c == 'queued').length;
+    if (working == 0 && queued == 0) {
+      return L("Şu an çalışan görev yok; reviewer'lar yeni iş verince başlar.", 'No task running now; tasks start when the reviewers give new work.');
+    }
+    var t = L('Şu an $working proje çalışıyor', '$working projects running now');
+    if (queued > 0) t += L(', $queued projede görev sırada', ', tasks queued in $queued projects');
+    return '$t.';
+  }
+
+  String get quotaReadLine {
+    final q = quota;
+    final ok = q.okAt;
+    if (ok == null) return quotaErrorText(q.error);
+    final ago = L('${fmtDur(nowEpoch() - ok)} önce okundu', 'read ${fmtDur(nowEpoch() - ok)} ago');
+    return q.failed ? ago + L(' · son okuma olmadı', ' · the last read failed') : ago;
+  }
+
+  /// The ⓘ of the limits: where the numbers come from and how the per-project parts are estimated.
+  String get quotaInfoText {
+    final q = quota;
+    var t = L(
+        "Yüzdeler, claude.ai'nin ve Claude Code'un /usage ekranının gösterdiği sayılardır. Flarmony bunları Claude Code'un girişiyle 5 dakikada bir okur; giriş bilgisi hiçbir yere yazılmaz.",
+        "The percentages are the numbers claude.ai and Claude Code's /usage screen show. Flarmony reads them every 5 minutes with Claude Code's login; the login is not written anywhere.");
+    t += L(
+        "\n\nProje payları tahmindir: Anthropic limiti proje başına vermez. Flarmony her projenin Mac'teki Claude Code kullanımını önce \"API karşılığı\"na çevirir: aynı iş Claude API'siyle yapılsaydı tutacak para. Sen bu parayı ödemiyorsun; kullanım planının limitinden düşüyor, dolar yalnız ölçü birimi. Sonra kapanan 5 saatlik pencerelerden \"API karşılığı \$1, limitin yüzde kaçı\" oranını çıkarır. İlk pencere kapanana kadar paylar API karşılığı olarak görünür.",
+        "\n\nThe projects' shares are estimates: Anthropic does not give the limit per project. Flarmony first turns each project's Claude Code use on the Mac into its \"API equivalent\": what the same work would cost with the Claude API. You do not pay this; it comes out of your plan's limit, and the dollar is only a unit. Then it works out from the closed 5-hour windows what share of the limit \$1 of API equivalent is. Until the first window closes the shares show as API equivalents.");
+    final w = q.windowUSD;
+    if (w != null) {
+      t += L('\n\nŞu anki tahmin (${q.calibrated} kapanan pencere): 5 saatlik limitin tamamı ≈ ${usdText(w)}',
+          '\n\nThe current estimate (${q.calibrated} closed windows): the whole 5-hour limit ≈ ${usdText(w)}');
+      final k = q.weekUSD;
+      if (k != null) t += L(', haftalık limitin tamamı ≈ ${usdText(k)}', ', the whole weekly limit ≈ ${usdText(k)}');
+      t += L(' API karşılığı kullanıma denk geliyor.', ' of API-equivalent use.');
+    }
+    t += L(
+        "\n\n\"Mac'te diğer\": kayıtlı proje olmayan klasörlerdeki Claude Code oturumları. \"Diğer\": claude.ai sohbetlerin, reviewer'lar ve Mac dışındaki her şey. Reviewer'lar Claude'un bulutunda çalışır; harcadıkları bu Mac'in kayıtlarında yok, limitten payları en fazla \"Diğer\" kadardır. Tur sayıları ve süreleri her projenin sayfasında.",
+        "\n\n\"Other on the Mac\": Claude Code sessions in folders that are not registered projects. \"Other\": your claude.ai chats, the reviewers and everything off the Mac. The reviewers run in Claude's cloud; what they spend is not in this Mac's records, and their share of the limit is at most \"Other\". Their run counts and times are on each project's page.");
+    return t;
+  }
+
+  /// The parts of a limit bar: each project, "Mac'te diğer" and "Diğer" once calibrated, else the total.
+  List<(String, Color, double, String)> quotaSegments(String key) {
+    final q = quota;
+    final used = q.openUsed(key);
+    final shares = q.shares[key] ?? const <QuotaShare>[];
+    if (!shares.any((s) => s.pct != null)) {
+      return used > 0 ? [('_total', Look.amber, used, L('Toplam', 'Total'))] : [];
+    }
+    final out = <(String, Color, double, String)>[];
+    for (final sh in shares) {
+      final v = sh.pct;
+      if (v != null && v >= 0.3) {
+        out.add((sh.project, quotaColor(sh.project), v, sh.project == '_mac' ? L("Mac'te diğer", 'Other on the Mac') : sh.project));
+      }
+    }
+    final o = q.other[key];
+    if (o != null && o >= 0.3) out.add(('_other', quotaColor('_other'), o, L('Diğer', 'Other')));
+    return out;
+  }
+
+  /// The owner's message to the project's reviewer; with the API trigger set up the reviewer starts at once.
+  Future<(bool, String)> sendMessage(String project, String text) async {
+    final r = await cli.run(['msg', 'add', project, text]);
+    final recs = records(r.out);
+    var msg = r.out.trim();
+    final added = recs.any((f) => at(f, 0) == 'ADDED');
+    for (final f in recs) {
+      final k = at(f, 0);
+      if (!const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(k)) continue;
+      switch (k) {
+        case 'FIRED':
+          msg = L('Gönderildi. Reviewer şimdi başladı; birkaç dakika içinde burada cevaplar.', 'Sent. The reviewer started now; it answers here within a few minutes.');
+        case 'PENDING':
+          msg = at(f, 1) == 'busy'
+              ? L('Gönderildi. Reviewer şu an çalışıyor; bitince mesajın için yeniden başlar.', 'Sent. The reviewer is running now; it starts again for your message when it ends.')
+              : L('Gönderildi. Reviewer az önce başlatıldı; bu mesajı o ya da hemen arkasından başlayan görür.',
+                  'Sent. The reviewer was just started; it or the one starting right after it sees this message.');
+        case 'NOT-SET':
+          msg = L("Gönderildi. Reviewer'ın sıradaki turunda cevaplanır (gündüz en geç 1 saat, gece 2 saat).",
+              "Sent. It is answered in the reviewer's next run (within 1 hour by day, 2 hours at night).");
+        default:
+          msg = L('Gönderildi ama reviewer başlatılamadı (HTTP ${at(f, 1)}): sıradaki çalışmada cevaplanır. Token\'ı kontrol et.',
+              'Sent, but the reviewer could not be started (HTTP ${at(f, 1)}): it is answered in the next run. Check the token.');
+      }
+      break;
+    }
+    await refresh();
+    return (added, msg);
+  }
+
+  Future<void> removeFire(String project) =>
+      act(['reviewer', 'fire-setup', project, '--remove'], success: L('Anında başlatma kaldırıldı.', 'Instant start removed.'));
+
+  ProjectItem? project(String name) {
+    for (final p in projects) {
+      if (p.name == name) return p;
+    }
+    return null;
+  }
+
+  void openGateReport(String project) {
+    final p = this.project(project);
+    if (p != null) reveal('${p.path}/${p.reports}/GATE_FAILED.md');
+  }
+
+  Future<String> loadGate(String name) async => (await cli.run(['project', 'gate', name])).out.trim();
+
+  /// The owner's answer, sent only by Send: `flarmony asks answer <project> <Qn> <text>`, on one line.
+  Future<bool> answer(String project, String qid, String text) async {
+    final oneLine = text.replaceAll('\n', ' ').trim();
+    final r = await act(['asks', 'answer', project, qid, oneLine],
+        success: L('$qid cevaplandı; reviewer bir sonraki turunda işler.', "$qid answered; the reviewer handles it in its next run."));
+    return r.code == 0;
+  }
+
+  void openReport(String project) {
+    final p = this.project(project);
+    final file = progress[project]?.file ?? '';
+    if (p == null || file.isEmpty || file == '-') return;
+    reveal('${p.path}/${p.reports}/$file');
+  }
+
+  Future<void> stopRun(String name) => act(['stop', name], success: L('$name: çalışma durduruldu.', '$name: the run was stopped.'));
+
+  /// The dispatch job: launchd on macOS, the Windows task or a systemd timer elsewhere (`scheduler install`).
+  Future<void> installDispatcher() => act(['scheduler', 'install'], success: L('Mac kontrolü kuruldu.', 'The Mac check is installed.'));
+
+  Future<void> saveArgs(String name, String flags) =>
+      act(['project', 'args', name, '--set', flags], success: L('$name: Claude komut seçenekleri kaydedildi.', '$name: Claude command options saved.'));
+
+  Future<String> loadArgs(String name) async => (await cli.run(['project', 'args', name])).out.trim();
+
+  /// A run's log, followed in a terminal window (`flarmony term log`).
+  Future<void> openLog(String path) async {
+    final r = await cli.run(['term', 'log', path]);
+    if (r.code != 0) _terminalFailed(r.out);
+  }
+
+  /// The questions file of a project, opened as the system opens it.
+  void openAskFile(String project) {
+    final p = this.project(project);
+    if (p != null) reveal('${p.path}/${p.reports}/${snap.askFile}');
+  }
+
+  /// Claude Code in a terminal window, in the loop Flarmony can restart with an empty context (`session <p> open`).
+  Future<void> startExecutor(String name) async {
+    final r = await cli.run(['session', name, 'open']);
+    if (r.code == 0) {
+      notify(L("$name: Claude Code Terminal'de açıldı.", '$name: Claude Code opened in Terminal.'));
+    } else {
+      notify(L('Başlatılamadı: ', 'Could not start: ') + r.out.trim().replaceAll('flarmony: ', ''), error: true);
+    }
+    await refresh();
+  }
+
+  void _terminalFailed(String out) {
+    final e = out.trim().replaceAll('flarmony: ', '');
+    notify(L('Terminal açılamadı: $e', 'Could not open Terminal: $e'), error: true);
+  }
+
+  Future<void> openLiveStatus() async {
+    final r = await cli.run(['term', 'status']);
+    if (r.code != 0) _terminalFailed(r.out);
+  }
+
+  Future<void> openLiveEvents() async {
+    final r = await cli.run(['term', 'events']);
+    if (r.code != 0) _terminalFailed(r.out);
+  }
+
+  /// rollout/<project>/ of the core.
+  String filesDir(String name) => '${host.conf.isEmpty ? host.root : host.conf}/rollout/$name';
+
+  /// Copies rollout/<project>/<file> after making sure the generated files exist.
+  Future<void> copyProjectFile(String project, String file) async {
+    await cli.run(['project', 'files', project]);
+    await copyFile('${filesDir(project)}/$file');
+  }
+
+  Future<void> copyFile(String path) async {
+    final text = await host.read(path);
+    final name = path.split('/').last;
+    if (text != null) {
+      await host.copy(text);
+      notify(L('Panoya kopyalandı: $name', 'Copied to the clipboard: $name'));
+    } else {
+      notify(L('Okunamadı: $path', 'Could not read: $path'), error: true);
+    }
+  }
+
+  /// The scheduled task's API trigger (url and token): a message starts the reviewer at once. The token goes on
+  /// stdin, never on the command line.
+  Future<(bool, String)> setupFire(String project, String url, String token) async {
+    final r = await cli.run(['reviewer', 'fire-setup', project, url.trim()], input: '${token.trim()}\n');
+    final ok = r.code == 0;
+    await refresh();
+    return (ok, ok ? L('Kaydedildi: mesaj gönderince reviewer hemen başlar.', 'Saved: the reviewer starts at once when you send a message.') : r.out.trim());
+  }
+
+  void reveal(String path) => host.open(path);
+
+  // ---- ModelActions.swift
+
+  /// The questions page on one project's tab (3.0.41, the owner: "Cevapla" on a project's card opened "Hepsi"); with
+  /// no project, the one project that has open questions if there is only one, else all.
+  void openAsks([String? project, String focus = '']) {
+    var p = project ?? '';
+    if (p.isEmpty) {
+      final waiting = asks.where((a) => a.state == 'open').map((a) => a.project).toSet();
+      p = waiting.length == 1 ? waiting.first : '*';
+    }
+    prefs.asksFilter = p;
+    prefs.asksFocus = focus;
+    tab = 2;
+  }
+
+  Future<void> setBudget(String mode) => act(['budget', mode], success: L('Yeni görevler: ${budgetName(mode)}', 'New tasks: ${budgetName(mode)}'));
+
+  Future<void> halt({required bool stopRunning}) => act(['halt', if (!stopRunning) '--keep-running'],
+      success: stopRunning
+          ? L('Hepsi durdu: yeni görev başlamıyor, çalışanlar durduruldu.', 'All stopped: no new task starts, the running ones were stopped.')
+          : L('Yeni görev başlamıyor; çalışanlar bitince durur.', 'No new task starts; it stops when the running ones end.'));
+
+  Future<void> resume() => act(['resume'], success: L('Devam: görevler yeniden başlayabilir.', 'Resumed: tasks can start again.'));
+
+  Future<void> rate(String project, String task, String r) =>
+      act(['rate', project, task, r], success: L('$task: teşekkürler, puan kaydedildi.', '$task: thanks, the rating is saved.'));
+
+  Future<void> setCap(String project, int? n) => act(['project', 'set', project, 'cap', n == null ? 'off' : '$n'],
+      success: n == null ? L('$project: günlük sınır yok.', '$project: no daily limit.') : L('$project: günde en çok $n görev.', '$project: at most $n tasks a day.'));
+
+  Future<void> setHours(String project, int? from, int? to) {
+    if (from != null && to != null) {
+      return act(['project', 'set', project, 'hours', '$from-$to'],
+          success: L('$project: görevler yalnız $from:00–$to:00 arası başlar.', '$project: tasks start only between $from:00 and $to:00.'));
+    }
+    return act(['project', 'set', project, 'hours', 'off'], success: L('$project: saat sınırı yok.', '$project: no hour limit.'));
+  }
+
+  Future<void> setDryRun(String project, bool on) => act(['project', 'set', project, 'dryrun', on ? 'on' : 'off'],
+      success: on
+          ? L('$project: deneme modu: görevler başlamaz, yalnız kaydedilir.', '$project: trial mode: tasks do not start, they are only recorded.')
+          : L('$project: deneme modu kapalı.', '$project: trial mode off.'));
+
+  /// flarmony project set <p> executor claude|codex|agy: who does its tasks (3.0.99: any tool found here).
+  Future<void> setAgent(String project, String agent) => act(['project', 'set', project, 'executor', agent],
+      success: L('$project: görevleri ${motorLabel(agent)} yapar.', '$project: ${motorLabel(agent)} does the tasks.'));
+
+  /// flarmony project set <p> reviewer claude|codex (M5): which tool reviews it (on this machine).
+  Future<void> setReviewerMotor(String project, String motor) => act(['project', 'set', project, 'reviewer', motor],
+      success: L("$project: reviewer'ı ${motorLabel(motor)} yapar.", '$project: ${motorLabel(motor)} reviews it.'));
+
+  /// flarmony project set <p> second off|claude|codex|agy (3.0.99): who gives a second opinion on its risky tasks.
+  Future<void> setSecond(String project, String motor) => act(['project', 'set', project, 'second', motor],
+      success: motor == 'off'
+          ? L('$project: ikinci görüş kapalı.', '$project: second opinion off.')
+          : L('$project: riskli görevlere ${motorLabel(motor)} ikinci görüş verir.', '$project: ${motorLabel(motor)} gives a second opinion on risky tasks.'));
+
+  Future<void> setRunner(String project, String runner) => act(['reviewer', 'runner', project, runner],
+      success: runner == 'local'
+          ? L("$project: reviewer bu Mac'te çalışır.", '$project: the reviewer runs on this Mac.')
+          : L("$project: reviewer Claude'un bulutunda çalışır.", "$project: the reviewer runs in Claude's cloud."));
+
+  Future<void> moveTask(String project, String id, int position) {
+    final pos = position < 1 ? 1 : position;
+    return act(['queue', 'move', project, id, '$pos'],
+        success: L('$id sırada $pos. oldu.', '$id is now number $pos in the queue.'), then: (_, __) => loadWork(project));
+  }
+
+  Future<String> loadDiff(String project, String task, {bool full = false}) async {
+    final r = await cli.run(['diff', project, task, if (full) '--full']);
+    // 3.0.64: a failed read says so at the top, not only in its last line under a partial patch
+    return r.code == 0 ? r.out : '${Model.diffFailed(r.out)}\n\n${r.out}';
+  }
+
+  /// The tasks of a project that ended 30 to 365 days ago (`tasks <p> --older`) and each one's reason.
+  Future<(List<TaskCost>, Map<String, String>)> loadOlderTasks(String project) async {
+    final out = (await cli.run(['tasks', project, '--older'])).out;
+    return (TaskCost.parse(out)[project] ?? <TaskCost>[], olderReasons(out, project));
+  }
+
+  /// The whole patch of a task in a file, opened in the default editor.
+  Future<void> openFullDiff(String project, String task) async {
+    final r = await cli.run(['diff', project, task, '--full']);
+    if (r.code != 0) {
+      notify(Model.diffFailed(r.out), error: true);
+      return;
+    }
+    final f = File('${host.temp}${Platform.pathSeparator}flarmony-$project-$task.diff');
+    try {
+      await f.writeAsString(r.out);
+      await host.openLocal(f.path);
+    } catch (_) {
+      notify(L('Okunamadı: ${f.path}', 'Could not read: ${f.path}'), error: true);
+    }
+  }
+
+  Future<void> setPilot(bool on) => act(['pilot', on ? 'on' : 'off'], success: on ? L('Pilot açık.', 'Pilot on.') : L('Pilot kapalı.', 'Pilot off.'));
+  Future<void> setPilotWeek(bool on) =>
+      act(['pilot', 'week', on ? 'on' : 'off'], success: on ? L('Haftalık plan açık.', 'Weekly plan on.') : L('Haftalık plan kapalı.', 'Weekly plan off.'));
+  Future<void> setReserve(int n) =>
+      act(['pilot', 'reserve', '$n'], success: L("Gündüz 5 saatlik limitin son %$n'i senin.", 'By day the last $n% of the 5-hour limit is yours.'));
+  Future<void> setShare(String project, int? n) => act(['pilot', 'share', project, n == null ? 'off' : '$n'],
+      success: n == null ? L('$project: pay sınırı yok.', '$project: no share limit.') : L('$project: haftalık pay sınırı %$n.', '$project: weekly share limit $n%.'));
+
+  Future<void> setGate(String project, String command) {
+    final c = command.trim();
+    if (c.isEmpty) {
+      return act(['project', 'gate', project, '--clear'], success: L('$project: test komutu kaldırıldı.', '$project: test command removed.'));
+    }
+    return act(['project', 'gate', project, '--set', c], success: L('$project: her görevden sonra testler çalışacak.', '$project: tests will run after every task.'));
+  }
+
+  Future<void> revert(String project, String task) => act(['revert', project, task],
+      success: L("$project: $task için geri alma isteği reviewer'a gönderildi.", '$project: the revert request for $task was sent to the reviewer.'));
+
+  Future<void> addLesson(String project, String text) =>
+      act(['lessons', 'add', project, text], success: L("Ders kaydedildi; reviewer'lar bir sonraki turda görür.", 'Lesson saved; the reviewers see it in their next run.'));
+
+  /// parent null: an existing project at path (project add); else a new one made in parent, "" the home folder
+  /// (project new, 3.0.42).
+  Future<(bool, String)> addProject(
+      {required String name,
+      String path = '',
+      String? parent,
+      int prio = 2,
+      String reports = '.flarmony-reports',
+      String emulator = '',
+      String simulator = '',
+      String ports = '',
+      String note = ''}) async {
+    final List<String> args;
+    if (parent != null) {
+      args = ['project', 'new', name];
+      if (parent.isNotEmpty) args.addAll(['--in', parent]);
+    } else {
+      args = ['project', 'add', name, '--path', path];
+    }
+    args.addAll(['--prio', '$prio', '--reports', reports.isEmpty ? '.flarmony-reports' : reports]);
+    if (emulator.isNotEmpty) args.addAll(['--emulator', emulator]);
+    if (simulator.isNotEmpty) args.addAll(['--simulator', simulator]);
+    if (ports.isNotEmpty) args.addAll(['--ports', ports]);
+    if (note.isNotEmpty) args.addAll(['--note', note]);
+    var ok = false, out = '';
+    await act(args,
+        success: L('$name eklendi. Reviewer birkaç dakika içinde kurulumu yapıp sorularını Sorular\'a koyar.',
+            '$name added. Within minutes the reviewer sets it up and puts its questions in Questions.'),
+        quietError: true,
+        then: (o, s) {
+      ok = o;
+      out = s;
+    });
+    return (ok, out);
+  }
+
+  /// A project added by hand before 3.0.42 and never set up: the same as adding it now (flarmony project setup).
+  Future<void> setupProject(String name) => act(['project', 'setup', name],
+      success: L('$name kuruluyor: reviewer birkaç dakika içinde sorularını sorar.', '$name is being set up: the reviewer asks its questions within minutes.'));
+
+  Future<void> setMode(String name, String mode) =>
+      act(['mode', name, mode], success: L('$name: ${modeName(mode).toLowerCase()} çalışacak.', '$name: it will run ${modeName(mode).toLowerCase()}.'));
+
+  Future<void> restartSession(String name) => act(['session', name, 'restart'],
+      success: L('$name: oturum ilk boş anında boş bağlamla yenilenecek.', '$name: the session will restart with an empty context at its first idle moment.'));
+
+  Future<void> clearLimit() => act(['limit', 'clear'],
+      success: L('Limit beklemesi kaldırıldı; limit hâlâ doluysa bir sonraki çalışma yeniden kaydeder.',
+          'The limit wait is cleared; if the limit is still used up, the next run records it again.'));
+
+  void openProject(String name) {
+    selectedProject = name;
+    tab = 1;
+    loadWork(name);
+  }
+
+  void openRunLog(String name) {
+    final log = snap.runs[name]?.log ?? '';
+    if (log.isEmpty) {
+      notify(L('$name: henüz çalışma kaydı yok.', '$name: no run log yet.'), error: true);
+    } else {
+      openLog(log);
+    }
+  }
+
+  Future<void> regenerateFiles(String name) =>
+      act(['project', 'files', name], success: L('$name: kurulum dosyaları yeniden üretildi.', '$name: setup files made again.'));
+
+  // ---- Audit.swift's Model extension
+
+  /// flarmony project set <p> auditor owner|claude|codex|agy|off [--model M] (3.0.73; 3.0.99: no default).
+  Future<void> setProjectAuditor(String project, String name, {String model = ''}) {
+    final args = ['project', 'set', project, 'auditor', name, if (name == 'codex' || name == 'claude') ...['--model', model.isEmpty ? 'default' : model]];
+    final String done;
+    switch (name) {
+      case 'off':
+        done = L('$project: denetim kapalı; bu projeden görev seçilmez.', '$project: audit off; none of its tasks is picked.');
+      case 'owner':
+        done = L('$project: seçilen görevleri sen puanlarsın.', '$project: you rate its picked tasks.');
+      default:
+        done = L('$project: denetçi ${motorLabel(name)}', '$project: auditor ${motorLabel(name)}') + (model.isEmpty ? '.' : ' ($model).');
+    }
+    return act(args, success: done);
+  }
+
+  /// flarmony project set <p> audit N (3.0.99): the share of its accepted tasks picked, percent.
+  Future<void> setProjectAuditPct(String project, int pct) => act(['project', 'set', project, 'audit', '$pct'],
+      success: L('$project: kabul edilen görevlerin yüzde $pct kadarı denetlenecek (bundan sonra kabul edilenler).',
+          '$project: $pct% of its accepted tasks will be audited (those accepted from now on).'));
+
+  /// flarmony project set <p> appraise off|N (3.0.74): Codex scores the project every N days, at night.
+  Future<void> setProjectAppraise(String project, int? days) => act(['project', 'set', project, 'appraise', days == null ? 'off' : '$days'],
+      success: days == null
+          ? L('$project: otomatik puanlama kapalı; yalnız Puanlat ile.', '$project: no scheduled appraisal; only with Appraise.')
+          : L('$project: Codex $days günde bir, gece puanlayacak.', '$project: Codex scores it every $days days, at night.'));
+
+  /// flarmony appraise request --project <p> (3.0.74): one appraisal, when no other runs.
+  Future<void> requestProjectAppraisal(String project) => act(['appraise', 'request', '--project', project],
+      success: L('$project: Codex puanlaması istendi; başka puanlama yoksa sıradaki kontrolde başlar.',
+          '$project: Codex appraisal requested; it starts at the next check when no other appraisal runs.'));
+
+  /// The picks whose AI "bad" waits for the owner's rating (the sidebar badge of the audit page).
+  int get auditWaitingCount => snap.ratePicks.where((p) => p.state == 'wait').length;
+
+  Future<void> runNow(String name) async {
+    final out = (await cli.run(['dispatch', '--now', name])).out.trim();
+    final (msg, failed) = Model.runNowText(name, out);
+    notify(msg, error: failed);
+    await refresh();
+  }
+}

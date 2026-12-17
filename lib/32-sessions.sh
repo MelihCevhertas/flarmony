@@ -90,7 +90,7 @@ CMD
   chmod +x "$dir/start_session.command"
 }
 
-cmd_session() {  # session <project> [status|restart|stop]: the project's interactive Claude Code session
+cmd_session() {  # session <project> [status|open|restart|stop]: the project's interactive Claude Code session
   local p="${1:-}" sub="${2:-status}" pid sf a
   need_proj "$p"
   sf="$(sess_file "$p")"
@@ -104,13 +104,19 @@ cmd_session() {  # session <project> [status|restart|stop]: the project's intera
       fi
       [ -n "$(kv_get "$sf" pending 2>/dev/null)" ] && printf ' pending=%s' "$(kv_get "$sf" pending)"
       echo ;;
+    open)
+      # 3.0.115: the app's "Oturumu başlat" on every platform (the Mac app opened start_session.command itself; the
+      # Windows app cannot): Terminal on macOS, Windows Terminal on WSL; plain Linux has no window to open
+      [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
+      session_open "$p" || die "could not open a terminal window here: start rollout/$p/start_session.command by hand"
+      echo "OPENED $p (Claude Code in a terminal window)" ;;
     restart|stop)
       [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
       mkdir -p "$STATE/sessions"
       kv_set "$sf" pending "$sub"; kv_set "$sf" pending_since "$(now)"; kv_set "$sf" pending_reason manual
       log_ev SESSION-REQUEST "project=$p action=$sub"
       echo "REQUESTED $sub $p (at its first idle moment; flarmony dispatch checks every ${DISPATCH_SEC}s)" ;;
-    *) die "usage: flarmony session <project> [status|restart|stop]" ;;
+    *) die "usage: flarmony session <project> [status|open|restart|stop]" ;;
   esac
 }
 
@@ -185,5 +191,27 @@ session_open() {  # session_open <project>: a new Terminal window with start_ses
     log_ev SESSION-OPEN "project=$1"
   else
     log_ev SESSION-OPEN-FAILED "project=$1"
+    return 1
   fi
+}
+
+# 3.0.115: a terminal window that watches something, for the app's "Terminal'de izle" and "Kaydı aç" (the Mac app wrote
+# these .command files itself; the Windows app cannot): the live status, the event log, or a run's log
+term_sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }   # term_sq <text>: in single quotes, for a script
+
+cmd_term() {  # term status|events|log <file>
+  local what="${1:-}" f="${2:-}" d s
+  [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
+  d="$STATE/term"; mkdir -p "$d" || die "cannot write $d"
+  case "$what" in
+    status) s="$(printf '#!/bin/bash\nwhile true; do clear; /bin/bash %s status; sleep 15; done\n' "$(term_sq "$ROOT/bin/flarmony")")" ;;
+    events) s="$(printf '#!/bin/bash\nexec tail -n 40 -f %s\n' "$(term_sq "$LOG")")" ;;
+    log)
+      [ -n "$f" ] && [ -f "$f" ] || die "term log: no such file: $f"
+      s="$(printf '#!/bin/bash\nexec tail -n 60 -f %s\n' "$(term_sq "$f")")" ;;
+    *) die "usage: flarmony term status|events|log <file>" ;;
+  esac
+  { printf '%s\n' "$s" > "$d/$what.command" && chmod +x "$d/$what.command"; } || die "cannot write $d/$what.command"
+  plat_open_terminal "$d/$what.command" > /dev/null 2>&1 || die "could not open a terminal window here"
+  echo "OPENED $what"
 }

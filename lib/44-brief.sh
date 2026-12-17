@@ -375,6 +375,10 @@ cmd_snapshot() {  # snapshot
   now_hold   # every section the same moment, the clock asked once (3.0.108)
   o="$( ( cmd_brief ) 2>&1 )"; rc=$?
   printf '@@flarmony %s\n' "$VERSION"
+  # 3.0.115: where the core is, for the app's links ("README'yi aç", the setup files) and, on Windows, its paths as
+  # \\wsl.localhost\<distro>\… (no fork: the shell's own values)
+  printf 'root|%s\nconf|%s\nhome|%s\n' "$ROOT" "$CONF_DIR" "$HOME"
+  [ -z "${WSL_DISTRO_NAME:-}" ] || printf 'wsl|%s\n' "$WSL_DISTRO_NAME"
   printf '@@brief %s\n' "$rc"; [ -z "$o" ] || printf '%s\n' "$o"
   printf '@@projects\n'; ( cmd_project list ) 2>&1
   for p in $(proj_names); do

@@ -5272,7 +5272,7 @@ absent "… the model never changes the page (the owner, 2 Dec)" 'page *=|HomeSt
 check "… an option fills the box and sends nothing: tested"  0 'an option fills the box and sends nothing; Send sends' cat "$ROOT/desktop/test/rules_test.dart"
 check "… a question that comes in does not change the page: tested" 0 'a question that comes in does not change the page' cat "$ROOT/desktop/test/rules_test.dart"
 check "… the header stays above the list: tested"          0 'the questions header stays above the list' cat "$ROOT/desktop/test/rules_test.dart"
-check "… the contract tests read the CLI's own fixtures"   0 'FLARMONY_CONTRACT_OUT' cat "$ROOT/desktop/test/contract_test.dart"
+check "… the contract tests read the CLI's own fixtures"   0 'FLARMONY_CONTRACT_OUT' cat "$ROOT/desktop/test/swift_test.dart"
 check "the self-test runs them where Flutter is"           0 'flutter-tests' cat "$ROOT/test/selftest.sh"
 # 3.0.80: the tray, and CI's build on Windows and Linux
 check "… a tray icon, the window hides when closed"        0 'setPreventClose\(true\)' cat "$ROOT/desktop/lib/src/desktop.dart"
@@ -5315,7 +5315,7 @@ check "… Cevapla on a project opens its questions: tested" 0 'Cevapla on a pro
 check "… the Ekle word and the audit page: tested"        0 'the sidebar: "Ekle" as a word, the weekly audit its own page' cat "$ROOT/desktop/test/rules_test.dart"
 check "… one wait line per project: tested"               0 'what waits on the owner: one line per project' cat "$ROOT/desktop/test/rules_test.dart"
 check "… a notification and a start at login (settings)"  0 'LocalNotification' cat "$ROOT/desktop/lib/src/desktop.dart"
-check "… the settings kept in a file: tested"             0 'the settings are kept in their file' cat "$ROOT/desktop/test/settings_test.dart"
+check "… the settings kept in a file: tested"             0 'the settings kept on this machine' cat "$ROOT/desktop/test/model_test.dart"
 
 echo "== 3.0.2: Deniz steers — no question is answered for him, no weekly cap"
 check "built in: no default answers (ASK_DEFAULT_HOURS=0)"  0 '^ASK_DEFAULT_HOURS=0 ' grep '^ASK_DEFAULT_HOURS=' "$ROOT/bin/flarmony"
@@ -5354,6 +5354,23 @@ done <<EOF
 $UIDEC
 EOF
 ok "Deniz's app decisions are in place (lost:${UILOST:- none})"  '[ -z "$UILOST" ]'
+# 3.0.115 (PLAN-FLUTTER D1a): the same decisions in the Flutter app, where its pages have them so far (the timeline's
+# legend comes with D2a, the lessons box with D2b)
+DUIDEC='app.dart|Text\(L\(.Ekle., .Add.\),|the sidebar Add button shows the word "Ekle" (26 Nov, 2.4.6)
+overview.dart|model\.openAsks\(p\)|Cevapla on a project card opens that project'"'"'s questions (29 Nov 09:33)
+model_actions.dart|prefs\.asksFilter = p;|the questions page opens filtered (29 Nov 09:33)
+questions.dart|pickOption\(text\.text, o, opts\)|an option only fills the answer box, Send saves it (29 Nov 14:08)
+overview.dart|Key\(.wait-lines.\)|the overview counts what waits per project in one line (30 Nov 00:04)
+app.dart|6 => AuditPage\(model: model\)|the weekly audit has its own page in the sidebar (30 Nov 00:04)
+app.dart|AskNoticeView\(model: model\)|a question that comes in shows a notice over the page (2 Dec 22:05)
+questions.dart|Key\(.questions-header.\)|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)'
+DLOST=""
+while IFS='|' read -r f re why; do
+  grep -qE "$re" "$ROOT/desktop/lib/src/$f" || DLOST="$DLOST; $why"
+done <<EOF
+$DUIDEC
+EOF
+ok "… and in the Flutter app (lost:${DLOST:- none})"          '[ -z "$DLOST" ]'
 ok "… the timeline legend's filter: tested (3.0.94)"        'grep -q "timeline filter: a click hides a project" "$ROOT/macapp/Tests/main.swift"'
 grep -B2 'labelStyle(.titleAndIcon)' "$ROOT/macapp/Sources/Window.swift" | grep -q 'Ekle' && ok "… the titled label is the Ekle one" true || ok "… the titled label is the Ekle one" false
 # the weekly audit card is not on the overview any more (the owner, 30 Nov 00:04: its own page)
@@ -6765,6 +6782,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.114: Codex alone found by init; a second install run updates; a new project by its name (test/t114.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t114.sh"
+# 3.0.115: a terminal window from the app on every platform: session <p> open, term (test/t115.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t115.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

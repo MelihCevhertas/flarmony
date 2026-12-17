@@ -1,66 +1,174 @@
-// The app's data: one `flarmony snapshot` every 15 seconds while the window is seen, every two minutes while it is
-// hidden in the tray or minimized (3.0.108: the Mac app kept its Mac hot all night reading every 15 seconds whoever
-// could see it). Nothing here changes the page the owner is on (the owner, 2 Dec: "Let a question come; the page must
-// not change").
+// The app's data and actions (macapp/Sources/Model.swift, ModelActions.swift, Audit.swift's Model extension): one
+// `flarmony snapshot` when PollPlan says so (3.0.108), the window's own reads beside it, and every button's command
+// with its words. The page changes only when the owner picks one (`tab`): a question that comes in shows `askNotice`
+// over the page (the owner, 2 Dec 22:05: "Let a question come; the page must not change").
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show Color;
 
 import 'cli.dart';
+import 'clock.dart';
+import 'data.dart';
+import 'host.dart';
+import 'look.dart';
+import 'presence.dart';
+import 'prefs.dart';
 import 'records.dart';
+import 'timeline_data.dart';
 import 'words.dart';
 
+part 'model_actions.dart';
+
+/// A question that wants the owner, shown over the open page (3.0.63). With a qid: one high-risk question; urgent
+/// without a qid: `count` new high-risk ones; not urgent: the morning reminder of the open questions.
+class AskNotice {
+  const AskNotice({this.project = '', this.qid = '', this.urgent = false, this.count = 0});
+  final String project;
+  final String qid;
+  final bool urgent;
+  final int count;
+
+  /// The open high-risk questions (what the app has now seen) and the notice for those it had not seen; null when none
+  /// is new. The drill's questions are its own: it answers them itself within minutes.
+  static (List<String>, AskNotice?) newUrgent(List<AskItem> asks, Set<String> seen) {
+    final open = asks.where((a) => a.state == 'open' && !a.held && a.risk == 'high' && a.project != 'drill').toList();
+    final fresh = open.where((a) => !seen.contains(a.id)).toList();
+    final ids = open.map((a) => a.id).toList();
+    if (fresh.isEmpty) return (ids, null);
+    final first = fresh.first;
+    return (
+      ids,
+      fresh.length == 1
+          ? AskNotice(project: first.project, qid: first.qid, urgent: true, count: 1)
+          : AskNotice(urgent: true, count: fresh.length),
+    );
+  }
+
+  /// Still worth showing: its question is open (answered elsewhere: it goes), or for the others any such question is.
+  bool stillOpen(List<AskItem> asks) {
+    if (qid.isNotEmpty) return asks.any((a) => a.project == project && a.qid == qid && a.state == 'open');
+    if (urgent) return asks.any((a) => a.state == 'open' && !a.held && a.risk == 'high');
+    return asks.any((a) => a.state == 'open');
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is AskNotice && other.project == project && other.qid == qid && other.urgent == urgent && other.count == count;
+
+  @override
+  int get hashCode => Object.hash(project, qid, urgent, count);
+}
+
 class Model extends ChangeNotifier {
-  Model(this.cli);
+  Model(this.cli, {Host? host, Prefs? prefs})
+      : host = host ?? Host(),
+        prefs = prefs ?? Prefs.memory() {
+    Lang.pick = this.prefs.lang;
+    final cached = this.prefs.ownerLang;
+    if (cached != null && cached.isNotEmpty) Lang.owner = cached; // the owner's language from the last start (3.0.71)
+    order = this.prefs.projectOrder;
+    timelineFilter = TimelineFilter(this.prefs.timelineHidden.toSet());
+  }
 
   Cli cli; // replaced when the WSL distribution is changed in the settings
-  Brief brief = Brief();
-  List<Project> projects = [];
-  List<Ask> asks = [];
+  final Host host;
+  final Prefs prefs;
+
+  Snapshot snap = Snapshot();
+  List<ProjectItem> projects = [];
+  Map<String, ProgressInfo> progress = {};
   List<EventItem> events = [];
-  Map<String, Progress> progress = {};
-  List<Motor> motors = []; // the AI tools here (M5)
-  Map<String, Roles> roles = {}; // each project's executor, reviewer, auditor (M5)
+  List<AskItem> asks = [];
+  Map<String, UsageInfo> usage = {};
+  QuotaInfo quota = QuotaInfo();
+  Map<String, List<TaskCost>> tasks = {};
+  List<Lesson> lessons = [];
+  StatsInfo stats = StatsInfo();
+  ScoreInfo score = ScoreInfo();
+  final Map<String, WorkInfo> work = {};
+
+  /// The release of the core (the snapshot's @@flarmony).
   String version = '';
-  String error = '';
 
-  /// The week in numbers (`flarmony score --records`, read at most once a minute while the window is seen; 3.0.112).
-  Map<String, ScoreRow> score = {};
-  DateTime _scoreRead = DateTime.fromMillisecondsSinceEpoch(0);
-
-  /// The note at the bottom after a button (the Mac app's toast): a success goes by itself, an error stays until closed.
+  /// The toast at the bottom: a success goes away by itself after 5 seconds, an error stays until closed.
   String message = '';
   bool messageError = false;
   Timer? _messageTimer;
-  String _last = '';
-  bool _busy = false;
+
+  int _tab = 0;
+
+  /// 0 Genel bakış, 4 Zaman çizgisi, 1 a project, 2 Sorular, 3 Olaylar, 5 Ayarlar, 6 Denetim. Only the owner changes it
+  /// (3.0.63): a question that comes in never turns the page, it shows `askNotice` over the page.
+  int get tab => _tab;
+  set tab(int v) {
+    _tab = v;
+    if (v == 2) askNotice = null;
+    notifyListeners();
+  }
+
+  /// A question waiting for the owner, shown over whatever page is open until the owner goes to it or closes it.
+  AskNotice? _askNotice;
+  AskNotice? get askNotice => _askNotice;
+  set askNotice(AskNotice? n) {
+    _askNotice = n;
+    notifyListeners();
+  }
+
+  String? selectedProject;
+
+  TimelineData timeline = TimelineData();
+  int timelineHours = 12;
+  TimelineFilter timelineFilter = TimelineFilter(<String>{});
+
+  /// The owner's order of the projects (the sidebar, the cards); kept on this machine.
+  List<String> order = [];
+
+  /// Set by the window: show it for a question (the morning one, a high-risk one) without moving its page or taking
+  /// the keyboard (3.0.63).
+  VoidCallback? onMorning;
+
+  /// The add-project sheet and the setup guide, shown over the window.
+  bool _showAddProject = false;
+  bool get showAddProject => _showAddProject;
+  set showAddProject(bool v) {
+    _showAddProject = v;
+    notifyListeners();
+  }
+
+  bool _showGuide = false;
+  bool get showGuide => _showGuide;
+  set showGuide(bool v) {
+    _showGuide = v;
+    notifyListeners();
+  }
+
+  /// system | light | dark (this machine only)
+  String get appearance => prefs.appearance;
+
   Timer? _timer;
+  Presence presence = Presence.window;
+  Watch _watch = const Watch();
+  String _lastStamp = '';
+  String _lastAskStamp = '';
+  DateTime _lastSnapshot = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastUsage = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastQuota = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _busy = false;
+  bool _pending = false;
+  bool _usageBusy = false;
+  bool _quotaBusy = false;
+  bool _timelineBusy = false;
 
-  /// A new question since the last read: a note on the page the owner is on, never a page change.
-  String? notice;
-  final Set<String> _seen = {};
+  /// What the last refresh read, part by part: a part that did not change is not published again.
+  Map<String, String> _lastRaw = {};
 
-  /// Whether the window is on screen (3.0.108): set by Desktop. Hidden, the snapshot is read every [hiddenEvery]
-  /// (a question still comes as a notification, at most that late).
-  bool seen = true;
-  static const hiddenEvery = Duration(minutes: 2);
-  DateTime _read = DateTime.fromMillisecondsSinceEpoch(0);
-
+  /// The 15-second look (3.0.108): stat on the watched paths, the reads only when PollPlan says.
   void start({Duration every = const Duration(seconds: 15)}) {
     refresh();
-    _timer = Timer.periodic(every, (_) => tick());
-  }
-
-  /// The timer's turn: the window seen, a read every time; hidden, one every [hiddenEvery].
-  void tick([DateTime? now]) {
-    if (seen || (now ?? DateTime.now()).difference(_read) >= hiddenEvery) refresh();
-  }
-
-  /// The window was shown or hidden: what comes into view is read at once.
-  void setSeen(bool v) {
-    if (seen == v) return;
-    seen = v;
-    if (v) refresh();
+    refreshUsage();
+    _timer = Timer.periodic(every, (_) => look());
   }
 
   @override
@@ -70,6 +178,312 @@ class Model extends ChangeNotifier {
     super.dispose();
   }
 
+  Future<void> look([DateTime? at]) async {
+    final now = at ?? DateTime.now();
+    final changed = await host.stamp(_watch.all) != _lastStamp;
+    final askChanged = await host.stamp(_watch.asks) != _lastAskStamp;
+    final plan = PollPlan.decide(presence,
+        watched: _watch.all.isNotEmpty,
+        changed: changed,
+        askChanged: askChanged,
+        sinceSnapshot: now.difference(_lastSnapshot),
+        sinceUsage: now.difference(_lastUsage),
+        sinceQuota: now.difference(_lastQuota));
+    if (plan.snapshot) refresh();
+    if (plan.usage) refreshUsage();
+    if (plan.quota) readQuota();
+  }
+
+  /// The window was seen or hidden, the screens slept or woke (3.0.108). What comes into view is read at once.
+  void setPresence(Presence p) {
+    if (p == presence) return;
+    final was = presence;
+    presence = p;
+    if (p == Presence.window) {
+      refresh();
+      refreshUsage();
+    } else if (was == Presence.away) {
+      refresh();
+    }
+  }
+
+  int get openAskCount => asks.where((a) => a.state == 'open').length;
+
+  /// Projects in the owner's order; a project the owner has not placed yet keeps its place from projects.conf, after
+  /// the placed ones.
+  static List<ProjectItem> ordered(List<ProjectItem> items, List<String> order) {
+    final rank = <String, int>{};
+    for (var i = 0; i < order.length; i++) {
+      rank.putIfAbsent(order[i], () => i);
+    }
+    final idx = [for (var i = 0; i < items.length; i++) i];
+    idx.sort((a, b) {
+      final ra = rank[items[a].name] ?? (order.length + a);
+      final rb = rank[items[b].name] ?? (order.length + b);
+      return ra != rb ? ra.compareTo(rb) : a.compareTo(b);
+    });
+    return [for (final i in idx) items[i]];
+  }
+
+  /// Drag and drop: the dragged card takes the target's place (after it when it came from above).
+  void moveProjectOnto(String name, String target) {
+    final names = projects.map((p) => p.name).toList();
+    final from = names.indexOf(name), to = names.indexOf(target);
+    if (name == target || from < 0 || to < 0) return;
+    names.removeAt(from);
+    final t = names.indexOf(target);
+    names.insert(from < to ? t + 1 : t, name);
+    _applyOrder(names);
+  }
+
+  /// Menu: up (-1), down (+1), to the top (-1000), to the bottom (+1000).
+  void moveProject(String name, int delta) {
+    final names = projects.map((p) => p.name).toList();
+    final i = names.indexOf(name);
+    if (i < 0) return;
+    final j = (i + delta).clamp(0, names.length - 1);
+    if (i == j) return;
+    names.removeAt(i);
+    names.insert(j, name);
+    _applyOrder(names);
+  }
+
+  /// The sidebar's project list: a project dragged from one place to another (Flutter's reorder indices).
+  void moveProjects(int from, int to) {
+    final names = projects.map((p) => p.name).toList();
+    if (from < 0 || from >= names.length) return;
+    final n = names.removeAt(from);
+    names.insert(to > from ? to - 1 : to, n);
+    _applyOrder(names);
+  }
+
+  void _applyOrder(List<String> names) {
+    order = names;
+    prefs.projectOrder = names;
+    projects = ordered(projects, names);
+    notifyListeners();
+  }
+
+  void setAppearance(String a) {
+    prefs.appearance = a;
+    notifyListeners();
+  }
+
+  void setLanguage(String lang) {
+    prefs.lang = lang;
+    Lang.pick = lang;
+    notifyListeners();
+  }
+
+  void setTimelineFilter(TimelineFilter f) {
+    timelineFilter = f;
+    prefs.timelineHidden = f.hidden.toList()..sort();
+    notifyListeners();
+  }
+
+  int get tokensToday => usage.values.fold(0, (a, u) => a + (u.today?.total ?? 0));
+
+  /// Tokens per day and Claude's limits, the tasks, lessons, stats, score and the open project's work.
+  Future<void> refreshUsage() async {
+    if (_usageBusy) return;
+    _usageBusy = true;
+    _lastUsage = DateTime.now();
+    _lastQuota = _lastUsage;
+    final sel = selectedProject;
+    try {
+      final u = UsageInfo.parse((await cli.run(['usage', '--records'])).out);
+      final q = QuotaInfo.parse((await cli.run(['quota', '--records'])).out);
+      final t = TaskCost.parse((await cli.run(['tasks'])).out);
+      final l = Lesson.parse((await cli.run(['lessons', 'list', '40'])).out);
+      final st = StatsInfo.parse((await cli.run(['stats', '--records'])).out);
+      final sc = ScoreInfo.parse((await cli.run(['score', '--records'])).out);
+      final w = sel == null ? null : WorkInfo.parse((await cli.run(['work', sel])).out);
+      if (sel != null && w != null) work[sel] = w;
+      usage = u;
+      quota = q;
+      tasks = t;
+      lessons = l;
+      stats = st;
+      score = sc;
+      notifyListeners();
+    } finally {
+      _usageBusy = false;
+    }
+  }
+
+  /// The menu's limit line while only the menu bar is seen (3.0.108): `quota --records` alone, every five minutes.
+  Future<void> readQuota() async {
+    if (_quotaBusy) return;
+    _quotaBusy = true;
+    _lastQuota = DateTime.now();
+    try {
+      quota = QuotaInfo.parse((await cli.run(['quota', '--records'])).out);
+      notifyListeners();
+    } finally {
+      _quotaBusy = false;
+    }
+  }
+
+  /// The refresh button: reads Claude's limits now (flarmony allows it at most every 30 seconds).
+  Future<void> refreshQuota() async {
+    if (_quotaBusy) return;
+    _quotaBusy = true;
+    try {
+      quota = QuotaInfo.parse((await cli.run(['quota', '--refresh', '--records'])).out);
+      notifyListeners();
+    } finally {
+      _quotaBusy = false;
+    }
+  }
+
+  /// One colour per project on every screen (by name, not by the cards' order). The timeline's marks take theirs from
+  /// their kind where they are drawn (Swift's Model.loadTimeline: the colours of light and dark need the screen).
+  Color quotaColor(String project) => projectColor(projects.map((p) => p.name).toList(), project);
+
+  /// Once a day from ASK_HOUR (Flarmony's hour) on, while there are open questions: the window is shown with a notice
+  /// that leads to Sorular. The page itself does not change (3.0.63).
+  void checkMorning() {
+    if (localHour() < snap.askHour || openAskCount == 0) return;
+    final today = localDay();
+    if (prefs.lastQuestionsDay == today) return;
+    prefs.lastQuestionsDay = today;
+    if (askNotice?.urgent != true) askNotice = const AskNotice();
+    onMorning?.call();
+  }
+
+  /// A high-risk question (Flarmony's own ones too) reaches the owner the first time the app sees it, day or night:
+  /// a beep, the window shown and a notice over the page. Never a page change (3.0.63).
+  void checkUrgent() {
+    final (open, notice) = AskNotice.newUrgent(asks, prefs.urgentAsksSeen.toSet());
+    prefs.urgentAsksSeen = open; // only the open ones: the list stays short
+    if (notice == null) return;
+    askNotice = notice;
+    onMorning?.call();
+    host.beep();
+  }
+
+  Future<void> refresh() async {
+    if (_busy) {
+      _pending = true;
+      return;
+    }
+    _busy = true;
+    // how the watched paths stand as this read starts: a change while it runs is seen by the next look
+    _lastSnapshot = DateTime.now();
+    _lastStamp = await host.stamp(_watch.all);
+    _lastAskStamp = await host.stamp(_watch.asks);
+    try {
+      // one call (W2, `flarmony snapshot`): brief, the projects, their progress, the events and the questions; a
+      // flarmony without it, or a read cut off, is read the old way, one command at a time
+      final all = await cli.run(['snapshot']);
+      final secs = all.code == 0 ? sections(all.out) : null;
+      _apply(secs != null ? _Read.of(secs) : await _readOld());
+    } finally {
+      _busy = false;
+    }
+    if (_pending) {
+      _pending = false;
+      await refresh();
+    }
+  }
+
+  Future<_Read> _readOld() async {
+    final b = await cli.run(['brief']);
+    final r = _Read(briefCode: b.code, briefOut: b.out, rawProjects: (await cli.run(['project', 'list'])).out);
+    for (final p in ProjectItem.parse(r.rawProjects)) {
+      r.progress[p.name] = (await cli.run(['progress', p.name, '10'])).out;
+    }
+    r.rawEvents = (await cli.run(['events', '200'])).out;
+    r.rawAsks = (await cli.run(['asks', 'full'])).out;
+    return r;
+  }
+
+  /// What one `flarmony snapshot` says (the tests' and the drawings' way in); one cut off before @@end changes nothing.
+  void applySnapshot(String out) {
+    final secs = sections(out);
+    if (secs != null) _apply(_Read.of(secs));
+  }
+
+  void _apply(_Read r) {
+    final head = r.head;
+    if (head != null) {
+      version = head.arg;
+      for (final f in records(head.body)) {
+        switch (at(f, 0)) {
+          case 'root':
+            host.root = at(f, 1);
+          case 'conf':
+            host.conf = at(f, 1);
+          case 'home':
+            host.home = at(f, 1);
+          case 'wsl':
+            host.distro = at(f, 1);
+        }
+      }
+    }
+    final newProjects = ProjectItem.parse(r.rawProjects);
+    final newProgress = <String, ProgressInfo>{};
+    final rawProgress = StringBuffer();
+    for (final p in newProjects) {
+      final out = r.progress[p.name] ?? '';
+      rawProgress.write(out);
+      newProgress[p.name] = ProgressInfo.parse(out);
+    }
+    final raw = <String, String>{
+      'brief': '${r.briefOut}${r.briefCode}${r.rawMotors}',
+      'projects': r.rawProjects,
+      'progress': rawProgress.toString(),
+      'events': r.rawEvents,
+      'asks': r.rawAsks,
+    };
+    bool changed(String k) => _lastRaw[k] != raw[k];
+    if (changed('brief')) {
+      final s = r.briefCode == 0 ? Snapshot.parse(r.briefOut) : (Snapshot()..error = r.briefOut);
+      s.motors = MotorInfo.parse(r.rawMotors); // M5: a flarmony before it has none
+      // the owner's language and Flarmony's zone become the app's defaults first (3.0.71): never written over a
+      // language picked on the settings page
+      if (s.ownerLang.isNotEmpty) {
+        Lang.owner = Lang.code(s.ownerLang);
+        if (prefs.ownerLang != Lang.owner) prefs.ownerLang = Lang.owner;
+      }
+      if (s.tzOffset != null) Clock.tzOffset = s.tzOffset;
+      snap = s;
+    }
+    if (changed('projects')) projects = ordered(newProjects, order);
+    if (changed('progress')) progress = newProgress;
+    if (changed('events')) events = EventItem.parse(r.rawEvents).reversed.toList();
+    if (changed('asks')) asks = AskItem.parse(r.rawAsks);
+    final n = askNotice;
+    if (n != null && !n.stillOpen(asks)) askNotice = null; // answered elsewhere
+    final w = r.watch;
+    if (w != null) _watch = w; // a cut-off read keeps the list it had
+    _lastRaw = raw;
+    if (snap.ok) {
+      checkMorning();
+      checkUrgent();
+    }
+    notifyListeners();
+  }
+
+  /// Runs a flarmony command; the toast says `success` (or the command's error), then everything is read again.
+  /// `quietError`: the window that asked shows the error itself (the add-project window, 3.0.115: the CLI's line came
+  /// again in the note under it).
+  Future<CliResult> act(List<String> args, {String? success, void Function(bool ok, String out)? then, bool quietError = false}) async {
+    final r = await cli.run(args);
+    final out = r.out.trim();
+    final ok = r.code == 0;
+    if (ok) {
+      notify(success ?? out);
+    } else if (!quietError) {
+      final err = out.replaceAll('flarmony: ', '');
+      notify(err.isEmpty ? L('Komut başarısız oldu.', 'The command failed.') : err, error: true);
+    }
+    then?.call(ok, r.out);
+    await refresh();
+    return r;
+  }
+
+  /// The toast at the bottom: a success goes away by itself after 5 seconds, an error stays until closed.
   void notify(String text, {bool error = false}) {
     message = text;
     messageError = error;
@@ -87,139 +501,168 @@ class Model extends ChangeNotifier {
 
   void clearMessage() => notify('');
 
-  /// The slow numbers: once a minute at most, and only while the window is seen; true when they were read.
-  Future<bool> _readSlow() async {
-    if (!seen || DateTime.now().difference(_scoreRead) < const Duration(minutes: 1)) return false;
-    _scoreRead = DateTime.now();
-    final r = await cli.run(['score', '--records']);
-    if (r.code != 0) return false;
-    score = ScoreRow.parse(r.out);
-    return true;
-  }
-
-  Future<void> refresh() async {
-    if (_busy) return;
-    _busy = true;
-    _read = DateTime.now();
+  Future<void> loadTimeline() async {
+    if (_timelineBusy) return;
+    _timelineBusy = true;
     try {
-      final r = await cli.run(['snapshot']);
-      final slow = await _readSlow();
-      if (r.out == _last) {
-        if (slow) notifyListeners();
-        return;
-      }
-      _last = r.out;
-      apply(r.code, r.out);
-    } finally {
-      _busy = false;
-    }
-  }
-
-  /// What one snapshot says (also the tests' way in).
-  void apply(int code, String out) {
-    final secs = code == 0 ? sections(out) : null;
-    if (secs == null) {
-      error = out.trim().isEmpty ? 'flarmony snapshot: exit $code' : out.trim();
+      final lanes = projects.map((p) => p.name).toList();
+      timeline = TimelineData.parse((await cli.run(['timeline', '--hours', '$timelineHours'])).out, lanes);
       notifyListeners();
-      return;
+    } finally {
+      _timelineBusy = false;
     }
-    error = '';
-    String body(String name) => secs.where((s) => s.name == name).map((s) => s.body).join();
-    final b = secs.where((s) => s.name == 'brief').toList();
-    brief = b.isNotEmpty && b.first.arg == '0' ? Brief.parse(b.first.body) : (Brief()..error = body('brief'));
-    if (brief.ownerLang.isNotEmpty) Words.useOwner(brief.ownerLang);
-    projects = Project.parse(body('projects'));
-    progress = {for (final s in secs.where((s) => s.name == 'progress')) s.arg: Progress.parse(s.body)};
-    events = EventItem.parse(body('events')).reversed.toList();
-    motors = Motor.parse(body('motors'));
-    roles = Roles.parse(body('motors'));
-    final v = secs.where((s) => s.name == 'flarmony').toList();
-    if (v.isNotEmpty) version = v.first.arg;
-    final fresh = Ask.parse(body('asks'));
-    final first = _seen.isEmpty && asks.isEmpty;
-    final open = fresh.where((a) => a.state == 'open' && !a.held).toList();
-    final come = open.where((a) => !_seen.contains(a.id)).toList();
-    if (!first && come.isNotEmpty) {
-      notice = L('Yeni soru · ${come.first.project} ${come.first.qid}', 'New question · ${come.first.project} ${come.first.qid}');
-    }
-    _seen.addAll(open.map((a) => a.id));
-    asks = fresh;
+  }
+
+  /// The project's queued and finished tasks with their names and briefs (when its page opens, then every minute).
+  Future<void> loadWork(String name) async {
+    work[name] = WorkInfo.parse((await cli.run(['work', name])).out);
     notifyListeners();
   }
 
-  void clearNotice() {
-    notice = null;
-    notifyListeners();
-  }
-
-  /// A flarmony command the owner asked for (a button), then everything read again; [success] goes in the note at the
-  /// bottom when it worked, the command's own words when it did not.
-  Future<CliResult> act(List<String> args, {String? success}) async {
-    final r = await cli.run(args);
-    if (success != null || r.code != 0) {
-      final out = r.out.trim().replaceAll('flarmony: ', '');
-      if (r.code == 0) {
-        notify(success!);
-      } else {
-        notify(out.isEmpty ? L('Komut başarısız oldu.', 'The command failed.') : out, error: true);
+  /// What the app says when `flarmony diff` could not read the patch.
+  static String diffFailed(String out) {
+    var why = '';
+    for (final l in out.split('\n').reversed) {
+      if (l.startsWith('# could not read') || l.contains(' is not in ')) {
+        why = l;
+        break;
       }
     }
-    _last = '';
-    await refresh();
+    return L('Fark okunamadı', 'The diff could not be read') + (why.isEmpty ? '.' : ': ${why.replaceAll('# ', '')}');
+  }
+
+  Future<void> removeProject(String name) async {
+    await act(['project', 'rm', name], success: L("$name Flarmony'den kaldırıldı (klasörüne dokunulmadı).", '$name removed from Flarmony (its folder was not touched).'));
+    if (selectedProject == name) {
+      selectedProject = null;
+      notifyListeners();
+    }
+  }
+
+  // ---- dispatch --now in words (ModelActions.swift runNowText; a pure function, the tests read flarmony's output)
+
+  static (String, bool) runNowText(String name, String out) {
+    if (out.contains('LAUNCHED')) return (L('$name: arka planda başladı.', '$name: started in the background.'), false);
+    if (out.contains('reason=held')) return (heldText(name, out), false); // 3.0.59: before IDLE, which it also says
+    // 3.0.107: an IDLE with a reason has work queued; only a bare IDLE has none
+    if (out.contains('reason=depends')) return (dependsText(name, out), false);
+    if (out.contains('reason=writing')) {
+      return (L('$name: reviewer sıradaki görevi yazıyor; bitince başlar.', '$name: the reviewer is writing the next task; it starts when that is done.'), false);
+    }
+    if (out.contains('reason=cap')) {
+      return (L('$name: bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.', "$name: today's task cap is used up; the next tasks start tomorrow."), false);
+    }
+    if (out.contains('IDLE') && !out.contains('reason=')) {
+      return (L('$name: sırada iş yok; reviewer iş verince kendiliğinden başlar.', '$name: no work queued; it starts by itself when the reviewer gives work.'), false);
+    }
+    if (out.contains('already going')) return (L('$name: zaten bir çalışma sürüyor.', '$name: a run is already going.'), false);
+    if (out.contains('not headless')) {
+      return (L('$name: arka planda çalışmıyor (çalışma biçimi başka).', '$name: it does not run in the background (another way of running).'), true);
+    }
+    if (out.contains('budget')) {
+      return (L('$name: Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).', '$name: waiting for the Claude limit (the New tasks setting or the pilot).'), false);
+    }
+    if (out.contains('reason=secret')) {
+      return (
+        L("$name: son görevin commit'inde gizli bilgi bulundu; soruyu cevaplayınca sıra devam eder.",
+            "$name: a secret was found in the last task's commit; the queue goes on when you answer the question."),
+        false
+      );
+    }
+    if (out.contains('reason=share')) {
+      return (L('$name: haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.', '$name: it reached its weekly share; only priority tasks start.'), false);
+    }
+    if (out.contains('reason=night')) return (L('$name: görev gece çalışacak diye işaretli.', '$name: the task is marked to run at night.'), false);
+    if (out.contains('reason=gate')) return (L('$name: önce son görevin testleri çalışıyor.', "$name: the last task's tests run first."), false);
+    if (out.contains('reason=dryrun')) {
+      return (L('$name: deneme modunda; görev başlamadı, yalnız kaydedildi.', '$name: in trial mode; the task did not start, it was only recorded.'), false);
+    }
+    if (out.contains('reason=hours')) return (L('$name: çalışma saatleri dışında.', '$name: outside its working hours.'), false);
+    if (out.contains('reason=halt')) return (L('$name: her şey durduruldu; önce devam et.', '$name: everything is stopped; resume first.'), false);
+    if (out.contains('HOLD')) return (L('$name: görev yerleri dolu; sıra gelince başlar.', '$name: all task slots are taken; it starts when its turn comes.'), false);
+    if (out.contains('flarmony:')) return (out.replaceAll('flarmony: ', ''), true);
+    return (out, false);
+  }
+
+  static String _field(String out, String k) {
+    for (final w in out.split(' ')) {
+      if (w.startsWith('$k=')) return w.substring(k.length + 1);
+    }
+    return '';
+  }
+
+  /// "p: IDLE reason=held after=L84 interval=60 reviewer=fired": the queue waits for the reviewer to look at the last
+  /// task, and "Şimdi başlat" started the reviewer (3.0.59).
+  static String heldText(String name, String out) {
+    final after = _field(out, 'after');
+    final task = after.isEmpty ? L('son görev', 'the last task') : after;
+    final head = L("$name: $task yarım kaldı; sıradaki görevler reviewer'ın ona bakmasını bekliyor.",
+        '$name: $task was left unfinished; the next tasks wait for the reviewer to look at it.');
+    switch (_field(out, 'reviewer')) {
+      case 'fired':
+        return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", ' I started the reviewer now; the queue goes on by itself once it has looked.');
+      case 'busy':
+        return head + L(' Reviewer şu an çalışıyor; bitince sıra devam eder.', ' The reviewer is running now; the queue goes on when it ends.');
+      default:
+        return head + L(' Reviewer bir sonraki turunda bakar.', ' The reviewer looks in its next run.');
+    }
+  }
+
+  /// "p: IDLE reason=depends on=G167 file=50_G169.md stuck=1 interval=15 reviewer=fired" (3.0.107).
+  static String dependsText(String name, String out) {
+    final o = _field(out, 'on');
+    final on = o.isEmpty ? L('başka bir görev', 'another task') : o.replaceAll(',', ', ');
+    if (_field(out, 'stuck') != '1') {
+      return L('$name: sıradaki görevler $on görevini bekliyor; o bitince başlar.', '$name: the next tasks wait for $on; they start when it is done.');
+    }
+    final head = L('$name: sıradaki görevler $on görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.',
+        '$name: the next tasks wait for $on; it does not count as done and will not get done by itself.');
+    switch (_field(out, 'reviewer')) {
+      case 'fired':
+        return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", ' I started the reviewer now; it settles the queue.');
+      case 'busy':
+        return head + L(' Reviewer şu an çalışıyor; sırayı o düzeltir.', ' The reviewer is running now; it settles the queue.');
+      default:
+        return head + L(' Reviewer bir sonraki turunda sırayı düzeltir.', ' The reviewer settles the queue in its next run.');
+    }
+  }
+
+}
+
+/// One read of everything the snapshot holds.
+class _Read {
+  _Read({required this.briefCode, required this.briefOut, this.rawProjects = ''});
+
+  factory _Read.of(List<Section> secs) {
+    Section? one(String name) {
+      for (final s in secs) {
+        if (s.name == name) return s;
+      }
+      return null;
+    }
+
+    final b = one('brief');
+    final r = _Read(
+        briefCode: b == null ? 1 : (int.tryParse(b.arg) ?? 1), briefOut: b?.body ?? '', rawProjects: one('projects')?.body ?? '')
+      ..head = one('flarmony')
+      ..rawMotors = one('motors')?.body ?? ''
+      ..rawEvents = one('events')?.body ?? ''
+      ..rawAsks = one('asks')?.body ?? '';
+    final w = one('watch');
+    r.watch = w == null ? const Watch() : Watch.parse(w.body); // 3.0.108: none before it
+    for (final s in secs) {
+      if (s.name == 'progress') r.progress[s.arg] = s.body;
+    }
     return r;
   }
 
-  Future<CliResult> setBudget(String mode) => act(['budget', mode], success: L('Yeni görevler: ${_budget(mode)}', 'New tasks: ${_budget(mode)}'));
-  Future<CliResult> halt() => act(['halt'], success: L('Hepsi durdu: yeni görev başlamıyor.', 'All stopped: no new task starts.'));
-  Future<CliResult> resume() => act(['resume'], success: L('Devam: görevler yeniden başlayabilir.', 'Resumed: tasks can start again.'));
-  Future<CliResult> startNow(String p) => act(['dispatch', '--now', p], success: L('$p: sıradaki iş başlatıldı.', '$p: the next work was started.'));
-  Future<CliResult> writeReviewer(String p, String text) =>
-      act(['msg', 'add', p, text], success: L("Mesaj gönderildi; reviewer bir sonraki turunda okur.", 'Sent; the reviewer reads it in its next run.'));
-  Future<CliResult> removeProject(String p) =>
-      act(['project', 'rm', p], success: L("$p Flarmony'den çıkarıldı (klasörü yerinde).", '$p was taken out of Flarmony (its folder stays).'));
-
-  /// A project's queue and its finished tasks, read when its "İşler" tab is open (`flarmony work`, `flarmony tasks`).
-  Future<(WorkInfo, List<TaskDone>)> loadWork(String p) async {
-    final w = await cli.run(['work', p]);
-    final t = await cli.run(['tasks']);
-    final done = TaskDone.parse(t.out).where((x) => x.project == p).toList()..sort((a, b) => b.end.compareTo(a.end));
-    return (WorkInfo.parse(w.out), done);
-  }
-
-  String _budget(String b) => switch (b) { 'tight' => L('Yalnız öncelikli', 'Priority only'), 'stop' => L('Beklesin', 'Hold'), _ => L('Başlasın', 'Start') };
-
-  Future<CliResult> setMode(String project, bool on) => act(['mode', project, on ? 'headless' : 'off'],
-      success: on ? L('$project arka planda çalışıyor.', '$project runs in the background.') : L('$project yeni görev almıyor.', '$project takes no new task.'));
-  Future<CliResult> rate(RatePick p, String rating) => act(['rate', p.project, p.task, rating]);
-  /// "Ekle": its answer goes back to the dialog, which shows what went wrong until the owner changes it (3.0.112).
-  /// A new project (3.0.114, the Mac's first choice since 3.0.42): `flarmony project new <name>` makes its folder in the
-  /// home folder (NEW_PROJECT_DIR), starts git there and adds it.
-  Future<CliResult> newProject(String name) async {
-    final r = await cli.run(['project', 'new', name]);
-    _last = '';
-    await refresh();
-    return r;
-  }
-
-  Future<CliResult> addProject(String name, String path) async {
-    final r = await cli.run(['project', 'add', name, '--path', path]);
-    _last = '';
-    await refresh();
-    return r;
-  }
-
-  /// A project's roles (M5; 3.0.99: any tool found here for any role it can take, no weekly auditor):
-  /// `flarmony project set <p> executor|reviewer|second <motor>`, `… auditor <who>`, `… audit <percent>`.
-  Future<CliResult> setExecutor(String p, String motor) => act(['project', 'set', p, 'executor', motor]);
-  Future<CliResult> setReviewer(String p, String motor) => act(['project', 'set', p, 'reviewer', motor]);
-  Future<CliResult> setSecond(String p, String motor) => act(['project', 'set', p, 'second', motor]);
-  Future<CliResult> setAuditor(String p, String who) => act(['project', 'set', p, 'auditor', who.isEmpty ? 'off' : who]);
-  Future<CliResult> setAuditPct(String p, int pct) => act(['project', 'set', p, 'audit', '$pct']);
-
-  /// The owner's answer, sent only by Send: `flarmony asks answer <project> <Qn> <text>`.
-  Future<CliResult> answer(Ask a, String text) async {
-    final r = await cli.run(['asks', 'answer', a.project, a.qid, text]);
-    await refresh();
-    return r;
-  }
+  final int briefCode;
+  final String briefOut;
+  final String rawProjects;
+  Section? head;
+  String rawMotors = '';
+  String rawEvents = '';
+  String rawAsks = '';
+  Watch? watch;
+  final Map<String, String> progress = {};
 }

@@ -1,95 +1,114 @@
-// The look of the Mac app (macapp/Sources/Look.swift), for Windows and Linux (3.0.112; the owner, 17 Dec 2026: "I want
-// the same UI as on the Mac"): one accent, amber (something waits for the owner or is being worked on), cards a little
-// lighter than the page, one colour per project on every screen, the logo. Only constant colours: no colour is derived
-// from another, so the code holds on every Flutter the app is built with.
+// The look of the Mac app (macapp/Sources/Look.swift): one accent, amber (something waits for the owner or is being
+// worked on); cards a little lighter than the page with a soft shadow; macOS's own colours, type sizes and controls;
+// one colour per project on every screen; the logo. Only constant colours: a colour with transparency is made from its
+// RGB here (`tint`), never derived from another Color, so the code holds on every Flutter the app is built with.
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
+import 'words.dart';
+
+export 'controls.dart';
+
+/// A colour from its 0xRRGGBB and an opacity.
+Color tint(int rgb, double opacity) => Color(((opacity * 255).round().clamp(0, 255) << 24) | (rgb & 0xFFFFFF));
+
+bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+
+/// macOS's type sizes (SwiftUI on the Mac): largeTitle 26, title 22, title2 17, title3 15, headline 13 bold, body 13,
+/// callout 12, subheadline 11, caption 10, caption2 10.
+class Fonts {
+  static const largeTitle = 26.0;
+  static const title = 22.0;
+  static const title2 = 17.0;
+  static const title3 = 15.0;
+  static const headline = 13.0;
+  static const body = 13.0;
+  static const callout = 12.0;
+  static const subheadline = 11.0;
+  static const caption = 10.0;
+  static const caption2 = 10.0;
+}
+
 class Look {
+  // the one accent (Theme.amber) and the logo's colours
+  static const amberRgb = 0xF5A524;
   static const amber = Color(0xFFF5A524);
-  static const amberSoft = Color(0x33F5A524);
-  static const amberLine = Color(0xB3F5A524);
-  static const green = Color(0xFF34C759);
-  static const greenSoft = Color(0x2E34C759);
-  static const red = Color(0xFFFF453A);
-  static const redSoft = Color(0x2EFF453A);
-  static const orange = Color(0xFFFF9F0A);
-  static const orangeSoft = Color(0x2EFF9F0A);
-  static const grey = Color(0xFF8E8E93);
-  static const greySoft = Color(0x268E8E93);
-  static const blue = Color(0xFF4587F5);
   static const tile = Color(0xFF1B1F25);
   static const rail = Color(0xFF8C95A1);
 
-  /// One colour per project (by its name among the sorted names, as on the Mac): no red, orange or green, which mean a
+  // macOS's system colours, light and dark
+  static int greenRgb(BuildContext c) => isDark(c) ? 0x30D158 : 0x34C759;
+  static int redRgb(BuildContext c) => isDark(c) ? 0xFF453A : 0xFF3B30;
+  static int orangeRgb(BuildContext c) => isDark(c) ? 0xFF9F0A : 0xFF9500;
+  static int blueRgb(BuildContext c) => isDark(c) ? 0x0A84FF : 0x007AFF;
+  static int purpleRgb(BuildContext c) => isDark(c) ? 0xBF5AF2 : 0xAF52DE;
+  static const grayRgb = 0x8E8E93;
+  static Color green(BuildContext c) => tint(greenRgb(c), 1);
+  static Color red(BuildContext c) => tint(redRgb(c), 1);
+  static Color orange(BuildContext c) => tint(orangeRgb(c), 1);
+  static Color blue(BuildContext c) => tint(blueRgb(c), 1);
+  static Color purple(BuildContext c) => tint(purpleRgb(c), 1);
+  static const gray = Color(0xFF8E8E93);
+
+  /// The primary and secondary text (labelColor, secondaryLabelColor), the primary at an opacity.
+  static int primaryRgb(BuildContext c) => isDark(c) ? 0xFFFFFF : 0x000000;
+  static Color text(BuildContext c) => isDark(c) ? const Color(0xD9FFFFFF) : const Color(0xD9000000);
+  static Color secondary(BuildContext c) => isDark(c) ? const Color(0x8CFFFFFF) : const Color(0x80000000);
+  static Color tertiary(BuildContext c) => isDark(c) ? const Color(0x40FFFFFF) : const Color(0x40000000);
+  static Color primaryAt(BuildContext c, double o) => tint(primaryRgb(c), o);
+
+  /// Dark mode a little lighter than macOS's default: cards stand out from the page instead of sinking into it.
+  static Color page(BuildContext c) => isDark(c) ? const Color(0xFF2B2B2B) : const Color(0xFFF4F4F4);
+  static Color card(BuildContext c) => isDark(c) ? const Color(0xFF3C3C3C) : const Color(0xFFFFFFFF);
+  static Color line(BuildContext c) => primaryAt(c, 0.09);
+  static Color sidebar(BuildContext c) => isDark(c) ? const Color(0xFF262626) : const Color(0xFFE8E8EA);
+  static Color selected(BuildContext c) => isDark(c) ? const Color(0xFF464646) : const Color(0xFFD4D4D8);
+  static Color field(BuildContext c) => isDark(c) ? const Color(0xFF323232) : const Color(0xFFFFFFFF);
+  static Color control(BuildContext c) => isDark(c) ? const Color(0xFF5A5A5A) : const Color(0xFFFFFFFF);
+
+  /// "Diğer" in the limit bars and "Mac'te diğer" (sessions outside the projects).
+  static const other = Color(0x528E8E93);
+  static const mac = Color(0xFF737885);
+
+  /// One colour per project on every screen (by name, not by the cards' order): no red, orange or green, which mean a
   /// problem, the heavy step and "working".
   static const palette = [
     Color(0xFF4587F5), Color(0xFFA36BF2), Color(0xFF29BAB8), Color(0xFFED6BB3),
     Color(0xFFBD8F61), Color(0xFF6BC7FA), Color(0xFF8F99B8), Color(0xFFD9C759),
   ];
 
-  static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
-  static Color page(BuildContext c) => dark(c) ? const Color(0xFF2B2B2B) : const Color(0xFFF4F4F4);
-  static Color card(BuildContext c) => dark(c) ? const Color(0xFF3C3C3C) : Colors.white;
-  static Color sidebar(BuildContext c) => dark(c) ? const Color(0xFF242424) : const Color(0xFFE9E9EB);
-  static Color selected(BuildContext c) => dark(c) ? const Color(0xFF3A3A3C) : const Color(0xFFD6D6DA);
-  static Color line(BuildContext c) => dark(c) ? const Color(0x1FFFFFFF) : const Color(0x1A000000);
-  static Color field(BuildContext c) => dark(c) ? const Color(0xFF323234) : const Color(0xFFF0F0F2);
-  static Color text(BuildContext c) => dark(c) ? const Color(0xFFEDEDED) : const Color(0xFF1D1D1F);
-  static Color dim(BuildContext c) => dark(c) ? const Color(0x99FFFFFF) : const Color(0x8A000000);
-  static Color faint(BuildContext c) => dark(c) ? const Color(0x66FFFFFF) : const Color(0x61000000);
+  // the old names of the Windows app's first screens (3.0.112), until D1b–D2b replace them
+  static const amberSoft = Color(0x33F5A524);
+  static const amberLine = Color(0x99F5A524);
+  static Color dim(BuildContext c) => secondary(c);
+  static Color faint(BuildContext c) => tertiary(c);
 }
 
-const kRadius = BorderRadius.all(Radius.circular(14));
-const kSmallRadius = BorderRadius.all(Radius.circular(7));
-const kPillRadius = BorderRadius.all(Radius.circular(20));
-
-/// A project's colour: by its place among the sorted names (the same on every page).
+/// A project's colour: by its place among the sorted names (the same on every page); "_mac" and "_other" their own.
 Color projectColor(List<String> names, String project) {
+  if (project == '_mac') return Look.mac;
+  if (project == '_other') return Look.other;
   final sorted = [...names]..sort();
   final i = sorted.indexOf(project);
-  return i < 0 ? Look.grey : Look.palette[i % Look.palette.length];
+  return i < 0 ? Look.gray : Look.palette[i % Look.palette.length];
 }
 
-/// A state's tone: green working, amber waits on the owner, red stopped, orange needs a look, grey calm.
-enum Tone { good, mine, bad, warn, calm }
-
-Color toneColor(Tone t) => switch (t) {
-      Tone.good => Look.green,
-      Tone.mine => Look.amber,
-      Tone.bad => Look.red,
-      Tone.warn => Look.orange,
-      Tone.calm => Look.grey,
+int _toneRgb(BuildContext c, Tone t) => switch (t) {
+      Tone.good => Look.greenRgb(c),
+      Tone.mine => Look.amberRgb,
+      Tone.bad => Look.redRgb(c),
+      Tone.warn => Look.orangeRgb(c),
+      Tone.calm => Look.blueRgb(c),
+      Tone.off => isDark(c) ? 0xFFFFFF : 0x000000,
     };
 
-Color toneSoft(Tone t) => switch (t) {
-      Tone.good => Look.greenSoft,
-      Tone.mine => Look.amberSoft,
-      Tone.bad => Look.redSoft,
-      Tone.warn => Look.orangeSoft,
-      Tone.calm => Look.greySoft,
-    };
+/// A tone's colour (Tone.color in Words.swift); off is the secondary text colour.
+Color toneColor(BuildContext c, Tone t) => t == Tone.off ? Look.secondary(c) : tint(_toneRgb(c, t), 1);
 
-Tone stateTone(String code) => switch (code) {
-      'working' || 'starting' || 'gate' => Tone.good,
-      'asks' => Tone.mine,
-      'failing' || 'gatefail' => Tone.bad,
-      'limit' || 'nosession' || 'notick' || 'held' => Tone.warn,
-      _ => Tone.calm,
-    };
+/// A tone's colour at an opacity (its badge's and icon's background).
+Color toneAt(BuildContext c, Tone t, double o) => tint(_toneRgb(c, t), t == Tone.off ? o * 0.55 : o);
 
-IconData stateIcon(String code) => switch (code) {
-      'working' || 'starting' => Icons.play_circle_outline,
-      'asks' => Icons.question_answer_outlined,
-      'failing' || 'gatefail' => Icons.error_outline,
-      'limit' => Icons.hourglass_empty,
-      'queued' => Icons.schedule,
-      'gate' => Icons.checklist,
-      'off' => Icons.pause_circle_outline,
-      'idle' => Icons.nights_stay_outlined,
-      _ => Icons.circle_outlined,
-    };
-
-/// A card: a little lighter than the page, rounded, with a hairline; tinted when it holds something for the owner.
+/// A rounded surface: every box on every screen (Look.swift `Card`).
 class FlCard extends StatelessWidget {
   const FlCard({super.key, required this.child, this.tint, this.padding = const EdgeInsets.all(14)});
 
@@ -103,149 +122,78 @@ class FlCard extends StatelessWidget {
         padding: padding,
         decoration: BoxDecoration(
           color: Look.card(context),
-          borderRadius: kRadius,
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
           border: Border.all(color: tint ?? Look.line(context), width: tint == null ? 1 : 1.5),
+          boxShadow: const [BoxShadow(color: Color(0x0D000000), blurRadius: 8, offset: Offset(0, 2))],
         ),
         child: child,
       );
 }
 
-/// A card's title, with what it means one tap away.
-class CardTitle extends StatelessWidget {
-  const CardTitle(this.text, {super.key, this.info, this.trailing});
+/// A state in words, with its icon and colour: never colour alone.
+class StatusBadge extends StatelessWidget {
+  const StatusBadge({super.key, required this.title, required this.icon, required this.tone});
 
-  final String text;
-  final String? info;
-  final Widget? trailing;
+  final String title;
+  final String icon;
+  final Tone tone;
 
   @override
   Widget build(BuildContext context) {
-    final title = Row(mainAxisSize: MainAxisSize.min, children: [
-      Flexible(
-        child: Text(text,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Look.text(context))),
-      ),
-      if (info != null) InfoMark(title: text, text: info!),
-    ]);
-    // 3.0.112: with a control on the right (the mode switch), a narrow card puts it on the next line instead of
-    // running off the card (the Mac selftest's 800-pixel window ran 174 pixels over)
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: trailing == null
-          ? title
-          : Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 8,
-              children: [title, trailing!],
-            ),
-    );
-  }
-}
-
-/// "i": what something means, in a small window (the Mac app's InfoButton).
-class InfoMark extends StatelessWidget {
-  const InfoMark({super.key, required this.title, required this.text});
-
-  final String title;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        borderRadius: kPillRadius,
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (c) => AlertDialog(
-            title: Text(title),
-            content: SizedBox(width: 420, child: Text(text)),
-            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Icon(Icons.info_outline, size: 14, color: Look.dim(context)),
-        ),
-      );
-}
-
-/// A page's head: its title, a line under it, and what belongs on its right.
-class PageHeader extends StatelessWidget {
-  const PageHeader(this.title, {super.key, this.subtitle = '', this.trailing, this.leading});
-
-  final String title;
-  final String subtitle;
-  final Widget? trailing;
-  final Widget? leading;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                if (leading != null) ...[leading!, const SizedBox(width: 10)],
-                Flexible(
-                  child: Text(title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: Look.text(context))),
-                ),
-              ]),
-              if (subtitle.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(subtitle, maxLines: 2, style: TextStyle(fontSize: 13, color: Look.dim(context))),
-                ),
-            ]),
-          ),
-          if (trailing != null) Padding(padding: const EdgeInsets.only(left: 12), child: trailing!),
-        ]),
-      );
-}
-
-/// A small rounded label: a project's state, a count, a tag.
-class Pill extends StatelessWidget {
-  const Pill(this.text, {super.key, this.icon, this.color, this.background});
-
-  final String text;
-  final IconData? icon;
-  final Color? color;
-  final Color? background;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = color ?? Look.dim(context);
+    final fg = toneColor(context, tone);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: background ?? Look.field(context), borderRadius: kPillRadius),
+      decoration: BoxDecoration(color: toneAt(context, tone, 0.14), borderRadius: const BorderRadius.all(Radius.circular(20))),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 4)],
-        Text(text, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: fg)),
+        Icon(sf(icon), size: 11, color: fg),
+        const SizedBox(width: 4),
+        Text(title, style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: fg)),
       ]),
     );
   }
 }
 
-/// A project's state as a pill in its tone.
-class StatePill extends StatelessWidget {
-  const StatePill({super.key, required this.code, required this.title});
+/// A small capsule with a word in it (Look.swift `Chip`).
+class FlChip extends StatelessWidget {
+  const FlChip(this.text, {super.key, this.icon, this.color});
 
-  final String code;
-  final String title;
+  final String text;
+  final String? icon;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final t = stateTone(code);
-    return Pill(title, icon: stateIcon(code), color: t == Tone.calm ? Look.dim(context) : toneColor(t), background: toneSoft(t));
+    final fg = color ?? Look.secondary(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(color: Look.primaryAt(context, 0.06), borderRadius: const BorderRadius.all(Radius.circular(20))),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        if (icon != null) ...[Icon(sf(icon!), size: 10, color: fg), const SizedBox(width: 3)],
+        Text(text, maxLines: 1, style: TextStyle(fontSize: Fonts.caption2, fontWeight: FontWeight.w500, color: fg)),
+      ]),
+    );
   }
 }
 
-/// A project's coloured dot.
+class ToneIcon extends StatelessWidget {
+  const ToneIcon({super.key, required this.icon, required this.tone, this.size = 28});
+
+  final String icon;
+  final Tone tone;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: toneAt(context, tone, 0.15), shape: BoxShape.circle),
+        child: Icon(sf(icon), size: size * 0.46, color: toneColor(context, tone)),
+      );
+}
+
+/// A coloured dot (a project's colour).
 class Dot extends StatelessWidget {
-  const Dot(this.color, {super.key, this.size = 9});
+  const Dot(this.color, {super.key, this.size = 8});
 
   final Color color;
   final double size;
@@ -255,134 +203,400 @@ class Dot extends StatelessWidget {
       Container(width: size, height: size, decoration: BoxDecoration(color: color, shape: BoxShape.circle));
 }
 
-/// The Mac's segmented control: a row of choices, the picked one raised.
-class Seg<T> extends StatelessWidget {
-  const Seg({super.key, required this.value, required this.items, required this.onPick, this.keyPrefix = ''});
+/// A floating box anchored under its button, closed by a click outside it (SwiftUI's popover).
+class Popover extends StatefulWidget {
+  const Popover({super.key, required this.anchor, required this.content, this.width = 360});
 
-  final T value;
-  final List<(T, String)> items;
-  final void Function(T v) onPick;
-  final String keyPrefix;
+  /// The button: it gets the function that opens the popover.
+  final Widget Function(BuildContext context, VoidCallback open) anchor;
+
+  /// What the popover shows: it gets the function that closes it.
+  final Widget Function(BuildContext context, VoidCallback close) content;
+  final double width;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(color: Look.field(context), borderRadius: kSmallRadius),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          for (final (v, label) in items)
-            InkWell(
-              key: keyPrefix.isEmpty ? null : Key('$keyPrefix-$v'),
-              borderRadius: kSmallRadius,
-              onTap: v == value ? null : () => onPick(v),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(color: v == value ? Look.selected(context) : null, borderRadius: kSmallRadius),
-                child: Text(label,
-                    style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: v == value ? FontWeight.w600 : FontWeight.w400,
-                        color: v == value ? Look.text(context) : Look.dim(context))),
-              ),
+  State<Popover> createState() => _PopoverState();
+}
+
+class _PopoverState extends State<Popover> {
+  final LayerLink link = LayerLink();
+  OverlayEntry? entry;
+
+  void _open() {
+    if (entry != null) return;
+    final e = OverlayEntry(
+      builder: (ctx) => Stack(children: [
+        Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _close)),
+        CompositedTransformFollower(
+          link: link,
+          targetAnchor: Alignment.bottomCenter,
+          followerAnchor: Alignment.topCenter,
+          offset: const Offset(0, 6),
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Material(
+              color: Look.card(ctx),
+              elevation: 8,
+              shadowColor: const Color(0x66000000),
+              borderRadius: const BorderRadius.all(Radius.circular(10)),
+              child: SizedBox(width: widget.width, child: widget.content(ctx, _close)),
             ),
+          ),
+        ),
+      ]),
+    );
+    entry = e;
+    Overlay.of(context).insert(e);
+  }
+
+  void _close() {
+    entry?.remove();
+    entry = null;
+  }
+
+  @override
+  void dispose() {
+    _close();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CompositedTransformTarget(link: link, child: widget.anchor(context, _open));
+}
+
+/// A small ⓘ next to a label: what it means, in a popover (Look.swift `InfoButton`).
+class InfoButton extends StatelessWidget {
+  const InfoButton({super.key, required this.title, required this.text});
+
+  final String title;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Popover(
+        anchor: (c, open) => Tooltip(
+          message: title + L(': açıklama', ': explanation'),
+          child: InkWell(
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            onTap: open,
+            child: Padding(padding: const EdgeInsets.all(2), child: Icon(Icons.info_outline, size: 14, color: Look.secondary(c))),
+          ),
+        ),
+        content: (c, close) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text(title, style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(c))),
+            const SizedBox(height: 8),
+            Text(text, style: TextStyle(fontSize: Fonts.callout, color: Look.text(c))),
+          ]),
+        ),
+      );
+}
+
+/// The old name of InfoButton (3.0.112's screens).
+class InfoMark extends InfoButton {
+  const InfoMark({super.key, required super.title, required super.text});
+}
+
+/// A page's head: its title (large, bold), a line under it, and what belongs on its right (Look.swift `PageHeader`).
+class PageHeader extends StatelessWidget {
+  const PageHeader(this.title, {super.key, this.subtitle = '', this.trailing, this.leading, this.subtitleLines = 2});
+
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final Widget? leading;
+  final int subtitleLines;
+
+  @override
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              if (leading != null) ...[leading!, const SizedBox(width: 10)],
+              Flexible(
+                child: Text(title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: Fonts.largeTitle, fontWeight: FontWeight.w700, color: Look.text(context))),
+              ),
+            ]),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 3),
+              Text(subtitle,
+                  maxLines: subtitleLines, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context))),
+            ],
+          ]),
+        ),
+        if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+      ]);
+}
+
+Color meterColor(BuildContext c, double v) => v >= 90 ? Look.red(c) : (v >= 75 ? Look.orange(c) : Look.amber);
+
+class QuotaSegment {
+  const QuotaSegment(this.id, this.color, this.value, this.label);
+  final String id;
+  final Color color;
+  final double value;
+  final String label;
+}
+
+/// A limit's bar: the projects' parts side by side, the rest of the track empty.
+class SegmentBar extends StatelessWidget {
+  const SegmentBar({super.key, required this.segments, this.height = 10});
+
+  final List<QuotaSegment> segments;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
+        final w = size.maxWidth;
+        return Container(
+          height: height,
+          decoration: BoxDecoration(color: Look.primaryAt(context, 0.07), borderRadius: const BorderRadius.all(Radius.circular(4))),
+          child: Row(children: [
+            for (final s in segments)
+              Tooltip(
+                message: L('${s.label} %${pctText(s.value)}', '${s.label} ${pctText(s.value)}%'),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 2),
+                  width: (w * (s.value > 100 ? 100 : s.value) / 100 - 2).clamp(2.0, w < 2 ? 2.0 : w),
+                  decoration: BoxDecoration(color: s.color, borderRadius: const BorderRadius.all(Radius.circular(3))),
+                ),
+              ),
+          ]),
+        );
+      });
+}
+
+/// A card's title with its ⓘ (Panel's head).
+class CardTitle extends StatelessWidget {
+  const CardTitle(this.text, {super.key, this.info, this.trailing, this.bottom = 10});
+
+  final String text;
+  final String? info;
+  final Widget? trailing;
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = Row(mainAxisSize: MainAxisSize.min, children: [
+      Flexible(
+        child: Text(text,
+            overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context))),
+      ),
+      if (info != null) ...[const SizedBox(width: 4), InfoButton(title: text, text: info!)],
+    ]);
+    // 3.0.112: with a control on the right, a narrow card puts it on the next line instead of running off the card
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: trailing == null
+          ? title
+          : Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 8, children: [title, trailing!]),
+    );
+  }
+}
+
+/// A titled card of settings rows: a label on the left, its value or control on the right (Look.swift `Panel`).
+class Panel extends StatelessWidget {
+  const Panel(this.title, {super.key, this.info, required this.children});
+
+  final String title;
+  final String? info;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => FlCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          CardTitle(title, info: info, bottom: 12),
+          for (var i = 0; i < children.length; i++) ...[if (i > 0) const SizedBox(height: 12), children[i]],
         ]),
       );
 }
 
-/// A number with what it counts, as on the Mac's "Bu hafta" card.
-class StatTile extends StatelessWidget {
-  const StatTile({super.key, required this.value, required this.title, required this.icon});
+/// LabeledContent on a card: the label on the left, the value (secondary) on the right.
+class LabeledRow extends StatelessWidget {
+  const LabeledRow({super.key, this.label, this.labelWidget, this.value, this.valueWidget});
 
-  final String value;
-  final String title;
-  final IconData icon;
+  final String? label;
+  final Widget? labelWidget;
+  final String? value;
+  final Widget? valueWidget;
 
   @override
-  Widget build(BuildContext context) => Expanded(
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Look.field(context), borderRadius: kSmallRadius),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Icon(icon, size: 12, color: Look.dim(context)),
-              const SizedBox(width: 4),
-              Flexible(child: Text(title, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: Look.dim(context)))),
-            ]),
-            const SizedBox(height: 6),
-            Text(value, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: Look.text(context))),
-          ]),
+  Widget build(BuildContext context) => Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        labelWidget ?? Text(label ?? '', style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: DefaultTextStyle.merge(
+              style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)),
+              textAlign: TextAlign.right,
+              child: valueWidget ?? SelectableText(value ?? '', textAlign: TextAlign.right),
+            ),
+          ),
         ),
-      );
+      ]);
 }
 
-/// A small flat button of the Mac's kind ("Cevapla", "Reviewer'a yaz", "Şimdi başlat").
-class SmallButton extends StatelessWidget {
-  const SmallButton(this.label, {super.key, this.icon, this.onPressed, this.accent = false, this.danger = false});
+/// A Toggle on a card: its words on the left, a switch on the right.
+class ToggleRow extends StatelessWidget {
+  const ToggleRow({super.key, required this.label, required this.value, required this.onChanged, this.enabled = true, this.switchKey});
 
   final String label;
-  final IconData? icon;
-  final VoidCallback? onPressed;
-  final bool accent;
-  final bool danger;
+  final bool value;
+  final void Function(bool v) onChanged;
+  final bool enabled;
+  final Key? switchKey;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        Expanded(child: Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context)))),
+        const SizedBox(width: 12),
+        Transform.scale(scale: 0.75, child: Switch(key: switchKey, value: value, onChanged: enabled ? onChanged : null)),
+      ]);
+}
+
+/// A macOS pop-up button: the picked one's name and the arrows; the list opens on a click.
+class PopUp<T> extends StatelessWidget {
+  const PopUp({super.key, required this.value, required this.items, required this.onChanged, this.enabled = true});
+
+  final T value;
+  final List<(T, String)> items;
+  final void Function(T v) onChanged;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
-    final fg = onPressed == null
-        ? Look.faint(context)
-        : danger
-            ? Look.red
-            : accent
-                ? Colors.black
-                : Look.text(context);
-    return Material(
-      color: accent && onPressed != null ? Look.amber : Look.field(context),
-      borderRadius: kSmallRadius,
-      child: InkWell(
-        borderRadius: kSmallRadius,
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (icon != null) ...[Icon(icon, size: 14, color: fg), const SizedBox(width: 5)],
-            Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: fg)),
-          ]),
+    var label = '';
+    for (final (v, l) in items) {
+      if (v == value) label = l;
+    }
+    return PopupMenuButton<T>(
+      enabled: enabled,
+      tooltip: '',
+      initialValue: value,
+      onSelected: (v) {
+        if (v != value) onChanged(v);
+      },
+      itemBuilder: (c) => [for (final (v, l) in items) PopupMenuItem<T>(value: v, height: 30, child: Text(l, style: const TextStyle(fontSize: Fonts.body)))],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(9, 3, 4, 3),
+        decoration: BoxDecoration(
+          color: Look.control(context),
+          borderRadius: const BorderRadius.all(Radius.circular(6)),
+          border: Border.all(color: Look.primaryAt(context, 0.12)),
+          boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 1, offset: Offset(0, 1))],
         ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context))),
+          const SizedBox(width: 4),
+          Icon(Icons.unfold_more, size: 14, color: Look.secondary(context)),
+        ]),
       ),
     );
   }
 }
 
-/// The logo: a staff of three project lanes, the heavy lock across them as a bar line, the step whose turn it is as a
-/// note (the Mac app's LogoMark).
-class LogoMark extends StatelessWidget {
-  const LogoMark({super.key, this.size = 22});
+/// A Picker on a card: its name on the left, the pop-up on the right.
+class PickerRow<T> extends StatelessWidget {
+  const PickerRow({super.key, required this.title, required this.value, required this.items, required this.onChanged, this.enabled = true, this.label});
 
-  final double size;
+  final String title;
+  final Widget? label;
+  final T value;
+  final List<(T, String)> items;
+  final void Function(T v) onChanged;
+  final bool enabled;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size(size, size), painter: _LogoPainter());
+  Widget build(BuildContext context) => LabeledRow(
+        label: title,
+        labelWidget: label,
+        valueWidget: PopUp<T>(value: value, items: items, onChanged: onChanged, enabled: enabled),
+      );
 }
 
-class _LogoPainter extends CustomPainter {
+/// The Mac's segmented control: a row of choices, the picked one raised.
+class Seg<T> extends StatelessWidget {
+  const Seg({super.key, required this.value, required this.items, required this.onPick, this.keyPrefix = '', this.width});
+
+  final T value;
+  final List<(T, String)> items;
+  final void Function(T v) onPick;
+  final String keyPrefix;
+  final double? width;
+
   @override
-  void paint(Canvas canvas, Size size) {
-    final k = size.width / 100;
-    canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, 100 * k, 100 * k), Radius.circular(24 * k)),
-        Paint()..color = Look.tile);
-    final lane = Paint()
-      ..color = Look.rail
-      ..strokeWidth = 7 * k
-      ..strokeCap = StrokeCap.round;
-    for (final y in const [32.0, 50.0, 68.0]) {
-      canvas.drawLine(Offset(20 * k, y * k), Offset(80 * k, y * k), lane);
-    }
-    final amber = Paint()
-      ..color = Look.amber
-      ..strokeWidth = 6 * k
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(Offset(60 * k, 20 * k), Offset(60 * k, 80 * k), amber);
-    canvas.drawOval(Rect.fromLTWH(29 * k, 43.5 * k, 17 * k, 13 * k), Paint()..color = Look.amber);
+  Widget build(BuildContext context) {
+    final row = Row(mainAxisSize: width == null ? MainAxisSize.min : MainAxisSize.max, children: [
+      for (final (v, label) in items)
+        _segment(context, v, label),
+    ]);
+    return Container(
+      width: width,
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(color: Look.primaryAt(context, 0.07), borderRadius: const BorderRadius.all(Radius.circular(7))),
+      child: row,
+    );
   }
 
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  Widget _segment(BuildContext context, T v, String label) {
+    final on = v == value;
+    final cell = InkWell(
+      key: keyPrefix.isEmpty ? null : Key('$keyPrefix-$v'),
+      borderRadius: const BorderRadius.all(Radius.circular(5)),
+      onTap: on ? null : () => onPick(v),
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+        decoration: BoxDecoration(
+          color: on ? Look.control(context) : null,
+          borderRadius: const BorderRadius.all(Radius.circular(5)),
+          boxShadow: on ? const [BoxShadow(color: Color(0x1F000000), blurRadius: 2, offset: Offset(0, 1))] : null,
+        ),
+        child: Text(label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: Fonts.body, fontWeight: on ? FontWeight.w600 : FontWeight.w400, color: Look.text(context))),
+      ),
+    );
+    return width == null ? cell : Expanded(child: cell);
+  }
 }
+
+/// A page of cards: two columns when the page is wide enough, one otherwise; the whole page scrolls.
+class ColumnsPage extends StatelessWidget {
+  const ColumnsPage({super.key, required this.left, required this.right, this.below = const []});
+
+  final List<Widget> left;
+  final List<Widget> right;
+  final List<Widget> below;
+
+  static List<Widget> _spaced(List<Widget> l) => [
+        for (var i = 0; i < l.length; i++) ...[if (i > 0) const SizedBox(height: 16), l[i]],
+      ];
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, size) => SingleChildScrollView(
+          padding: const EdgeInsets.all(22),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (size.maxWidth >= 880)
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(left))),
+                const SizedBox(width: 16),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(right))),
+              ])
+            else
+              ..._spaced([...left, ...right]),
+            for (final b in below) ...[const SizedBox(height: 16), b],
+          ]),
+        ),
+      );
+}
+
+const kRadius = BorderRadius.all(Radius.circular(14));
+const kSmallRadius = BorderRadius.all(Radius.circular(7));
+const kPillRadius = BorderRadius.all(Radius.circular(20));

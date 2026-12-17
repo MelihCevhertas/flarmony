@@ -1,114 +1,138 @@
-// The owner's rules for the questions page (the Mac app's UIDEC list), on the Flutter app.
+// The owner's rules (the Mac app's UIDEC list) on the Flutter app, through its window.
+import 'dart:io';
+
 import 'package:flarmony_desktop/src/app.dart';
-import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/clock.dart';
+import 'package:flarmony_desktop/src/model.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class FakeCli implements Cli {
-  FakeCli(this.snapshot);
+import 'fakes.dart';
 
-  String snapshot;
-  final List<List<String>> calls = [];
+final q1 = askLine('Q1');
+final q2 = askLine('Q2', risk: 'high', question: 'Ship it?', options: 'A) yes B) not yet');
 
-  @override
-  Future<CliResult> run(List<String> args) async {
-    calls.add(args);
-    if (args.first == 'snapshot') return CliResult(0, snapshot);
-    return const CliResult(0, 'ANSWERED');
-  }
+Future<Model> open(WidgetTester tester, FakeCli cli, {FakeHost? host}) async {
+  final m = fakeModel(cli, host);
+  await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false));
+  await m.refresh();
+  await tester.pumpAndSettle();
+  return m;
 }
 
-String snap(List<String> asks) => [
-      '@@flarmony 0',
-      '@@brief 0',
-      'v|1',
-      'owner|Deniz|ASK_DENIZ.md|English',
-      'st|gamma|asks|1|',
-      '@@projects',
-      'P|gamma|2|/x/gamma|.flarmony-reports|-|-|-|-|-',
-      '@@progress gamma',
-      '@@events',
-      '@@asks',
-      ...asks,
-      '@@end',
-      '',
-    ].join('\n');
-
-const q1 = 'A|gamma|Q1|2026-12-05|G1|open|Which price?|for the plan|A) 49 TL B) 59 TL|A|||||1796000000|';
-const q2 = 'A|gamma|Q2|2026-12-05|G2|open|Ship it?|it is done|A) yes B) not yet|B|||||1796000100|';
-
 void main() {
-  testWidgets('an option fills the box and sends nothing; Send sends', (tester) async {
-    final cli = FakeCli(snap([q1]));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Questions'));
+  // 08:00 in Flarmony's zone (UTC here): before the question hour, so no morning reminder unless a test wants one
+  setUp(() => Clock.fixedNow = 1796083200 + 8 * 3600); // 2026-12-01 08:00 UTC
+  tearDown(() => Clock.fixedNow = null);
+
+  uiTest('an option fills the box and sends nothing; Send sends', (tester) async {
+    final cli = FakeCli(snap(asks: [q1]));
+    await open(tester, cli);
+    await tester.tap(find.byKey(const Key('page-2')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('option-gamma/Q1-B')));
     await tester.pumpAndSettle();
     final field = tester.widget<TextField>(find.byKey(const Key('answer-gamma/Q1')));
     expect(field.controller!.text, 'B) 59 TL');
-    expect(cli.calls.where((c) => c.first == 'asks'), isEmpty);
+    expect(cli.count('asks'), 0);
     await tester.tap(find.byKey(const Key('send-gamma/Q1')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'asks').single, ['asks', 'answer', 'gamma', 'Q1', 'B) 59 TL']);
   });
 
-  testWidgets('a question that comes in does not change the page', (tester) async {
-    final cli = FakeCli(snap([q1]));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
+  uiTest('a question that comes in does not change the page; a high-risk one shows a notice and a beep (3.0.63)', (tester) async {
+    final cli = FakeCli(snap(asks: [q1]));
+    final host = FakeHost();
+    final m = await open(tester, cli, host: host);
+    expect(m.tab, 0);
+    expect(find.byKey(const Key('notice')), findsNothing, reason: 'before the question hour: no morning reminder');
+    cli.snapshot = snap(asks: [q1, q2]);
+    await m.refresh();
     await tester.pumpAndSettle();
-    expect(home.page, 0);
-    cli.snapshot = snap([q1, q2]);
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    expect(home.page, 0);
+    expect(m.tab, 0);
     expect(find.byKey(const Key('notice')), findsOneWidget);
+    expect(find.text('Urgent question · gamma Q2'), findsOneWidget);
+    expect(host.beeps, 1);
+    await tester.tap(find.byKey(const Key('notice-go')));
+    await tester.pumpAndSettle();
+    expect(m.tab, 2, reason: 'the owner went to it');
+    expect(find.byKey(const Key('notice')), findsNothing);
   });
 
-  testWidgets('Cevapla on a project opens that project\'s questions (the owner, 29 Nov)', (tester) async {
-    final cli = FakeCli(snap([q1]));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
+  uiTest('the morning reminder: once a day from the question hour, over the page (3.0.63)', (tester) async {
+    Clock.fixedNow = 1796083200 + 11 * 3600;
+    final cli = FakeCli(snap(asks: [q1]));
+    final m = await open(tester, cli);
+    expect(m.tab, 0);
+    expect(find.text('1 open question is waiting for you'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('notice-close')));
     await tester.pumpAndSettle();
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notice')), findsNothing, reason: 'once a day');
+  });
+
+  uiTest("Cevapla on a project opens that project's questions (the owner, 29 Nov)", (tester) async {
+    final cli = FakeCli(snap(asks: [q1]));
+    final m = await open(tester, cli);
     await tester.tap(find.byKey(const Key('answer-gamma')));
     await tester.pumpAndSettle();
-    expect(home.page, 1);
-    expect(home.asksFilter, 'gamma');
+    expect(m.tab, 2);
+    expect(m.prefs.asksFilter, 'gamma');
     expect(find.byKey(const Key('answer-gamma/Q1')), findsOneWidget);
   });
 
-  testWidgets('the sidebar: "Ekle" as a word, the weekly audit its own page (26 and 30 Nov)', (tester) async {
-    final cli = FakeCli(snap([]));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
+  uiTest('the sidebar: "Ekle" as a word, the weekly audit its own page (26 and 30 Nov)', (tester) async {
+    await open(tester, FakeCli(snap()));
     expect(find.descendant(of: find.byKey(const Key('add-project')), matching: find.text('Add')), findsOneWidget);
     expect(find.text('Audit'), findsOneWidget, reason: 'its own page, "Audit" since 3.0.99 (no weekly auditor)');
+    for (final t in [0, 4, 2, 3, 6, 5]) {
+      expect(find.byKey(Key('page-$t')), findsOneWidget, reason: 'the six pages of the Mac app, in its order');
+    }
   });
 
-  testWidgets('what waits on the owner: one line per project (30 Nov)', (tester) async {
-    final cli = FakeCli(snap([q1]).replaceFirst('st|gamma|asks|1|', 'st|gamma|asks|1|\natt|red|gate|gamma|G9\natt|orange|asks|gamma|1'));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
+  uiTest('the shortcuts: ⌘/Ctrl 1–4 and comma switch the page (Window.swift ShortcutKeys)', (tester) async {
+    final m = await open(tester, FakeCli(snap()));
+    final mod = Platform.isMacOS ? LogicalKeyboardKey.meta : LogicalKeyboardKey.control;
+    for (final (key, tab) in [(LogicalKeyboardKey.digit3, 2), (LogicalKeyboardKey.digit2, 4), (LogicalKeyboardKey.comma, 5), (LogicalKeyboardKey.digit1, 0)]) {
+      await tester.sendKeyDownEvent(mod);
+      await tester.sendKeyEvent(key);
+      await tester.sendKeyUpEvent(mod);
+      await tester.pumpAndSettle();
+      expect(m.tab, tab);
+    }
+  });
+
+  uiTest('Hepsini durdur asks first, with its three choices (Window.swift SidebarFooter)', (tester) async {
+    final cli = FakeCli(snap());
+    final m = await open(tester, cli);
+    await tester.tap(find.byKey(const Key('halt')));
     await tester.pumpAndSettle();
+    expect(cli.count('halt'), 0, reason: 'asked first');
+    await tester.tap(find.byKey(const Key('halt-new')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'halt').single, ['halt', '--keep-running']);
+    cli.snapshot = snap(brief: ['att|red|halt|-|-|']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('halt')));
+    await tester.pumpAndSettle();
+    expect(cli.count('resume'), 1, reason: 'stopped: the same place resumes, without a question');
+  });
+
+  uiTest('what waits on the owner: one line per project (30 Nov)', (tester) async {
+    await open(tester, FakeCli(snap(brief: ['att|red|gate|gamma|G9', 'att|orange|asks|gamma|1'], asks: [q1])));
     // one pill for gamma, its question and its alert together (3.0.112: as on the Mac)
     final lines = find.descendant(of: find.byKey(const Key('wait-lines')), matching: find.byKey(const Key('wait-gamma')));
     expect(lines, findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 questions, 1 alerts')), findsOneWidget);
   });
 
-  testWidgets('the questions header stays above the list', (tester) async {
-    final cli = FakeCli(snap([q1, q2]));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Questions'));
+  uiTest('the questions header stays above the list', (tester) async {
+    await open(tester, FakeCli(snap(asks: [q1, q2])));
+    await tester.tap(find.byKey(const Key('page-2')));
     await tester.pumpAndSettle();
     final header = find.byKey(const Key('questions-header'));
     final list = find.byKey(const Key('questions-list'));
@@ -116,22 +140,22 @@ void main() {
     expect(find.descendant(of: list, matching: header), findsNothing);
   });
 
-  testWidgets('a project\'s roles: every tool found here is offered; Codex asks first, then runs project set (3.0.99)', (tester) async {
-    final motors = [
-      '@@motors',
-      'M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes|executor:1 reviewer:1 second:0 auditor:0 appraisal:0',
-      'M|codex|Codex|/x/codex|out|-|no|executor reviewer second-opinion auditor appraisal|no|executor:0 reviewer:0 second:0 auditor:1 appraisal:0',
-      'R|gamma|claude|claude|codex|codex|cloud|off|5',
-    ].join('\n');
-    final cli = FakeCli(snap([]).replaceFirst('@@end', '$motors\n@@end'));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
+  const motorsA = [
+    'M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes|executor:1 reviewer:1 second:0 auditor:0 appraisal:0',
+    'M|codex|Codex|/x/codex|out|-|no|executor reviewer second-opinion auditor appraisal|no|executor:0 reviewer:0 second:0 auditor:1 appraisal:0',
+  ];
+
+  Future<void> settingsTab(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tab-3')));
     await tester.pumpAndSettle();
+  }
+
+  uiTest("a project's roles: every tool found here is offered; Codex asks first, then runs project set (3.0.99)", (tester) async {
+    final cli = FakeCli(snap(brief: ['ps|gamma|-|-|0|claude|codex|cloud|codex|-|claude|5'], motors: motorsA));
+    await open(tester, cli);
+    await settingsTab(tester);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget, reason: 'Codex is found: no switch of its own any more');
     expect(find.byKey(const Key('reviewer-gamma')), findsNothing, reason: 'its reviewer is in the cloud: Claude only');
     expect(find.text('Reviewer: Claude Code'), findsOneWidget);
@@ -142,28 +166,19 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Codex').last);
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project'), isEmpty, reason: 'Codex asks first');
+    expect(cli.count('project'), 0, reason: 'Codex asks first');
     await tester.tap(find.byKey(const Key('role-confirm')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'set', 'gamma', 'executor', 'codex']);
   });
 
-  testWidgets('Claude Code as the second opinion and the auditor of a project on Codex; the AI tools in Settings (3.0.99)', (tester) async {
-    final motors = [
-      '@@motors',
+  uiTest('Claude Code as the second opinion and the auditor of a project on Codex; the AI tools in Settings (3.0.99)', (tester) async {
+    final cli = FakeCli(snap(brief: ['ps|gamma|-|-|0|codex|off|local|off|-|claude|5'], motors: [
       'M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes|executor:0 reviewer:1 second:0 auditor:0 appraisal:0',
       'M|codex|Codex|/x/codex|out|-|no|executor reviewer second-opinion auditor appraisal|yes|executor:1 reviewer:0 second:0 auditor:0 appraisal:0',
-      'R|gamma|codex|claude|off|-|local|off|5',
-    ].join('\n');
-    final cli = FakeCli(snap([]).replaceFirst('@@end', '$motors\n@@end'));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-3')));
-    await tester.pumpAndSettle();
+    ]));
+    await open(tester, cli);
+    await settingsTab(tester);
     expect(find.byKey(const Key('reviewer-gamma')), findsOneWidget, reason: 'its reviewer is on this machine');
     expect(find.text("Flarmony cannot check Codex's steps before they run"), findsOneWidget);
     expect(find.byKey(const Key('audit-gamma')), findsNothing, reason: 'no auditor: no share');
@@ -176,8 +191,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Claude Code').last);
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').last, ['project', 'set', 'gamma', 'auditor', 'claude']);
-    await tester.tap(find.byKey(const Key('page-4')));
+    expect(cli.calls.where((c) => c.first == 'project').last, ['project', 'set', 'gamma', 'auditor', 'claude', '--model', 'default']);
+    await tester.tap(find.byKey(const Key('page-5')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('motor-claude')), findsOneWidget);
     expect(find.byKey(const Key('motor-codex')), findsOneWidget);
@@ -185,23 +200,13 @@ void main() {
     expect(find.textContaining('tasks in 1 projects'), findsOneWidget, reason: 'what each tool does now');
   });
 
-  testWidgets('the Antigravity CLI is offered once its guard is proven here; a pick runs project set (M3)', (tester) async {
-    final motors = [
-      '@@motors',
+  uiTest('the Antigravity CLI is offered once its guard is proven here; a pick runs project set (M3)', (tester) async {
+    final cli = FakeCli(snap(brief: ['cfg|agy|ready', 'ps|gamma|-|-|0|claude|owner|cloud|owner|-|claude|5'], motors: [
       'M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer auditor|yes',
       'M|agy|Antigravity CLI|/x/agy|in|-|yes|executor second-opinion auditor|no',
-      'R|gamma|claude|claude|owner|owner|cloud',
-    ].join('\n');
-    final cli = FakeCli(snap([]).replaceFirst('st|gamma|asks|1|', 'st|gamma|asks|1|\ncfg|agy|ready')
-        .replaceFirst('@@end', '$motors\n@@end'));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-3')));
-    await tester.pumpAndSettle();
+    ]));
+    await open(tester, cli);
+    await settingsTab(tester);
     await tester.tap(find.byKey(const Key('executor-gamma')));
     await tester.pumpAndSettle();
     expect(find.text('Codex'), findsNothing, reason: 'Codex is not found here');
@@ -210,24 +215,26 @@ void main() {
     expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'set', 'gamma', 'executor', 'agy']);
   });
 
-  testWidgets('a project on the Antigravity CLI whose guard is not proven: said, and Claude Code can be picked back', (tester) async {
-    final motors = [
-      '@@motors',
+  uiTest('a project on the Antigravity CLI whose guard is not proven: said, and Claude Code can be picked back', (tester) async {
+    final cli = FakeCli(snap(brief: ['cfg|agy|unproven', 'ps|gamma|-|-|0|agy|codex|cloud|-|-|claude'], motors: [
       'M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer auditor|yes',
       'M|agy|Antigravity CLI|/x/agy|unknown|-|no|executor|yes',
-      'R|gamma|agy|claude|codex|-|cloud',
-    ].join('\n');
-    final cli = FakeCli(snap([]).replaceFirst('st|gamma|asks|1|', 'st|gamma|asks|1|\ncfg|agy|unproven')
-        .replaceFirst('@@end', '$motors\n@@end'));
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-3')));
-    await tester.pumpAndSettle();
+    ]));
+    await open(tester, cli);
+    await settingsTab(tester);
     expect(find.text("Flarmony's check of Antigravity is not proven here: no work starts on it"), findsOneWidget);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget);
+  });
+
+  uiTest('the sidebar order is the owner\'s: a project dragged keeps its place (Model.moveProjects)', (tester) async {
+    final cli = FakeCli(snap().replaceFirst('@@progress gamma', 'P|delta|2|/x/delta|.flarmony-reports|-|-|-|-|-\n@@progress gamma'));
+    final m = await open(tester, cli);
+    expect(m.projects.map((p) => p.name), ['gamma', 'delta']);
+    m.moveProjects(1, 0);
+    await tester.pumpAndSettle();
+    expect(m.projects.map((p) => p.name), ['delta', 'gamma']);
+    expect(m.prefs.projectOrder, ['delta', 'gamma']);
+    await m.refresh();
+    expect(m.projects.map((p) => p.name), ['delta', 'gamma'], reason: 'the order stays after a read');
   });
 }

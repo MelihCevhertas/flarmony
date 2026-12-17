@@ -11,9 +11,9 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
 import 'look.dart';
 import 'model.dart';
-import 'settings.dart';
 import 'words.dart';
 
 /// Picks a folder, starting in [initialDirectory] when there is one; null when the owner closed it.
@@ -33,13 +33,18 @@ String projectNameFrom(String folder) {
 }
 
 /// A folder on a Windows drive (C:\…): Flarmony works there, slowly.
+/// The folder in `flarmony project new`'s "<dir> already exists: add it as an existing project …" (lib/22), or null.
+String? existsIn(String out) {
+  final m = RegExp(r'^(.*\S) already exists: add it as an existing project', multiLine: true).firstMatch(out);
+  return m?.group(1);
+}
+
 bool onWindowsDrive(String folder) => RegExp(r'^[A-Za-z]:[\\/]').hasMatch(folder) || folder.startsWith('/mnt/');
 
 class AddProjectDialog extends StatefulWidget {
-  const AddProjectDialog({super.key, required this.model, required this.settings, this.pickFolder});
+  const AddProjectDialog({super.key, required this.model, this.pickFolder});
 
   final Model model;
-  final AppSettings settings;
   final FolderPicker? pickFolder;
 
   @override
@@ -51,6 +56,10 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   final TextEditingController folder = TextEditingController();
   bool busy = false;
   String error = '';
+
+  /// 3.0.115: the folder `project new` found already there (a Linux path), offered to be added as it is (the owner,
+  /// 17 Dec 2026, the ASUS: a "test" folder left by an earlier try; the window showed the CLI's English line)
+  String existing = '';
   bool nameTouched = false;
 
   /// 'new': only a name, flarmony makes the folder (the Mac's first choice); 'existing': a folder that is there.
@@ -74,7 +83,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   Future<void> _readHome() async {
     try {
-      final d = widget.settings.distro;
+      final d = widget.model.prefs.distro;
       final r = await Process.run('wsl.exe', [
         if (d.isNotEmpty) ...['-d', d],
         '-e', 'sh', '-c', r'printf "%s|%s" "$WSL_DISTRO_NAME" "$HOME"',
@@ -102,20 +111,38 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   Future<void> _add() async {
     final n = name.text.trim(), f = folder.text.trim();
+    await _run(n, () => kind == 'new' ? widget.model.addProject(name: n, parent: '') : widget.model.addProject(name: n, path: f));
+  }
+
+  /// The folder a new project's name already has, added as it is: its files are left alone.
+  Future<void> _addExisting() async {
+    final n = name.text.trim(), path = existing;
+    await _run(n, () => widget.model.addProject(name: n, path: path));
+  }
+
+  Future<void> _run(String n, Future<(bool, String)> Function() call) async {
     setState(() {
       busy = true;
       error = '';
+      existing = '';
     });
-    final r = kind == 'new' ? await widget.model.newProject(n) : await widget.model.addProject(n, f);
+    final (ok, raw) = await call();
     if (!mounted) return;
-    if (r.code == 0) {
+    if (ok) {
       Navigator.pop(context, n);
       return;
     }
     setState(() {
       busy = false;
-      final out = r.out.trim().replaceAll('flarmony: ', '');
-      error = out.isEmpty ? L('Eklenemedi (çıkış ${r.code}).', 'Could not add it (exit ${r.code}).') : out;
+      final out = raw.trim().replaceAll('flarmony: ', '');
+      final there = existsIn(out);
+      if (kind == 'new' && there != null) {
+        existing = there;
+        error = L('Bu adla bir klasör zaten var: $there. Onu proje olarak ekleyebilirim; içindeki dosyalara dokunulmaz. Ya da başka bir ad yaz.',
+            'A folder by this name is there already: $there. I can add it as the project, its files left as they are. Or write another name.');
+      } else {
+        error = out.isEmpty ? L('Eklenemedi.', 'Could not add it.') : out;
+      }
     });
   }
 
@@ -139,6 +166,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             onPick: (v) => setState(() {
               kind = v;
               error = '';
+              existing = '';
             }),
           ),
           const SizedBox(height: 14),
@@ -146,7 +174,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             Text(
               L("Yalnız adını yaz: Flarmony klasörünü ${Platform.isWindows ? "Linux'taki ev klasöründe" : 'ev klasöründe'} açar ve git'i başlatır. Reviewer birkaç dakika içinde kurulumu yapar, sorularını Sorular'a koyar.",
                   "Only its name: Flarmony makes its folder in ${Platform.isWindows ? "Linux's home folder" : 'the home folder'} and starts git there. Within minutes the reviewer sets it up and puts its questions in Questions."),
-              style: TextStyle(fontSize: 13, color: Look.dim(context)),
+              style: TextStyle(color: Look.secondary(context)),
             )
           else ...[
             Text(
@@ -154,7 +182,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
                   ? L("Projenin klasörünü seç. Flarmony Windows'un içindeki Linux'ta (Ubuntu) çalışır; proje en iyi orada, Linux'taki ev klasöründe durur. Seçici oradan açılır.",
                       "Pick the project's folder. Flarmony runs in the Linux inside Windows (Ubuntu); a project is best kept there, in Linux's home folder. The picker opens there.")
                   : L('Projenin klasörünü seç ya da yolunu yaz.', "Pick the project's folder or type its path."),
-              style: TextStyle(fontSize: 13, color: Look.dim(context)),
+              style: TextStyle(color: Look.secondary(context)),
             ),
             const SizedBox(height: 14),
             Row(children: [
@@ -172,7 +200,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
                 ),
               ),
               const SizedBox(width: 8),
-              SmallButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), icon: Icons.folder_open, onPressed: busy ? null : _pick),
+              SmallButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), icon: sf('folder'), onPressed: busy ? null : _pick),
             ]),
             if (onWindowsDrive(f))
               Padding(
@@ -180,7 +208,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
                 child: Text(
                   L("Bu klasör Windows diskinde: Flarmony orada çalışır ama git ve testler yavaşlar. Mümkünse projeyi Linux'taki ev klasörüne al.",
                       "This folder is on the Windows disk: Flarmony works there, but git and the tests are slow. If you can, keep the project in Linux's home folder."),
-                  style: const TextStyle(fontSize: 12.5, color: Look.orange),
+                  style: TextStyle(fontSize: Fonts.callout, color: Look.orange(context)),
                 ),
               ),
           ],
@@ -191,6 +219,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
             onChanged: (_) => setState(() {
               nameTouched = true;
               error = '';
+              existing = '';
             }),
             decoration: InputDecoration(
               labelText: L('Ad (a-z 0-9 _ -)', 'Name (a-z 0-9 _ -)'),
@@ -203,7 +232,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               key: const Key('new-folder'),
               padding: const EdgeInsets.only(top: 8),
               child: Text(L('Klasörü: $where$sep$n', 'Its folder: $where$sep$n'),
-                  style: TextStyle(fontSize: 12.5, color: Look.dim(context))),
+                  style: TextStyle(fontSize: Fonts.callout, color: Look.secondary(context))),
             ),
           if (error.isNotEmpty)
             Container(
@@ -211,8 +240,22 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               width: double.infinity,
               margin: const EdgeInsets.only(top: 12),
               padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(color: Look.redSoft, borderRadius: kSmallRadius, border: Border.all(color: Look.red)),
-              child: SelectableText(error, style: TextStyle(fontSize: 12.5, color: Look.text(context))),
+              decoration: BoxDecoration(
+                  color: toneAt(context, Tone.bad, 0.12), borderRadius: kSmallRadius, border: Border.all(color: Look.red(context))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SelectableText(error, style: TextStyle(fontSize: Fonts.callout, color: Look.text(context))),
+                if (existing.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: SmallButton(
+                      L('Bu klasörü ekle', 'Add this folder'),
+                      key: const Key('add-existing'),
+                      icon: sf('folder.badge.plus'),
+                      accent: true,
+                      onPressed: busy ? null : _addExisting,
+                    ),
+                  ),
+              ]),
             ),
         ]),
       ),

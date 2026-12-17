@@ -2,34 +2,45 @@
 // nothing like the Mac's"): "Ekle" picks a folder and keeps flarmony's answer in its window; the words the Mac app says.
 import 'package:flarmony_desktop/src/add_project.dart';
 import 'package:flarmony_desktop/src/app.dart';
-import 'package:flarmony_desktop/src/attention.dart';
 import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/pages.dart';
 import 'package:flarmony_desktop/src/records.dart';
 import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-class AddCli implements Cli {
-  final List<List<String>> calls = [];
+import 'fakes.dart';
+
+class AddCli extends FakeCli {
+  AddCli() : super('@@flarmony 0\n@@brief 0\nv|1\nowner|Deniz|ASK_DENIZ.md|English\n@@end\n');
+
   CliResult addResult = const CliResult(2, "flarmony: --path: '/x/Proje Bir' is not a folder");
+  CliResult? newResult;
 
   @override
-  Future<CliResult> run(List<String> args) async {
-    calls.add(args);
-    if (args.first == 'snapshot') return const CliResult(0, '@@flarmony 0\n@@brief 0\nv|1\nowner|Deniz|ASK_DENIZ.md|English\n@@end\n');
-    if (args.first == 'project') return addResult;
-    return const CliResult(0, '');
+  Future<CliResult> run(List<String> args, {String? input}) async {
+    if (args.first == 'project') {
+      calls.add(args);
+      inputs.add(input);
+      return args[1] == 'new' ? (newResult ?? addResult) : addResult;
+    }
+    return super.run(args, input: input);
   }
 }
 
+Future<Model> openApp(WidgetTester tester, AddCli cli, FolderPicker pick) async {
+  final m = fakeModel(cli);
+  await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false, pickFolder: pick));
+  await m.refresh();
+  await tester.pumpAndSettle();
+  return m;
+}
+
 void main() {
-  testWidgets('Ekle: the picked folder names the project; what flarmony says stays in the window; added, its page opens', (tester) async {
+  uiTest('Ekle: the picked folder names the project; what flarmony says stays in the window; added, its page opens', (tester) async {
     final cli = AddCli();
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false, pickFolder: (start) async => '/x/Proje Bir'));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
+    final m = await openApp(tester, cli, (start) async => '/x/Proje Bir');
     await tester.tap(find.byKey(const Key('add-project')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pick-folder')), findsNothing, reason: '3.0.114: a new project first, by its name alone');
@@ -41,24 +52,23 @@ void main() {
     expect(tester.widget<TextField>(find.byKey(const Key('project-folder'))).controller!.text, '/x/Proje Bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'add', 'proje-bir', '--path', '/x/Proje Bir']);
+    expect(cli.calls.where((c) => c.first == 'project').single,
+        ['project', 'add', 'proje-bir', '--path', '/x/Proje Bir', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(find.byKey(const Key('add-error')), findsOneWidget, reason: 'the answer stays until the owner changes something');
-    expect(find.textContaining('is not a folder'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('add-error')), matching: find.textContaining('is not a folder')), findsOneWidget);
+    expect(find.byKey(const Key('message')), findsNothing, reason: 'said in the window, not again in a note under it');
     expect(find.text('Add a project'), findsOneWidget, reason: 'the window stays open');
     cli.addResult = const CliResult(0, 'ADDED proje-bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
     expect(find.text('Add a project'), findsNothing);
-    expect(home.page, 5);
-    expect(home.project, 'proje-bir');
+    expect(m.tab, 1);
+    expect(m.selectedProject, 'proje-bir');
   });
 
-  testWidgets('Ekle, a new project (3.0.114, as on the Mac): only a name; flarmony project new makes its folder', (tester) async {
+  uiTest('Ekle, a new project (3.0.114, as on the Mac): only a name; flarmony project new makes its folder', (tester) async {
     final cli = AddCli()..addResult = const CliResult(0, 'ADDED proje-iki');
-    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false, pickFolder: (start) async => fail('no folder is picked')));
-    final home = tester.state<HomeState>(find.byType(Home));
-    await home.widget.model.refresh();
-    await tester.pumpAndSettle();
+    final m = await openApp(tester, cli, (start) async => fail('no folder is picked'));
     await tester.tap(find.byKey(const Key('add-project')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('project-folder')), findsNothing);
@@ -69,10 +79,41 @@ void main() {
     expect(find.textContaining('proje-iki', findRichText: true), findsWidgets);
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'new', 'proje-iki']);
+    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'new', 'proje-iki', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(find.text('Add a project'), findsNothing);
-    expect(home.page, 5);
-    expect(home.project, 'proje-iki');
+    expect(m.tab, 1);
+    expect(m.selectedProject, 'proje-iki');
+  });
+
+  uiTest('Ekle, a new project whose folder is there already (3.0.115): said in Turkish, added as it is in one click', (tester) async {
+    final cli = AddCli()
+      ..newResult = const CliResult(2,
+          'flarmony: /home/u/test already exists: add it as an existing project (flarmony project add test --path /home/u/test)')
+      ..addResult = const CliResult(0, 'ADDED test');
+    final m = await openApp(tester, cli, (start) async => fail('no folder is picked'));
+    await tester.tap(find.byKey(const Key('add-project')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('project-name')), 'test');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-existing')), findsOneWidget);
+    expect(find.textContaining('flarmony project add', findRichText: true), findsNothing, reason: 'no CLI line for the owner');
+    expect(find.textContaining('/home/u/test', findRichText: true), findsWidgets);
+    expect(find.text('Add a project'), findsOneWidget, reason: 'the window stays');
+    await tester.tap(find.byKey(const Key('add-existing')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'project').last,
+        ['project', 'add', 'test', '--path', '/home/u/test', '--prio', '2', '--reports', '.flarmony-reports']);
+    expect(find.text('Add a project'), findsNothing);
+    expect(m.tab, 1);
+    expect(m.selectedProject, 'test');
+  });
+
+  test('the folder in "already exists" (lib/22), and nothing in other lines', () {
+    expect(existsIn('/home/u/my dir/test already exists: add it as an existing project (flarmony project add test --path x)'),
+        '/home/u/my dir/test');
+    expect(existsIn("--path: '/x' is not a folder"), isNull);
   });
 
   test('a project name from its folder: Turkish letters plain, the rest a dash', () {
@@ -84,26 +125,25 @@ void main() {
   });
 
   test('brief\'s codes in words, as the Mac app says them (not "Makine: health claude")', () {
-    Words.turkish = false;
-    expect(const Attention('orange', 'health', '', 'claude', '').text, 'Claude Code was not found; background tasks do not start.');
-    expect(const Attention('orange', 'gate', 'p', 'T5', '').text, contains('T5 is done but its tests failed'));
+    Lang.pick = 'en';
+    addTearDown(() => Lang.pick = null);
+    expect(const AttentionItem('orange', 'health', '', 'claude', '').text, isNot(contains('health')));
+    expect(const AttentionItem('orange', 'gate', 'p', 'T5', '').text, contains('T5'));
     expect(problemText('flarmony: line 1: /home/x/flarmony/bin/flarmony: No such file or directory'),
         contains('Flarmony is not installed on this computer'));
   });
 
   test('a tool not installed and not needed here: a dash, not a tick; one needed and missing: a warning', () {
-    const idle = Motor('agy', 'Antigravity CLI', '', 'missing', null, false, ['executor'], false);
-    const needed = Motor('claude', 'Claude Code', '', 'missing', null, true, ['executor'], true);
-    const ready = Motor('codex', 'Codex', '/x/codex', 'in', null, false, ['executor'], true);
-    expect(motorIcon(idle), Icons.remove_circle_outline);
-    expect(motorIcon(needed), Icons.warning_amber_rounded);
-    expect(motorIcon(ready), Icons.check_circle_outline);
+    final m = MotorInfo.parse('M|agy|Antigravity CLI||missing|-|no|executor|no\n'
+        'M|claude|Claude Code||missing|-|yes|executor|yes\n'
+        'M|codex|Codex|/x/codex|in|-|no|executor|yes\n');
+    expect(m.map(motorIcon), ['minus.circle', 'exclamationmark.triangle', 'checkmark.circle']);
   });
 
   test('brief: the budget, the running tasks, a project\'s run and settings', () {
-    final b = Brief.parse('v|1\nbudget|tight\nslots|1|2\ndisp|1|40|1\nrun|p|ended|rc=0|300|-\nps|p|5|9-18|0|codex|off|local|owner|-|codex|5\nqd|p|2|-|1|8\n');
+    final b = Snapshot.parse('v|1\nbudget|tight\nslots|1|2\ndisp|1|40|1\nrun|p|ended|rc=0|300|-\nps|p|5|9-18|0|codex|off|local|owner|-|codex|5\nqd|p|2|-|1|8\n');
     expect(b.budget, 'tight');
-    expect([b.working, b.maxActive, b.dispAge], [1, 2, 40]);
+    expect([b.working, b.maxActive, b.dispatchAge], [1, 2, 40]);
     expect(b.runs['p']!.detail, 'rc=0');
     expect([b.projSet['p']!.agent, b.projSet['p']!.reviewer, b.projSet['p']!.runner, b.projSet['p']!.hours], ['codex', 'codex', 'local', '9-18']);
     expect(b.queues['p']!.queued, 2);

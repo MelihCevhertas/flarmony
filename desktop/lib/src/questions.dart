@@ -1,37 +1,30 @@
-// Questions: the owner's rules (the Mac app's UIDEC list) hold here too —
+// Questions as 3.0.112 drew them, on 3.0.115's model (D2a draws them as the Mac app does). The owner's rules (the Mac
+// app's UIDEC list) hold here too —
 // - the header and the project tabs stay in place; only the list under them scrolls (3 Dec);
 // - choosing an option fills the answer box and sends nothing; what the owner wrote after it stays; a long option is
 //   read whole (the box grows); only Send sends (29 Nov);
 // - a question that comes in never changes the page (2 Dec; model.dart).
 import 'package:flutter/material.dart';
 
+import 'icons.dart';
 import 'look.dart';
 import 'model.dart';
 import 'records.dart';
 import 'words.dart';
 
 class QuestionsPage extends StatefulWidget {
-  const QuestionsPage({super.key, required this.model, this.filter = '', this.onFilter});
+  const QuestionsPage({super.key, required this.model});
 
   final Model model;
-
-  /// The project tab it opens on ("" for all), and where a tab the owner picks is kept.
-  final String filter;
-  final void Function(String project)? onFilter;
 
   @override
   State<QuestionsPage> createState() => _QuestionsPageState();
 }
 
 class _QuestionsPageState extends State<QuestionsPage> {
-  late String filter = widget.filter; // a project, or "" for all
+  /// A project, or "" for all: where "Cevapla" on a project, a notice's "Soruya git" or a tab left it (prefs "asksFilter").
+  String get filter => widget.model.prefs.asksFilter == '*' ? '' : widget.model.prefs.asksFilter;
   final ScrollController scroll = ScrollController();
-
-  @override
-  void didUpdateWidget(QuestionsPage old) {
-    super.didUpdateWidget(old);
-    if (widget.filter != old.filter) filter = widget.filter; // "Cevapla" on a project
-  }
 
   @override
   void dispose() {
@@ -45,7 +38,6 @@ class _QuestionsPageState extends State<QuestionsPage> {
     final open = m.asks.where((a) => a.state == 'open' && !a.held).toList();
     final names = <String>{for (final a in open) a.project}.toList()..sort();
     final shown = open.where((a) => filter.isEmpty || a.project == filter).toList();
-    final all = m.projects.map((p) => p.name).toList();
     Widget tabPill(String key, String label, int n, bool on, Color? dot, VoidCallback tap) => InkWell(
           key: Key(key),
           borderRadius: kPillRadius,
@@ -59,7 +51,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (dot != null) ...[Dot(dot, size: 7), const SizedBox(width: 6)],
-              Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Look.text(context))),
+              Text(label, style: TextStyle(fontSize: Fonts.callout, fontWeight: FontWeight.w600, color: Look.text(context))),
               const SizedBox(width: 6),
               Pill('$n', color: Look.text(context)),
             ]),
@@ -77,14 +69,14 @@ class _QuestionsPageState extends State<QuestionsPage> {
           Wrap(spacing: 8, runSpacing: 8, children: [
             tabPill('asks-all', L('Hepsi', 'All'), open.length, filter.isEmpty, null, () => _pick('')),
             for (final n in names)
-              tabPill('asks-$n', n, open.where((a) => a.project == n).length, filter == n, projectColor(all, n), () => _pick(n)),
+              tabPill('asks-$n', n, open.where((a) => a.project == n).length, filter == n, m.quotaColor(n), () => _pick(n)),
           ]),
         ]),
       ),
       Divider(height: 1, color: Look.line(context)),
       Expanded(
         child: shown.isEmpty
-            ? Center(child: Text(L('Açık soru yok.', 'No open question.'), style: TextStyle(color: Look.dim(context))))
+            ? Center(child: Text(L('Açık soru yok.', 'No open question.'), style: TextStyle(color: Look.secondary(context))))
             : ListView(
                 key: const Key('questions-list'),
                 controller: scroll,
@@ -98,8 +90,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
   }
 
   void _pick(String p) {
-    setState(() => filter = p);
-    widget.onFilter?.call(p);
+    setState(() => widget.model.prefs.asksFilter = p.isEmpty ? '*' : p);
     if (scroll.hasClients) scroll.jumpTo(0); // a new tab starts at the top
   }
 }
@@ -107,7 +98,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
 class AskCard extends StatefulWidget {
   const AskCard({super.key, required this.ask, required this.model});
 
-  final Ask ask;
+  final AskItem ask;
   final Model model;
 
   @override
@@ -117,7 +108,6 @@ class AskCard extends StatefulWidget {
 class _AskCardState extends State<AskCard> {
   final TextEditingController text = TextEditingController();
   bool sending = false;
-  String result = '';
 
   @override
   void dispose() {
@@ -129,31 +119,30 @@ class _AskCardState extends State<AskCard> {
   Widget build(BuildContext context) {
     final a = widget.ask;
     final opts = parseOptions(a.options);
-    final names = widget.model.projects.map((p) => p.name).toList();
     return FlCard(
       tint: Look.amberLine,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Dot(projectColor(names, a.project), size: 7),
+          Dot(widget.model.quotaColor(a.project), size: 7),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               [a.project, a.qid, a.date, if (a.task.isNotEmpty && a.task != '-') a.task, if (a.risk == 'high') L('yüksek risk', 'high risk')].join(' · '),
-              style: TextStyle(fontSize: 11.5, color: a.risk == 'high' ? Look.red : Look.dim(context)),
+              style: TextStyle(fontSize: Fonts.subheadline, color: a.risk == 'high' ? Look.red(context) : Look.secondary(context)),
             ),
           ),
         ]),
         const SizedBox(height: 8),
-        Text(a.question, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Look.text(context))),
+        Text(a.question, style: TextStyle(fontSize: Fonts.title3, fontWeight: FontWeight.w600, color: Look.text(context))),
         if (a.why.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text(a.why, style: TextStyle(fontSize: 13, color: Look.dim(context)))),
+          Padding(padding: const EdgeInsets.only(top: 6), child: Text(a.why, style: TextStyle(color: Look.secondary(context)))),
         if (a.recommendation.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.lightbulb_outline, size: 15, color: Look.amber),
+              Icon(sf('lightbulb'), size: 15, color: Look.amber),
               const SizedBox(width: 6),
-              Expanded(child: Text(L('Önerilen: ', 'Suggested: ') + a.recommendation, style: const TextStyle(fontSize: 13, color: Look.amber))),
+              Expanded(child: Text(L('Önerilen: ', 'Suggested: ') + a.recommendation, style: const TextStyle(fontSize: Fonts.body, color: Look.amber))),
             ]),
           ),
         const SizedBox(height: 10),
@@ -169,7 +158,7 @@ class _AskCardState extends State<AskCard> {
                 onTap: () => setState(() => text.text = pickOption(text.text, o, opts)),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  child: Text('${o.letter} · ${o.text}', softWrap: true, style: TextStyle(fontSize: 12.5, color: Look.text(context))),
+                  child: Text('${o.letter} · ${o.text}', softWrap: true, style: TextStyle(fontSize: Fonts.callout, color: Look.text(context))),
                 ),
               ),
             ),
@@ -183,7 +172,7 @@ class _AskCardState extends State<AskCard> {
               minLines: 1,
               maxLines: null, // grows with a long option
               onChanged: (_) => setState(() {}), // Send follows what is in the box
-              style: TextStyle(fontSize: 13, color: Look.text(context)),
+              style: TextStyle(fontSize: Fonts.body, color: Look.text(context)),
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
@@ -201,19 +190,17 @@ class _AskCardState extends State<AskCard> {
             onPressed: sending || text.text.trim().isEmpty ? null : _send,
           ),
         ]),
-        if (result.isNotEmpty)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Text(result, style: TextStyle(fontSize: 12.5, color: Look.dim(context)))),
       ]),
     );
   }
 
   Future<void> _send() async {
     setState(() => sending = true);
-    final r = await widget.model.answer(widget.ask, text.text.trim());
+    final ok = await widget.model.answer(widget.ask.project, widget.ask.qid, text.text.trim());
     if (!mounted) return;
     setState(() {
       sending = false;
-      result = r.code == 0 ? L('Gönderildi.', 'Sent.') : r.out.trim();
+      if (ok) text.text = '';
     });
   }
 }

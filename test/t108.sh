@@ -70,9 +70,11 @@ check "… and the window's being seen"                     0 'didChangeOcclusio
 check "… the timeline reads only with the window seen"    0 'presence == \.window \{ model\.loadTimeline' cat "$ROOT/macapp/Sources/TimelineView.swift"
 check "… tested (Swift): away, nothing however long"      0 'poll: away \(screens asleep or locked\): nothing, however long' cat "$ROOT/macapp/Tests/main.swift"
 check "… tested (Swift): a changed questions file is read at once" 0 'a changed questions file is read at once' cat "$ROOT/macapp/Tests/main.swift"
-check "the desktop app: hidden, a read every two minutes" 0 'hiddenEvery = Duration\(minutes: 2\)' cat "$ROOT/desktop/lib/src/model.dart"
-check "… the tray hides it as unseen"                     0 'model\.setSeen\(false\)' cat "$ROOT/desktop/lib/src/desktop.dart"
-check "… tested (Flutter)"                                0 'hidden, a read every two minutes; seen again, at once and every turn' cat "$ROOT/desktop/test/model_test.dart"
+# 3.0.115 (PLAN-FLUTTER D1a): the desktop app reads as the Mac app does
+check "the desktop app: the look decides by PollPlan"     0 'PollPlan\.decide\(presence' cat "$ROOT/desktop/lib/src/model.dart"
+check "… the tray hides it as only the tray seen"         0 'model\.setPresence\(Presence\.menuBar\)' cat "$ROOT/desktop/lib/src/desktop.dart"
+check "… tested (Flutter)"                                0 'the 15-second look: stat on the watched paths, the reads by who can see the app' cat "$ROOT/desktop/test/model_test.dart"
+check "… the Mac app's own poll tests, in Dart"           0 'poll: away|away \(screens asleep or locked\): nothing, however long' cat "$ROOT/desktop/test/swift_test.dart"
 sort "$E8/execs" | uniq -c | sort -rn | head -n 8 | awk '{ printf "%s %s  ", $2, $1 } END { print "" }'   # what is left, for the next look
 rm -rf "$E8"
 

@@ -55,4 +55,4 @@ ok "… over HTTP/1.1 when the first try fails, as its clone"   'grep -q "http.v
 ok "selftest.sh: no xcrun off macOS is skipped, not a failure" 'grep -q "skipped: not macOS (the app is built only there)" "$ROOT/test/selftest.sh"'
 # the desktop app: a new project by its name first, as the Mac (flarmony project new)
 ok "desktop: \"Yeni proje\" first, then an existing folder"   'grep -q "String kind = .new.;" "$ROOT/desktop/lib/src/add_project.dart" && grep -q "add-kind" "$ROOT/desktop/lib/src/add_project.dart"'
-ok "… the model runs flarmony project new"                   'grep -q "\[.project., .new., name\]" "$ROOT/desktop/lib/src/model.dart"'
+ok "… the model runs flarmony project new"                   'cat "$ROOT"/desktop/lib/src/model*.dart | grep -q "\[.project., .new., name\]"'

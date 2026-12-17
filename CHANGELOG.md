@@ -3,6 +3,27 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.115 — 17 December 2026
+Plan: one Flutter app for macOS, Windows and Linux, screen for screen the Mac app's; its first delivery is the
+foundation and the window's shell. The SwiftUI app stays as it is.
+- The desktop app's foundation follows the Mac app's sources one to one: every record of `flarmony brief` and of the
+  window's commands, all of the app's words (Turkish and English as the Mac app says them), macOS's colours, type
+  sizes and controls, the reading cadence of 3.0.108 (a stat of the watched paths every 15 seconds, reads by who can
+  see the app), the urgent question and the morning reminder over the page, the owner's project order. Its settings
+  move to `desktop.json` (a 3.0.80–3.0.114 file is read the new way).
+- The window is the Mac app's: the sidebar with its six pages in their order, badges, projects to drag, "Add" as a
+  word, "Stop everything" with its three choices, the setup guide, the settings; the question notice and the toast at
+  the bottom; ⌘/Ctrl 1–4, comma and R. The pages keep 3.0.112's drawing on the new model until the next releases draw
+  them as the Mac app does.
+- Off macOS the app says "computer" where the Mac app says "Mac". Settings: Türkçe or English (the owner's language
+  by default); the notification, the start at login and the WSL distribution only on Windows and Linux.
+- Core: `flarmony session <p> open` (Claude Code in a terminal window, in the loop Flarmony restarts), `flarmony term
+  status|events|log <file>` (the live status, the event log or a log in a terminal window); `snapshot` starts with
+  where the core is (`root|`, `conf|`, `home|`, on WSL `wsl|`).
+- Windows "Add": when a folder with the new project's name is there already, it says so and adds it in one click.
+- Tests: `test/t115.sh`, `desktop/test/swift_test.dart` (the Mac app's tests in Dart), `model_test.dart`,
+  `rules_test.dart`, `shots_test.dart` (the screens drawn to pictures when `FLARMONY_SHOTS` names a folder).
+
 ## 3.0.114 — 17 December 2026
 Plan: a Mac with Codex alone was told "ERROR claude not found"; running the install again did not update; on Windows a
 new setup left the core at its old release; adding a project should not start with picking a folder.
