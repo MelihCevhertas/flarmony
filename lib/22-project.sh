@@ -236,6 +236,7 @@ cmd_project() {
       done
       case "$name" in *[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ -" ;; esac
       proj_get "$name" 1 >/dev/null && die "project '$name' is already registered"
+      [ -n "$path" ] && path="$(plat_path_in "$path")"   # ~, and a Windows path on WSL (3.0.112)
       [ -n "$path" ] && [ -d "$path" ] || die "--path: '$path' is not a folder"
       # one project's folder never inside or around another's (3.0.47: both registration paths)
       ap="$(cd "$path" 2> /dev/null && pwd)" || ap="$path"   # a relative --path compared as the folder it names
@@ -266,6 +267,8 @@ cmd_project() {
       log_ev PROJECT-ADD "project=$name prio=$prio"
       echo "ADDED $name"
       echo "files=$dir"
+      # on WSL a folder on the Windows disk works, slowly (3.0.112: the Windows app's folder picker can pick one)
+      case "$ap" in /mnt/[a-z]/*) plat_wsl && echo "WARN $ap is on the Windows disk: git and the tests run slowly there and file modes do not hold; a folder in Linux's home ($(plat_home_win)) is better" ;; esac
       # 3.0.42 (the owner: setting a project up as simple as it can be): adding it is the only step the owner takes
       [ "$AUTO_SETUP" = on ] && [ -z "${FLARMONY_MOUNT_ROOT:-}" ] && project_autosetup "$name"
       ready_note

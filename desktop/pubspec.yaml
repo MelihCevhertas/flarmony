@@ -16,6 +16,8 @@ dependencies:
   window_manager: ^0.5.2
   local_notifier: ^0.1.6
   launch_at_startup: ^0.5.1
+  # the folder picker of "Ekle" (3.0.112; flutter.dev's own, Windows, Linux and macOS)
+  file_selector: ^1.0.3
 
 dev_dependencies:
   flutter_test:

@@ -79,7 +79,20 @@ class Brief {
   final List<RatePick> ratePicks = [];
   String agy = 'none'; // the Antigravity CLI: ready (Flarmony's check proven here) | unproven | none (cfg|agy, M3)
 
+  // 3.0.112, the Mac app's overview and project pages on Windows: what brief says that they show
+  String budget = 'normal'; // new tasks: normal | tight (priority only) | stop
+  int working = 0; // tasks running now (slots|n|max)
+  int maxActive = 2;
+  bool dispInstalled = true; // the dispatch job (disp|installed|age|current)
+  int? dispAge;
+  final Map<String, RunInfo> runs = {}; // each project's background run (run|p|state|detail|age|log)
+  final Map<String, ProjSet> projSet = {}; // each project's own settings (ps|…)
+  final Map<String, QueueInfo> queues = {}; // each project's queue (qd|p|queued|held|today|cap)
+
   String mode(String project) => modes[project] ?? 'interactive';
+
+  /// "Hepsini durdur" is on (flarmony halt): nothing new starts anywhere.
+  bool get halted => attention.any((a) => a.code == 'halt');
 
   static Brief parse(String out) {
     final b = Brief()..ok = true;
@@ -105,6 +118,20 @@ class Brief {
               at(f, 5), at(f, 6) == '-' ? '' : at(f, 6), at(f, 7)));
         case 'att':
           b.attention.add(Attention(at(f, 1), at(f, 2), at(f, 3) == '-' ? '' : at(f, 3), at(f, 4), at(f, 5)));
+        case 'budget':
+          if (at(f, 1).isNotEmpty) b.budget = at(f, 1);
+        case 'slots':
+          b.working = intAt(f, 1) ?? 0;
+          b.maxActive = intAt(f, 2) ?? 2;
+        case 'disp':
+          b.dispInstalled = at(f, 1) == '1';
+          b.dispAge = intAt(f, 2);
+        case 'run':
+          b.runs[at(f, 1)] = RunInfo(at(f, 2), at(f, 3), intAt(f, 4), at(f, 5) == '-' ? '' : at(f, 5));
+        case 'ps':
+          b.projSet[at(f, 1)] = ProjSet.parse(f);
+        case 'qd':
+          b.queues[at(f, 1)] = QueueInfo(intAt(f, 2) ?? 0, at(f, 3) == '-' ? '' : at(f, 3), intAt(f, 4) ?? 0, intAt(f, 5) ?? 8);
       }
     }
     b.attention.sort((x, y) => x.rank.compareTo(y.rank));
@@ -325,4 +352,136 @@ class Roles {
           at(f, 1): Roles(at(f, 2), at(f, 3), at(f, 4), at(f, 5) == '-' ? '' : at(f, 5), at(f, 6),
               at(f, 7).isEmpty ? 'off' : at(f, 7), intAt(f, 8)),
       };
+}
+
+/// A project's background run (brief "run|p|state|detail|age|log"): running, ended (rc=N) or none.
+class RunInfo {
+  const RunInfo(this.state, this.detail, this.age, this.log);
+  final String state; // running | ended | none
+  final String detail;
+  final int? age; // seconds since it started or ended
+  final String log;
+}
+
+/// A project's own settings (brief "ps|p|cap|hours|dryrun|agent|second|runner|auditor|model|reviewer|share").
+class ProjSet {
+  const ProjSet({this.cap, this.hours = '', this.dryRun = false, this.agent = 'claude', this.second = 'off',
+      this.runner = 'cloud', this.auditor = '', this.auditorModel = '', this.reviewer = 'claude', this.auditPct});
+  final int? cap; // tasks a day; null: no cap of its own
+  final String hours; // "9-18" or ""
+  final bool dryRun;
+  final String agent;
+  final String second;
+  final String runner; // cloud | local
+  final String auditor;
+  final String auditorModel;
+  final String reviewer;
+  final int? auditPct;
+
+  static ProjSet parse(List<String> f) => ProjSet(
+        cap: intAt(f, 2),
+        hours: at(f, 3) == '-' ? '' : at(f, 3),
+        dryRun: at(f, 4) == '1',
+        agent: at(f, 5).isEmpty ? 'claude' : at(f, 5),
+        second: at(f, 6) == 'on' ? 'codex' : (const ['claude', 'codex', 'agy'].contains(at(f, 6)) ? at(f, 6) : 'off'),
+        runner: at(f, 7) == 'local' ? 'local' : 'cloud',
+        auditor: at(f, 8) == '-' ? '' : at(f, 8),
+        auditorModel: at(f, 9) == '-' ? '' : at(f, 9),
+        reviewer: at(f, 10) == 'codex' ? 'codex' : 'claude',
+        auditPct: intAt(f, 11),
+      );
+}
+
+/// A project's queue (brief "qd|p|queued|held|today|cap").
+class QueueInfo {
+  const QueueInfo(this.queued, this.held, this.today, this.cap);
+  final int queued;
+  final String held; // the task after which the queue waits for the reviewer
+  final int today;
+  final int cap;
+}
+
+/// A task in a project's queue (`flarmony work <p>`: "W|p|id|state|order|title|brief|prio|model|when|depends|goal")
+/// and what a finished one was about ("F|p|id|title|brief|goal|result|reason").
+class WorkItem {
+  const WorkItem(this.id, this.state, this.order, this.title, this.brief, this.prio);
+  final String id;
+  final String state; // running | next | queued | night | depends | writing
+  final int order;
+  final String title;
+  final String brief;
+  final String prio;
+  String get name => brief.isNotEmpty ? brief : (title.isNotEmpty ? title : id);
+}
+
+class WorkInfo {
+  final List<WorkItem> queued = [];
+  final Map<String, String> doneNames = {}; // a finished task's id: its name (the brief, else the title)
+
+  static WorkInfo parse(String out) {
+    final w = WorkInfo();
+    for (final f in records(out)) {
+      if (at(f, 0) == 'W') {
+        w.queued.add(WorkItem(at(f, 2), at(f, 3), intAt(f, 4) ?? 0, at(f, 5), at(f, 6), at(f, 7)));
+      } else if (at(f, 0) == 'F') {
+        final brief = at(f, 4), title = at(f, 3);
+        w.doneNames[at(f, 2)] = brief.isNotEmpty ? brief : title;
+      }
+    }
+    w.queued.sort((a, b) => a.order.compareTo(b.order));
+    return w;
+  }
+}
+
+/// A finished task (`flarmony tasks`: "C|p|task|start|end|status|usd|from|to|method|outcome").
+class TaskDone {
+  const TaskDone(this.project, this.task, this.start, this.end, this.status, this.outcome);
+  final String project;
+  final String task;
+  final int start;
+  final int end;
+  final String status; // done | blocked | partial | failed | …
+  final String outcome; // accepted | rejected | -
+
+  static List<TaskDone> parse(String out) => records(out)
+      .where((f) => at(f, 0) == 'C')
+      .map((f) => TaskDone(at(f, 1), at(f, 2), intAt(f, 3) ?? 0, intAt(f, 4) ?? 0, at(f, 5),
+          at(f, 10).isEmpty ? '-' : at(f, 10)))
+      .toList();
+}
+
+/// One project's week in numbers (`flarmony score --records`: "S|p|done|tasks|success|accepted|rejected|rate|
+/// cameBack|shipped|queueHours|asks|…").
+class ScoreRow {
+  ScoreRow([this.done = 0, this.tasks = 0, this.accepted = 0, this.rejected = 0, this.cameBack = 0, this.shipped = 0,
+      this.asks = 0]);
+  int done;
+  int tasks;
+  int accepted;
+  int rejected;
+  int cameBack;
+  int shipped;
+  int asks;
+
+  int? get acceptRate => accepted + rejected > 0 ? accepted * 100 ~/ (accepted + rejected) : null;
+
+  static Map<String, ScoreRow> parse(String out) => {
+        for (final f in records(out).where((f) => at(f, 0) == 'S'))
+          at(f, 1): ScoreRow(intAt(f, 2) ?? 0, intAt(f, 3) ?? 0, intAt(f, 5) ?? 0, intAt(f, 6) ?? 0, intAt(f, 8) ?? 0,
+              intAt(f, 9) ?? 0, intAt(f, 11) ?? 0),
+      };
+
+  static ScoreRow total(Map<String, ScoreRow> rows) {
+    final t = ScoreRow();
+    for (final r in rows.values) {
+      t.done += r.done;
+      t.tasks += r.tasks;
+      t.accepted += r.accepted;
+      t.rejected += r.rejected;
+      t.cameBack += r.cameBack;
+      t.shipped += r.shipped;
+      t.asks += r.asks;
+    }
+    return t;
+  }
 }

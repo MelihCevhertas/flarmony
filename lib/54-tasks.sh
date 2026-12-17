@@ -70,7 +70,9 @@ ranges_backfill() {  # once per project folder that is a git repo; again (hourly
           if ($i ~ /^from=/) f = substr($i, 6); if ($i ~ /^to=/) t = substr($i, 4) }
         if (f != "" && t != "" && f != t) next
         if (k != "" && took ~ /^[0-9]+$/) print k, substr($2, 3) - took, substr($2, 3) }' "$LOG" > "$rf.want"
-    git -C "$dir" log --all --format='%H %ct %P' --since=30.days 2>/dev/null > "$rf.log"
+    # the 30 days by Flarmony's clock (3.0.112: git's own --since=30.days counted from the real time; the tests' fixed
+    # day, 16 Nov 2026, was over 30 days back from 16 Dec on, and ten tests failed in every tree)
+    git -C "$dir" log --all --format='%H %ct %P' --since="@$(( $(now) - 30 * 86400 ))" 2>/dev/null > "$rf.log"
     fails=0
     while read -r t s e; do
       r="$(ranges_one "$dir" "$rf.log" "$s" "$e")"; rc=$?

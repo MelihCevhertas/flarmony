@@ -3,6 +3,25 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.112 — 17 December 2026
+Plan: the first Windows install (Codex alone): "I added a project and nothing appeared", and the Windows app should
+look and work like the Mac app.
+- An install set up for Codex alone needs no Claude Code: with no project yet, what is needed is what a new project
+  starts on (`EXECUTOR_DEFAULT`, `REVIEWER_DEFAULT`), not Claude Code always. doctor, the hourly health and init no
+  longer report Claude Code as missing there; doctor's line of the motors names the defaults.
+- `project add --path` takes `~` and `~/…`, and on WSL a Windows path (`C:\…`, `\\wsl.localhost\<distribution>\…`).
+  A folder on the Windows disk is added with a warning (slow, file modes do not hold).
+- The desktop app (Windows, Linux) in the Mac app's look: a dark theme (Automatic/Light/Dark in Settings), one amber
+  accent, the Mac's colours and logo; the Mac's sidebar with the pages, the projects (colour, state, questions), "Add"
+  and "Stop all"; the overview's attention card in the Mac's words, the week in numbers and the project cards; a page per
+  project (General, Work, Questions, Settings with its tools and roles); questions, events, audit and settings as cards.
+- "Add" picks a folder (`file_selector`), suggests the name and keeps flarmony's answer in its window.
+- The window is titled Flarmony; a failed read says what to do instead of showing bash's error.
+- The backfill of tasks' commit ranges read git's log with `--since=30.days`, counted from the real time; the tests'
+  fixed day (16 Nov 2026) fell out of that window on 16 Dec and twelve tests failed in every tree. The 30 days now
+  count from Flarmony's clock (the same in use, the fixed day in the tests).
+- Tests: `test/t112.sh`, `desktop/test/add_test.dart`.
+
 ## 3.0.111 — 13 December 2026
 Plan: the desktop workflow's Windows job stopped at setting up Flutter (exit 127).
 - GitHub's `windows-latest` image 20261207.335.1 (Git for Windows 2.56.1.windows.2) has no `unzip` on Git Bash's

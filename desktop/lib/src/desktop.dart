@@ -2,6 +2,7 @@
 // closed, so the questions keep coming in; its menu opens the window or quits. A notification when a question comes in,
 // and a start at login, when the settings say so. Started by main.dart only: the tests build the app without it.
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
@@ -25,6 +26,9 @@ class Desktop with TrayListener, WindowListener {
   static Future<Desktop> start(Model model, AppSettings settings) async {
     final d = Desktop._(model, settings);
     await windowManager.ensureInitialized();
+    // its own name in the title bar (3.0.112: the runner's "flarmony_desktop" showed), and room for the Mac's layout
+    await windowManager.setTitle('Flarmony');
+    await windowManager.setMinimumSize(const Size(980, 620));
     await windowManager.setPreventClose(true); // closing the window hides it; Quit in the tray menu ends the app
     windowManager.addListener(d);
     trayManager.addListener(d);

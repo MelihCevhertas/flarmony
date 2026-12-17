@@ -150,7 +150,8 @@ doctor_loop() {  # doctor's part: the loop can run here (ok/bad/wrn are cmd_doct
     l="$(motor_interp_missing "$m")" && wrn "$m is a $l script, and the dispatch job may not find $l: flarmony scheduler install (from a terminal where $m works)"
   done
   l="$(for p in $(proj_names); do printf '%s %s/%s, ' "$p" "$(role_motor "$p" executor)" "$(role_motor "$p" reviewer)"; done | sed 's/, $//')"
-  inf "motors (executor/reviewer): ${l:-no project yet; a new one starts on Claude Code} (flarmony motors)"
+  [ -n "$l" ] || l="no project yet; a new one starts on $(motor_label "${EXECUTOR_DEFAULT:-claude}"), its reviewer on $(motor_label "${REVIEWER_DEFAULT:-claude}")"
+  inf "motors (executor/reviewer): $l (flarmony motors)"
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     bad "${l%%|*}: ${l#*|}"

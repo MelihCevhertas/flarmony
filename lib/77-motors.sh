@@ -127,10 +127,11 @@ reviewer_motor() {  # reviewer_motor <project>: claude, or codex where the owner
   esac
 }
 motors_in_use() {  # the motors the projects' executors and reviewers need on this machine, one a line; with no project
-  # yet, Claude Code (what a new project starts on)
+  # yet, what a new one starts on: EXECUTOR_DEFAULT and REVIEWER_DEFAULT (3.0.112: Claude Code always, so a Codex-only
+  # Windows install read "ERROR claude not found" from its first doctor)
   local p l=""
   for p in $(proj_names); do l="$l $(role_motor "$p" executor) $(role_motor "$p" reviewer)"; done
-  [ -n "$l" ] || l=claude
+  [ -n "$l" ] || l="${EXECUTOR_DEFAULT:-claude} ${REVIEWER_DEFAULT:-claude}"
   # shellcheck disable=SC2086  # one word a motor
   printf '%s\n' $l | sort -u
 }

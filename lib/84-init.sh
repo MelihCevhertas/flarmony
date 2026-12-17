@@ -22,8 +22,10 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   # (Codex alone too: "left to do" then says what still needs Claude Code); with none, nothing could ever run
   local found=""
   if cb="$(claude_bin)"; then echo "$cb" > "$STATE/claude_bin"; echo "OK    claude: $cb ($(motor_login_text claude))"; found=1
-  else echo "WARN  claude not found: install Claude Code and log in once (claude), then run flarmony init again"; fi
+  elif motor_in_use claude; then echo "WARN  claude not found: install Claude Code and log in once (claude), then run flarmony init again"
+  else echo "INFO  claude not found: no project here needs it (a new one starts on $(motor_label "${EXECUTOR_DEFAULT:-claude}")); install it to use it"; fi
   if cx="$(codex_bin 2>/dev/null)"; then echo "OK    codex: $cx ($(motor_login_text codex); a project's tasks, reviewer, second opinion or audit, where chosen)"; found=1
+  elif motor_in_use codex; then echo "WARN  codex not found: $(motor_install_hint codex)"
   else echo "INFO  codex not found: Claude Code runs the tasks, the owner rates the weekly picks (that is fine)"; fi
   [ -n "$found" ] || sched=""
   # an npm-installed one needs its interpreter (node) where the dispatch job runs (3.0.85)

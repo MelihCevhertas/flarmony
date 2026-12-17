@@ -5309,7 +5309,7 @@ check "… not in a private copy"                           0 "endsWith\(github\
 # 3.0.81 (W4): the other pages and the owner's decisions of the Mac app (the UIDEC list), each with its widget test
 check "desktop W4: projects, events, the weekly audit, settings" 0 'class AuditPage' cat "$ROOT/desktop/lib/src/pages.dart"
 check "… Cevapla on a project opens its questions: tested" 0 'Cevapla on a project opens that project' cat "$ROOT/desktop/test/rules_test.dart"
-check "… the Ekle word and the audit page: tested"        0 'the rail: "Ekle" as a word, the weekly audit its own page' cat "$ROOT/desktop/test/rules_test.dart"
+check "… the Ekle word and the audit page: tested"        0 'the sidebar: "Ekle" as a word, the weekly audit its own page' cat "$ROOT/desktop/test/rules_test.dart"
 check "… one wait line per project: tested"               0 'what waits on the owner: one line per project' cat "$ROOT/desktop/test/rules_test.dart"
 check "… a notification and a start at login (settings)"  0 'LocalNotification' cat "$ROOT/desktop/lib/src/desktop.dart"
 check "… the settings kept in a file: tested"             0 'the settings are kept in their file' cat "$ROOT/desktop/test/settings_test.dart"
@@ -6753,6 +6753,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.110: the events page's lessons box keeps the window on the screen (test/t110.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t110.sh"
+# 3.0.112: a Codex-only install needs no Claude Code; Add takes ~ and a Windows path (test/t112.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t112.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

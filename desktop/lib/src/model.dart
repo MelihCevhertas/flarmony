@@ -23,6 +23,15 @@ class Model extends ChangeNotifier {
   Map<String, Roles> roles = {}; // each project's executor, reviewer, auditor (M5)
   String version = '';
   String error = '';
+
+  /// The week in numbers (`flarmony score --records`, read at most once a minute while the window is seen; 3.0.112).
+  Map<String, ScoreRow> score = {};
+  DateTime _scoreRead = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// The note at the bottom after a button (the Mac app's toast): a success goes by itself, an error stays until closed.
+  String message = '';
+  bool messageError = false;
+  Timer? _messageTimer;
   String _last = '';
   bool _busy = false;
   Timer? _timer;
@@ -57,7 +66,35 @@ class Model extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _messageTimer?.cancel();
     super.dispose();
+  }
+
+  void notify(String text, {bool error = false}) {
+    message = text;
+    messageError = error;
+    _messageTimer?.cancel();
+    if (!error && text.isNotEmpty) {
+      _messageTimer = Timer(const Duration(seconds: 5), () {
+        if (message == text) {
+          message = '';
+          notifyListeners();
+        }
+      });
+    }
+    notifyListeners();
+  }
+
+  void clearMessage() => notify('');
+
+  /// The slow numbers: once a minute at most, and only while the window is seen; true when they were read.
+  Future<bool> _readSlow() async {
+    if (!seen || DateTime.now().difference(_scoreRead) < const Duration(minutes: 1)) return false;
+    _scoreRead = DateTime.now();
+    final r = await cli.run(['score', '--records']);
+    if (r.code != 0) return false;
+    score = ScoreRow.parse(r.out);
+    return true;
   }
 
   Future<void> refresh() async {
@@ -66,7 +103,11 @@ class Model extends ChangeNotifier {
     _read = DateTime.now();
     try {
       final r = await cli.run(['snapshot']);
-      if (r.out == _last) return;
+      final slow = await _readSlow();
+      if (r.out == _last) {
+        if (slow) notifyListeners();
+        return;
+      }
       _last = r.out;
       apply(r.code, r.out);
     } finally {
@@ -111,17 +152,52 @@ class Model extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// A flarmony command the owner asked for (a button), then everything read again.
-  Future<CliResult> act(List<String> args) async {
+  /// A flarmony command the owner asked for (a button), then everything read again; [success] goes in the note at the
+  /// bottom when it worked, the command's own words when it did not.
+  Future<CliResult> act(List<String> args, {String? success}) async {
     final r = await cli.run(args);
+    if (success != null || r.code != 0) {
+      final out = r.out.trim().replaceAll('flarmony: ', '');
+      if (r.code == 0) {
+        notify(success!);
+      } else {
+        notify(out.isEmpty ? L('Komut başarısız oldu.', 'The command failed.') : out, error: true);
+      }
+    }
     _last = '';
     await refresh();
     return r;
   }
 
-  Future<CliResult> setMode(String project, bool on) => act(['mode', project, on ? 'headless' : 'off']);
+  Future<CliResult> setBudget(String mode) => act(['budget', mode], success: L('Yeni görevler: ${_budget(mode)}', 'New tasks: ${_budget(mode)}'));
+  Future<CliResult> halt() => act(['halt'], success: L('Hepsi durdu: yeni görev başlamıyor.', 'All stopped: no new task starts.'));
+  Future<CliResult> resume() => act(['resume'], success: L('Devam: görevler yeniden başlayabilir.', 'Resumed: tasks can start again.'));
+  Future<CliResult> startNow(String p) => act(['dispatch', '--now', p], success: L('$p: sıradaki iş başlatıldı.', '$p: the next work was started.'));
+  Future<CliResult> writeReviewer(String p, String text) =>
+      act(['msg', 'add', p, text], success: L("Mesaj gönderildi; reviewer bir sonraki turunda okur.", 'Sent; the reviewer reads it in its next run.'));
+  Future<CliResult> removeProject(String p) =>
+      act(['project', 'rm', p], success: L("$p Flarmony'den çıkarıldı (klasörü yerinde).", '$p was taken out of Flarmony (its folder stays).'));
+
+  /// A project's queue and its finished tasks, read when its "İşler" tab is open (`flarmony work`, `flarmony tasks`).
+  Future<(WorkInfo, List<TaskDone>)> loadWork(String p) async {
+    final w = await cli.run(['work', p]);
+    final t = await cli.run(['tasks']);
+    final done = TaskDone.parse(t.out).where((x) => x.project == p).toList()..sort((a, b) => b.end.compareTo(a.end));
+    return (WorkInfo.parse(w.out), done);
+  }
+
+  String _budget(String b) => switch (b) { 'tight' => L('Yalnız öncelikli', 'Priority only'), 'stop' => L('Beklesin', 'Hold'), _ => L('Başlasın', 'Start') };
+
+  Future<CliResult> setMode(String project, bool on) => act(['mode', project, on ? 'headless' : 'off'],
+      success: on ? L('$project arka planda çalışıyor.', '$project runs in the background.') : L('$project yeni görev almıyor.', '$project takes no new task.'));
   Future<CliResult> rate(RatePick p, String rating) => act(['rate', p.project, p.task, rating]);
-  Future<CliResult> addProject(String name, String path) => act(['project', 'add', name, '--path', path]);
+  /// "Ekle": its answer goes back to the dialog, which shows what went wrong until the owner changes it (3.0.112).
+  Future<CliResult> addProject(String name, String path) async {
+    final r = await cli.run(['project', 'add', name, '--path', path]);
+    _last = '';
+    await refresh();
+    return r;
+  }
 
   /// A project's roles (M5; 3.0.99: any tool found here for any role it can take, no weekly auditor):
   /// `flarmony project set <p> executor|reviewer|second <motor>`, `… auditor <who>`, `… audit <percent>`.

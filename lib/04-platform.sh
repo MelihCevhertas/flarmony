@@ -22,6 +22,23 @@ plat_wsl() {  # this Linux is WSL (FLARMONY_PLATFORM=wsl in tests; FLARMONY_PLAT
   case "${FLARMONY_PLATFORM:-}" in wsl) return 0 ;; linux|macos) return 1 ;; esac
   [ "$(plat_os)" = linux ] && wsl_is
 }
+plat_path_in() {  # plat_path_in <path>: the folder a typed or picked path names here (3.0.112): ~ is the home folder; on
+  # WSL a Windows path (C:\…, \\wsl.localhost\Ubuntu\…: the Windows app's folder picker) is the Linux path it is
+  local p="$1" q
+  # shellcheck disable=SC2088  # a literal ~ the app passed on, made the home folder here
+  case "$p" in "~") p="$HOME" ;; "~/"*) p="$HOME/${p#\~/}" ;; esac
+  if plat_wsl; then
+    case "$p" in
+      [A-Za-z]:[\\/]*|\\\\*)
+        q="$(wsl_unixpath "$p")"
+        # \\wsl.localhost\<distro>\… (or \\wsl$\…) where wslpath cannot: the rest is this Linux's path
+        [ -n "$q" ] || case "$p" in \\\\wsl*) q="$(printf '%s' "$p" | sed -e 's#^\\\\[^\\]*\\[^\\]*##' | tr '\134' /)" ;; esac
+        [ -n "$q" ] && p="$q" ;;
+    esac
+  fi
+  printf '%s' "$p"
+}
+plat_home_win() { printf '\\\\wsl.localhost\\%s%s' "$(wsl_distro)" "$(printf '%s' "$HOME" | tr / '\134')"; }   # WSL: home, as Windows sees it
 plat_machine() {  # "this Mac" on macOS, else "this machine" (W1: a Linux install read "this Mac")
   if [ "$(plat_os)" = macos ]; then printf 'this Mac'; else printf 'this machine'; fi
 }

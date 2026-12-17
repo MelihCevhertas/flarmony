@@ -83,7 +83,7 @@ void main() {
     expect(find.byKey(const Key('answer-gamma/Q1')), findsOneWidget);
   });
 
-  testWidgets('the rail: "Ekle" as a word, the weekly audit its own page (26 and 30 Nov)', (tester) async {
+  testWidgets('the sidebar: "Ekle" as a word, the weekly audit its own page (26 and 30 Nov)', (tester) async {
     final cli = FakeCli(snap([]));
     await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false));
     expect(find.descendant(of: find.byKey(const Key('add-project')), matching: find.text('Add')), findsOneWidget);
@@ -96,8 +96,10 @@ void main() {
     final home = tester.state<HomeState>(find.byType(Home));
     await home.widget.model.refresh();
     await tester.pumpAndSettle();
-    final lines = find.descendant(of: find.byKey(const Key('wait-lines')), matching: find.textContaining('gamma:'));
+    // one pill for gamma, its question and its alert together (3.0.112: as on the Mac)
+    final lines = find.descendant(of: find.byKey(const Key('wait-lines')), matching: find.byKey(const Key('wait-gamma')));
     expect(lines, findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 questions, 1 alerts')), findsOneWidget);
   });
 
   testWidgets('the questions header stays above the list', (tester) async {
@@ -126,7 +128,9 @@ void main() {
     final home = tester.state<HomeState>(find.byType(Home));
     await home.widget.model.refresh();
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Projects')));
+    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-3')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget, reason: 'Codex is found: no switch of its own any more');
     expect(find.byKey(const Key('reviewer-gamma')), findsNothing, reason: 'its reviewer is in the cloud: Claude only');
@@ -156,7 +160,9 @@ void main() {
     final home = tester.state<HomeState>(find.byType(Home));
     await home.widget.model.refresh();
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Projects')));
+    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-3')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('reviewer-gamma')), findsOneWidget, reason: 'its reviewer is on this machine');
     expect(find.text("Flarmony cannot check Codex's steps before they run"), findsOneWidget);
@@ -171,7 +177,7 @@ void main() {
     await tester.tap(find.text('Claude Code').last);
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'project').last, ['project', 'set', 'gamma', 'auditor', 'claude']);
-    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Settings')));
+    await tester.tap(find.byKey(const Key('page-4')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('motor-claude')), findsOneWidget);
     expect(find.byKey(const Key('motor-codex')), findsOneWidget);
@@ -192,7 +198,9 @@ void main() {
     final home = tester.state<HomeState>(find.byType(Home));
     await home.widget.model.refresh();
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Projects')));
+    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-3')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('executor-gamma')));
     await tester.pumpAndSettle();
@@ -215,7 +223,9 @@ void main() {
     final home = tester.state<HomeState>(find.byType(Home));
     await home.widget.model.refresh();
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(NavigationRail), matching: find.text('Projects')));
+    await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tab-3')));
     await tester.pumpAndSettle();
     expect(find.text("Flarmony's check of Antigravity is not proven here: no work starts on it"), findsOneWidget);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget);

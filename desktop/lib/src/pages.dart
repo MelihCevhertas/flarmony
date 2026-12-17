@@ -1,64 +1,15 @@
-// The other pages: Projects, Events, the audit (its own page, the owner 30 Nov), Settings.
+// The other pages, in the Mac's look (3.0.112): Olaylar, Denetim (its own page, the owner 30 Nov), Ayarlar. A project's
+// own things (its state, its runs, its roles) are on its own page (project_page.dart), as on the Mac.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import 'cli.dart';
+import 'look.dart';
 import 'model.dart';
-import 'overview.dart';
 import 'records.dart';
 import 'settings.dart';
 import 'words.dart';
-
-Widget pageTitle(BuildContext c, String t) =>
-    Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(t, style: Theme.of(c).textTheme.headlineSmall));
-
-/// Each project: its state, its newest task report, whether it takes work (headless) or not (off).
-class ProjectsPage extends StatelessWidget {
-  const ProjectsPage({super.key, required this.model});
-
-  final Model model;
-
-  @override
-  Widget build(BuildContext context) {
-    final b = model.brief;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      pageTitle(context, L('Projeler', 'Projects')),
-      for (final p in model.projects)
-        Builder(builder: (context) {
-          final st = b.states[p.name] ?? const ProjectState('', '', '');
-          final pr = model.progress[p.name];
-          final on = b.mode(p.name) != 'off';
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(Icons.circle, size: 12, color: OverviewPage.tone(context, st.code)),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text(p.name, style: Theme.of(context).textTheme.titleMedium)),
-                  Text(on ? L('Çalışıyor', 'On') : L('Kapalı', 'Off')),
-                  Switch(
-                    key: Key('mode-${p.name}'),
-                    value: on,
-                    onChanged: (v) => model.setMode(p.name, v),
-                  ),
-                ]),
-                Text('${st.title} — ${st.detail}'),
-                if (p.path.isNotEmpty) Text(p.path, style: Theme.of(context).textTheme.bodySmall),
-                if (model.roles[p.name] != null) RolesRow(model: model, project: p.name, roles: model.roles[p.name]!),
-                if (pr != null && pr.title.isNotEmpty) ...[
-                  const Divider(),
-                  Text('${pr.title}${pr.status.isEmpty ? '' : ' · ${pr.status}'}'),
-                  for (final l in pr.lines) Text('· $l', style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ]),
-            ),
-          );
-        }),
-    ]);
-  }
-}
 
 class EventsPage extends StatelessWidget {
   const EventsPage({super.key, required this.model});
@@ -67,23 +18,50 @@ class EventsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final names = model.projects.map((p) => p.name).toList();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 0), child: pageTitle(context, L('Olaylar', 'Events'))),
-      const Divider(height: 1),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(22, 22, 22, 4),
+        child: PageHeader(L('Olaylar', 'Events'), subtitle: L("Flarmony'nin kaydı, en yenisi üstte.", "Flarmony's log, the newest on top.")),
+      ),
       Expanded(
-        child: ListView.builder(
-          itemCount: model.events.length,
-          itemBuilder: (c, i) {
-            final e = model.events[i];
-            return ListTile(dense: true, leading: Text(e.time), title: Text(e.text));
-          },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 0, 22, 16),
+          child: Container(
+            decoration: BoxDecoration(color: Look.card(context), borderRadius: kRadius, border: Border.all(color: Look.line(context))),
+            child: ListView.builder(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              itemCount: model.events.length,
+              itemBuilder: (c, i) {
+                final e = model.events[i];
+                String? project;
+                for (final n in names) {
+                  if (e.text.contains('project=$n') || e.text.startsWith('$n:') || e.text.contains(' $n ')) project = n;
+                }
+                return Container(
+                  color: i.isEven ? null : Look.field(context),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(width: 92, child: Text(e.time, style: TextStyle(fontSize: 11.5, fontFamily: 'monospace', color: Look.dim(context)))),
+                    SizedBox(
+                      width: 110,
+                      child: project == null
+                          ? const SizedBox.shrink()
+                          : Text(project, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: projectColor(names, project))),
+                    ),
+                    Expanded(child: Text(e.text, style: TextStyle(fontSize: 12, color: Look.text(context)))),
+                  ]),
+                );
+              },
+            ),
+          ),
         ),
       ),
     ]);
   }
 }
 
-/// The weekly audit: three accepted tasks a week, rated good, ok or bad; the owner's rating always wins.
+/// The audit: tasks picked in the last 7 days, rated good, ok or bad; the owner's rating always wins.
 class AuditPage extends StatelessWidget {
   const AuditPage({super.key, required this.model});
 
@@ -99,32 +77,45 @@ class AuditPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final picks = model.brief.ratePicks;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      pageTitle(context, L('Denetim', 'Audit')),
-      Text(L('Son 7 günde denetime seçilen görevler. Her projenin denetçisi ve oranı Projeler sayfasında, projenin kartında.',
-          "The tasks picked for the audit in the last 7 days. Each project's auditor and share are on its card on the Projects page.")),
-      const SizedBox(height: 8),
-      if (picks.isEmpty) Text(L('Son 7 günde denetime seçilmiş görev yok.', 'No task picked for the audit in the last 7 days.')),
-      for (final p in picks)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${p.project} · ${p.task}', style: Theme.of(context).textTheme.titleMedium),
-              Text('${_label(p.rating)}${p.by.isEmpty ? '' : ' (${p.by == 'owner' ? L('sen', 'you') : motorName(p.by)})'} · ${p.state}'),
-              if (p.question.isNotEmpty) Text(p.question),
-              const SizedBox(height: 8),
-              Wrap(spacing: 8, children: [
-                for (final r in ['good', 'ok', 'bad'])
-                  OutlinedButton(
-                    key: Key('rate-${p.project}-${p.task}-$r'),
-                    onPressed: () => model.rate(p, r),
-                    child: Text(_label(r)),
-                  ),
-              ]),
+    final names = model.projects.map((p) => p.name).toList();
+    final on = model.roles.values.where((r) => r.auditor.isNotEmpty && r.auditor != 'off').length;
+    return ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 90), children: [
+      PageHeader(L('Denetim', 'Audit'), subtitle: L('$on projede denetim açık', 'Audit on in $on projects')),
+      FlCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          CardTitle(L('Son 7 günde seçilenler', 'Picked in the last 7 days'),
+              info: L("Her projenin denetçisi ve oranı projenin sayfasında, Ayarlar sekmesinde. Senin notun her zaman öne geçer.",
+                  "Each project's auditor and share are on its page, in the Settings tab. Your rating always wins."),
+              trailing: Text(L('${picks.length} görev', '${picks.length} tasks'), style: TextStyle(fontSize: 11.5, color: Look.dim(context)))),
+          if (picks.isEmpty)
+            Text(L('Son 7 günde denetime seçilmiş görev yok.', 'No task picked for the audit in the last 7 days.'),
+                style: TextStyle(fontSize: 13, color: Look.dim(context))),
+          for (final p in picks) ...[
+            Divider(height: 18, color: Look.line(context)),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    Text(p.project, style: TextStyle(fontSize: 13, color: projectColor(names, p.project))),
+                    Text(p.task, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.blue)),
+                    Pill('${p.by.isEmpty ? '' : '${p.by == 'owner' ? L('Sen', 'You') : motorName(p.by)}: '}${_label(p.rating)}',
+                        color: p.rating == 'bad' ? Look.red : (p.rating.isEmpty ? Look.dim(context) : Look.amber),
+                        background: p.rating == 'bad' ? Look.redSoft : Look.amberSoft),
+                    if (p.auditor.isNotEmpty) Text(L('Denetçi: ${motorName(p.auditor)}', 'Auditor: ${motorName(p.auditor)}'), style: TextStyle(fontSize: 11.5, color: Look.dim(context))),
+                  ]),
+                  if (p.question.isNotEmpty)
+                    Padding(padding: const EdgeInsets.only(top: 4), child: Text(p.question, style: TextStyle(fontSize: 12.5, color: Look.dim(context)))),
+                ]),
+              ),
+              for (final r in const ['good', 'ok', 'bad'])
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: SmallButton(_label(r), key: Key('rate-${p.project}-${p.task}-$r'), onPressed: () => model.rate(p, r)),
+                ),
             ]),
-          ),
-        ),
+          ],
+        ]),
+      ),
     ]);
   }
 }
@@ -154,72 +145,108 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.onChanged(widget.settings);
   }
 
+  Widget _row(BuildContext context, String label, Widget control) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(children: [
+          Expanded(child: Text(label, style: TextStyle(fontSize: 13, color: Look.text(context)))),
+          control,
+        ]),
+      );
+
   @override
   Widget build(BuildContext context) {
     final s = widget.settings;
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      pageTitle(context, L('Ayarlar', 'Settings')),
-      ListTile(
-        title: Text(L('Dil', 'Language')),
-        trailing: DropdownButton<String>(
-          value: s.lang,
-          items: [
-            DropdownMenuItem(value: 'owner', child: Text(L('Sahibin dili', "The owner's language"))),
-            const DropdownMenuItem(value: 'tr', child: Text('Türkçe')),
-            const DropdownMenuItem(value: 'en', child: Text('English')),
-          ],
-          onChanged: (v) => _set((x) => x.lang = v ?? 'owner'),
-        ),
+    final m = widget.model;
+    return ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 90), children: [
+      PageHeader(L('Ayarlar', 'Settings'),
+          subtitle: L("Bütün Flarmony için geçerli olanlar. Her projenin kendi ayarları o projenin sayfasında, Ayarlar sekmesinde.",
+              "What holds for all of Flarmony. Each project's own settings are on its page, in the Settings tab.")),
+      FlCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          CardTitle(L('Uygulama', 'App')),
+          _row(
+              context,
+              L('Dil', 'Language'),
+              Seg<String>(
+                keyPrefix: 'lang',
+                value: s.lang,
+                items: [('owner', L('Sahibin dili', "The owner's")), ('tr', 'Türkçe'), ('en', 'English')],
+                onPick: (v) => _set((x) => x.lang = v),
+              )),
+          _row(
+              context,
+              L('Görünüm', 'Look'),
+              Seg<String>(
+                keyPrefix: 'look',
+                value: s.look,
+                items: [('auto', L('Otomatik', 'Automatic')), ('light', L('Açık', 'Light')), ('dark', L('Koyu', 'Dark'))],
+                onPick: (v) => _set((x) => x.look = v),
+              )),
+          _row(context, L('Yeni soru gelince bildirim', 'A notification when a question comes in'),
+              Switch(value: s.notify, onChanged: (v) => _set((x) => x.notify = v))),
+          _row(context, L('Bilgisayar açılınca başlat', 'Start when I log in'),
+              Switch(value: s.startAtLogin, onChanged: (v) => _set((x) => x.startAtLogin = v))),
+          if (Platform.isWindows)
+            _row(
+                context,
+                L('WSL dağıtımı', 'WSL distribution'),
+                SizedBox(
+                  width: 200,
+                  child: TextField(
+                    controller: distro,
+                    decoration: InputDecoration(isDense: true, hintText: L('boş: varsayılan', 'empty: the default')),
+                    onSubmitted: (v) => _set((x) => x.distro = v.trim()),
+                  ),
+                )),
+        ]),
       ),
-      SwitchListTile(
-        title: Text(L('Yeni soru gelince bildirim', 'A notification when a question comes in')),
-        value: s.notify,
-        onChanged: (v) => _set((x) => x.notify = v),
-      ),
-      SwitchListTile(
-        title: Text(L('Bilgisayar açılınca başlat', 'Start when I log in')),
-        value: s.startAtLogin,
-        onChanged: (v) => _set((x) => x.startAtLogin = v),
-      ),
-      if (Platform.isWindows)
-        ListTile(
-          title: Text(L('WSL dağıtımı', 'WSL distribution')),
-          subtitle: TextField(
-            controller: distro,
-            decoration: InputDecoration(hintText: L('boş: varsayılan (Ubuntu)', 'empty: the default (Ubuntu)')),
-            onSubmitted: (v) => _set((x) => x.distro = v.trim()),
-          ),
-        ),
-      if (widget.model.motors.isNotEmpty) ...[
-        const Divider(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Text(L('Yapay zekâ araçları', 'AI tools'), style: Theme.of(context).textTheme.titleMedium),
-        ),
-        for (final m in widget.model.motors)
-          ListTile(
-            key: Key('motor-${m.name}'),
-            title: Text(m.label),
-            subtitle: Text('${motorState(m)}\n${motorUseText(m)}\n${motorCanText(m)}'),
-            isThreeLine: true,
-            trailing: Icon(m.ok ? Icons.check_circle_outline : Icons.warning_amber, color: m.ok ? null : Colors.orange),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Text(
-              L('Hangi projede görevleri, reviewer\'ı, ikinci görüşü ve denetimi hangi aracın yapacağı Projeler sayfasında, projenin kartında seçilir.',
-                  "Which tool does a project's tasks, reviewer, second opinion and audit is chosen on its card on the Projects page."),
-              style: Theme.of(context).textTheme.bodySmall),
+      if (m.motors.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        FlCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CardTitle(L('Yapay zekâ araçları', 'AI tools')),
+            for (final mo in m.motors)
+              Padding(
+                key: Key('motor-${mo.name}'),
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(motorIcon(mo), size: 18, color: motorTone(mo)),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Text(mo.label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.text(context))),
+                        const Spacer(),
+                        Text(motorState(mo), style: TextStyle(fontSize: 12.5, color: Look.dim(context))),
+                      ]),
+                      Text(motorUseText(mo), style: TextStyle(fontSize: 11.5, color: Look.dim(context))),
+                      Text(motorCanText(mo), style: TextStyle(fontSize: 11.5, color: Look.dim(context))),
+                    ]),
+                  ),
+                ]),
+              ),
+            Text(
+                L("Hangi projede görevleri, reviewer'ı, ikinci görüşü ve denetimi hangi aracın yapacağı projenin sayfasında, Ayarlar sekmesinde seçilir.",
+                    "Which tool does a project's tasks, reviewer, second opinion and audit is chosen on its page, in the Settings tab."),
+                style: TextStyle(fontSize: 11.5, color: Look.dim(context))),
+          ]),
         ),
       ],
-      const Divider(),
-      ListTile(
-        title: const Text('Flarmony'),
-        subtitle: Text(widget.model.version.isEmpty ? '–' : widget.model.version),
+      const SizedBox(height: 14),
+      FlCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const CardTitle('Flarmony'),
+          _row(context, L('Sürüm', 'Version'), Text(m.version.isEmpty ? '–' : m.version, style: TextStyle(fontSize: 12.5, color: Look.dim(context)))),
+        ]),
       ),
     ]);
   }
 }
+
+/// A tool's icon in the list: a tick where it is ready, a dash where nothing here needs it, a warning where something
+/// here needs it and it is missing or logged out (3.0.112: a tool that was not installed and not needed had a tick).
+IconData motorIcon(Motor m) => !m.installed && !m.inUse ? Icons.remove_circle_outline : (m.ok ? Icons.check_circle_outline : Icons.warning_amber_rounded);
+Color motorTone(Motor m) => !m.installed && !m.inUse ? Look.grey : (m.ok ? Look.green : Look.orange);
 
 String motorName(String m) => switch (m) {
       'claude' => 'Claude Code',
