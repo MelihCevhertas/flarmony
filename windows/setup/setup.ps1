@@ -13,7 +13,7 @@ param(
   [switch]$Console
 )
 $ErrorActionPreference = 'Continue'
-$Version = '0.4.1'
+$Version = '0.4.2'
 
 # A 32-bit PowerShell sees no wsl.exe (System32 is redirected): start the 64-bit one instead.
 if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {

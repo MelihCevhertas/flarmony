@@ -164,7 +164,12 @@ if command -v xcrun > /dev/null 2>&1; then
     need swift-tests "$rc" "$(tail -n 1 "$P.swifttests")"
   fi
 else
-  need swift-typecheck 1 "xcrun not found"
+  # 3.0.114: the app is macOS-only; on Linux and WSL a self-test without it is whole (tools/update.sh and promote.sh
+  # could never finish there: "xcrun not found" failed every one)
+  case "${FLARMONY_PLATFORM:-$(uname -s)}" in
+    macos|Darwin) need swift-typecheck 1 "xcrun not found" ;;
+    *) result swift-typecheck 0 "skipped: not macOS (the app is built only there)" ;;
+  esac
 fi
 # the desktop app (W3, Flutter: Windows and Linux): its analysis and tests, on a copy (pub get writes into the folder).
 # Required where Flutter is (3.0.81: they passed here in 3.0.80); a machine without Flutter only notes it.

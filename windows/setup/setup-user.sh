@@ -138,7 +138,21 @@ step_core() {
   case ",$tools," in *,claude,*) ;; *) codex_only=1 ;; esac
   local rc
   if [ -d "$HOME/flarmony/.git" ]; then
-    say "OK    ~/flarmony $(tr_ 'zaten var' 'is there') ($(git -C "$HOME/flarmony" describe --tags 2> /dev/null))"
+    # 3.0.114 (17 Dec, the ASUS: a new setup brought the new app and left the core at v3.0.111; its "Add" then failed):
+    # a second run brings Flarmony to the newest release, a fast-forward only; a stall ends a try within 30 s
+    local old new err
+    old="$(git -C "$HOME/flarmony" describe --tags 2> /dev/null)"
+    say "...   $(tr_ 'Flarmony güncelleniyor' 'updating Flarmony') ($old)"
+    if [ -n "$(git -C "$HOME/flarmony" status --porcelain --untracked-files=no 2> /dev/null)" ]; then
+      say "WARN  ~/flarmony $(tr_ 'içinde elle değişiklik var: güncellenmedi' 'has changes of its own: not updated') ($old)"
+    elif err="$(GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 git -C "$HOME/flarmony" pull -q --ff-only 2>&1)" ||
+         err="$(GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 git -c http.version=HTTP/1.1 -C "$HOME/flarmony" pull -q --ff-only 2>&1)"; then
+      new="$(git -C "$HOME/flarmony" describe --tags 2> /dev/null)"
+      if [ "$new" = "$old" ]; then say "OK    ~/flarmony $(tr_ 'en yeni sürümde' 'is the newest release') ($new)"
+      else say "OK    ~/flarmony $(tr_ 'güncellendi' 'updated'): $old -> $new"; fi
+    else
+      say "WARN  ~/flarmony $(tr_ 'güncellenemedi, eski sürümde kaldı' 'not updated, it stays at') $old (git: $(printf '%s' "$err" | tail -n 1))"
+    fi
   else
     if [ -e "$HOME/flarmony" ]; then   # a half copy from an earlier try: kept aside, never deleted
       mv "$HOME/flarmony" "$HOME/flarmony.broken.$(date +%s)" && say "WARN  ~/flarmony $(tr_ 'yarımdı, kenara alındı' 'was incomplete, moved aside')"

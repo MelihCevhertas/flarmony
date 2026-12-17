@@ -192,6 +192,15 @@ class Model extends ChangeNotifier {
       success: on ? L('$project arka planda çalışıyor.', '$project runs in the background.') : L('$project yeni görev almıyor.', '$project takes no new task.'));
   Future<CliResult> rate(RatePick p, String rating) => act(['rate', p.project, p.task, rating]);
   /// "Ekle": its answer goes back to the dialog, which shows what went wrong until the owner changes it (3.0.112).
+  /// A new project (3.0.114, the Mac's first choice since 3.0.42): `flarmony project new <name>` makes its folder in the
+  /// home folder (NEW_PROJECT_DIR), starts git there and adds it.
+  Future<CliResult> newProject(String name) async {
+    final r = await cli.run(['project', 'new', name]);
+    _last = '';
+    await refresh();
+    return r;
+  }
+
   Future<CliResult> addProject(String name, String path) async {
     final r = await cli.run(['project', 'add', name, '--path', path]);
     _last = '';

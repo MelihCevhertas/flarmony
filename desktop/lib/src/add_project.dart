@@ -3,6 +3,9 @@
 // and said "not a folder", in a note that went away after four seconds. Now the folder is picked (on Windows starting
 // in Linux's home, \\wsl.localhost\<distro>\home\<user>, where a project is best kept) or typed, flarmony turns it into
 // the folder it names (~, C:\…, \\wsl.localhost\…), and what goes wrong stays in the window until the owner changes it.
+// 3.0.114 (the owner, 17 Dec 2026, on the ASUS: "picking a folder at all is silly"): a new project first, as on the Mac
+// (3.0.42): only its name; `flarmony project new` makes its folder in Linux's home and starts git there. An existing
+// folder is the second choice.
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -49,6 +52,9 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   bool busy = false;
   String error = '';
   bool nameTouched = false;
+
+  /// 'new': only a name, flarmony makes the folder (the Mac's first choice); 'existing': a folder that is there.
+  String kind = 'new';
 
   /// Linux's home as Windows sees it (\\wsl.localhost\Ubuntu\home\…), where the picker starts; null elsewhere.
   String? home;
@@ -100,7 +106,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
       busy = true;
       error = '';
     });
-    final r = await widget.model.addProject(n, f);
+    final r = kind == 'new' ? await widget.model.newProject(n) : await widget.model.addProject(n, f);
     if (!mounted) return;
     if (r.code == 0) {
       Navigator.pop(context, n);
@@ -116,46 +122,68 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   @override
   Widget build(BuildContext context) {
     final f = folder.text.trim();
-    final ready = !busy && f.isNotEmpty && name.text.trim().isNotEmpty;
+    final fresh = kind == 'new';
+    final n = name.text.trim();
+    final ready = !busy && n.isNotEmpty && (fresh || f.isNotEmpty);
+    final where = home ?? '~';
+    final sep = home == null ? '/' : '\\';
     return AlertDialog(
       title: Text(L('Proje ekle', 'Add a project')),
       content: SizedBox(
         width: 520,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(
-            Platform.isWindows
-                ? L("Projenin klasörünü seç. Flarmony Windows'un içindeki Linux'ta (Ubuntu) çalışır; proje en iyi orada, Linux'taki ev klasöründe durur. Seçici oradan açılır.",
-                    "Pick the project's folder. Flarmony runs in the Linux inside Windows (Ubuntu); a project is best kept there, in Linux's home folder. The picker opens there.")
-                : L('Projenin klasörünü seç ya da yolunu yaz.', "Pick the project's folder or type its path."),
-            style: TextStyle(fontSize: 13, color: Look.dim(context)),
+          Seg<String>(
+            keyPrefix: 'add-kind',
+            value: kind,
+            items: [('new', L('Yeni proje', 'A new project')), ('existing', L('Var olan klasör', 'An existing folder'))],
+            onPick: (v) => setState(() {
+              kind = v;
+              error = '';
+            }),
           ),
           const SizedBox(height: 14),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                key: const Key('project-folder'),
-                controller: folder,
-                onChanged: (_) => setState(() => error = ''),
-                decoration: InputDecoration(
-                  labelText: L('Klasör', 'Folder'),
-                  hintText: home ?? '~/…',
-                  border: const OutlineInputBorder(),
-                  isDense: true,
+          if (fresh)
+            Text(
+              L("Yalnız adını yaz: Flarmony klasörünü ${Platform.isWindows ? "Linux'taki ev klasöründe" : 'ev klasöründe'} açar ve git'i başlatır. Reviewer birkaç dakika içinde kurulumu yapar, sorularını Sorular'a koyar.",
+                  "Only its name: Flarmony makes its folder in ${Platform.isWindows ? "Linux's home folder" : 'the home folder'} and starts git there. Within minutes the reviewer sets it up and puts its questions in Questions."),
+              style: TextStyle(fontSize: 13, color: Look.dim(context)),
+            )
+          else ...[
+            Text(
+              Platform.isWindows
+                  ? L("Projenin klasörünü seç. Flarmony Windows'un içindeki Linux'ta (Ubuntu) çalışır; proje en iyi orada, Linux'taki ev klasöründe durur. Seçici oradan açılır.",
+                      "Pick the project's folder. Flarmony runs in the Linux inside Windows (Ubuntu); a project is best kept there, in Linux's home folder. The picker opens there.")
+                  : L('Projenin klasörünü seç ya da yolunu yaz.', "Pick the project's folder or type its path."),
+              style: TextStyle(fontSize: 13, color: Look.dim(context)),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('project-folder'),
+                  controller: folder,
+                  onChanged: (_) => setState(() => error = ''),
+                  decoration: InputDecoration(
+                    labelText: L('Klasör', 'Folder'),
+                    hintText: home ?? '~/…',
+                    border: const OutlineInputBorder(),
+                    isDense: true,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            SmallButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), icon: Icons.folder_open, onPressed: busy ? null : _pick),
-          ]),
-          if (onWindowsDrive(f))
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                L("Bu klasör Windows diskinde: Flarmony orada çalışır ama git ve testler yavaşlar. Mümkünse projeyi Linux'taki ev klasörüne al.",
-                    "This folder is on the Windows disk: Flarmony works there, but git and the tests are slow. If you can, keep the project in Linux's home folder."),
-                style: const TextStyle(fontSize: 12.5, color: Look.orange),
+              const SizedBox(width: 8),
+              SmallButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), icon: Icons.folder_open, onPressed: busy ? null : _pick),
+            ]),
+            if (onWindowsDrive(f))
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  L("Bu klasör Windows diskinde: Flarmony orada çalışır ama git ve testler yavaşlar. Mümkünse projeyi Linux'taki ev klasörüne al.",
+                      "This folder is on the Windows disk: Flarmony works there, but git and the tests are slow. If you can, keep the project in Linux's home folder."),
+                  style: const TextStyle(fontSize: 12.5, color: Look.orange),
+                ),
               ),
-            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             key: const Key('project-name'),
@@ -170,6 +198,13 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               isDense: true,
             ),
           ),
+          if (fresh && n.isNotEmpty)
+            Padding(
+              key: const Key('new-folder'),
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(L('Klasörü: $where$sep$n', 'Its folder: $where$sep$n'),
+                  style: TextStyle(fontSize: 12.5, color: Look.dim(context))),
+            ),
           if (error.isNotEmpty)
             Container(
               key: const Key('add-error'),

@@ -229,7 +229,8 @@ input in its prompt and can use no tool. It runs on its own default model.
 ### Codex alone
 
 Flarmony installs without Claude Code. With Codex installed and logged in (`codex login`), `flarmony init` sets up
-the dispatch job and lists what is left. To have new projects run on Codex alone, put these in `policy.conf`:
+the dispatch job and lists what is left. When it finds Codex and no Claude Code, and there is no `policy.conf` yet, it
+writes one with these two lines; elsewhere, to have new projects run on Codex alone, put them in `policy.conf`:
 
 ```
 EXECUTOR_DEFAULT=codex
@@ -252,6 +253,10 @@ terminal where `codex` works, so the dispatch job finds `node`.
 
 A release goes live only after its self-test (the whole test suite, on your machine's own bash) has passed. The app
 follows the live release by itself.
+
+The quick way: run the install command again (on Windows, the newest `Flarmony-Setup.exe`). It brings `~/flarmony` to
+the newest release as a fast-forward, without the self-test (the release was tested before it was published), and
+leaves a tree with changes of its own as it is.
 
 ## Everyday commands
 

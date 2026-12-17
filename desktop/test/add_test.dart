@@ -32,6 +32,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('add-project')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pick-folder')), findsNothing, reason: '3.0.114: a new project first, by its name alone');
+    await tester.tap(find.byKey(const Key('add-kind-existing')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pick-folder')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byKey(const Key('project-name'))).controller!.text, 'proje-bir');
@@ -48,6 +51,28 @@ void main() {
     expect(find.text('Add a project'), findsNothing);
     expect(home.page, 5);
     expect(home.project, 'proje-bir');
+  });
+
+  testWidgets('Ekle, a new project (3.0.114, as on the Mac): only a name; flarmony project new makes its folder', (tester) async {
+    final cli = AddCli()..addResult = const CliResult(0, 'ADDED proje-iki');
+    await tester.pumpWidget(FlarmonyApp(cli: cli, autoStart: false, pickFolder: (start) async => fail('no folder is picked')));
+    final home = tester.state<HomeState>(find.byType(Home));
+    await home.widget.model.refresh();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-project')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('project-folder')), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('add-confirm'))).onPressed, isNull, reason: 'no name yet');
+    await tester.enterText(find.byKey(const Key('project-name')), 'proje-iki');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('new-folder')), findsOneWidget);
+    expect(find.textContaining('proje-iki', findRichText: true), findsWidgets);
+    await tester.tap(find.byKey(const Key('add-confirm')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'new', 'proje-iki']);
+    expect(find.text('Add a project'), findsNothing);
+    expect(home.page, 5);
+    expect(home.project, 'proje-iki');
   });
 
   test('a project name from its folder: Turkish letters plain, the rest a dash', () {

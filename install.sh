@@ -4,7 +4,8 @@
 # then runs bin/flarmony init (state folder, claude check, dispatch job, doctor; --app: the app too).
 # Needs git and bash. From the web: curl -fsSL <raw install.sh> -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
 # (a file, not a pipe: a failed download stops there, W1; a pipe into bash ended with 0 and the error scrolled by)
-# A second run on a machine that has it changes nothing that is already right.
+# A second run on a machine that has it brings it to the newest release (a fast-forward; 3.0.114) and changes nothing
+# else that is already right.
 set -eu
 from="https://github.com/MelihCevhertas/flarmony.git"; to="$HOME/flarmony"
 while [ $# -gt 0 ]; do
@@ -27,8 +28,19 @@ case "${FLARMONY_PLATFORM:-$(uname -s 2> /dev/null)}" in
     fi ;;
 esac
 command -v git > /dev/null 2>&1 || { echo "install.sh: git not found (macOS: xcode-select --install; Linux and WSL: sudo apt install git)" >&2; exit 1; }
+ver() { git -C "$to" describe --tags 2> /dev/null || git -C "$to" rev-parse --short=10 HEAD; }
 if [ -d "$to/.git" ]; then
-  echo "OK    repo: $to is there already (updates: $to/tools/update.sh, then tools/promote.sh)"
+  # 3.0.114 (the owner, 17 Dec 2026: "if I installed an old one, does the same command update it?"): a second run brings
+  # it to the newest release, as a fast-forward only. A tree with changes of its own is left as it is
+  old="$(ver)"
+  if [ -n "$(git -C "$to" status --porcelain --untracked-files=no 2> /dev/null)" ]; then
+    echo "WARN  repo: $to ($old) has changes of its own: not updated (commit or put them aside, then run this again)"
+  elif err="$(GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30 git -C "$to" pull -q --ff-only 2>&1)"; then
+    new="$(ver)"
+    if [ "$new" = "$old" ]; then echo "OK    repo: $to ($new, the newest)"; else echo "OK    repo: $to updated, $old -> $new"; fi
+  else
+    echo "WARN  repo: $to not updated, it stays at $old (git: $(printf '%s\n' "$err" | sed '/^[[:space:]]*$/d' | tail -n 1))"
+  fi
 elif [ -e "$to" ]; then
   echo "install.sh: $to exists and is no git repo: move it away or give --to" >&2; exit 1
 else
@@ -46,6 +58,6 @@ else
       *) echo "install.sh: could not clone $from (git: ${why:-no message})" >&2; exit 1 ;;
     esac
   fi
-  echo "OK    repo: $to ($(git -C "$to" describe --tags 2>/dev/null || git -C "$to" rev-parse --short=10 HEAD))"
+  echo "OK    repo: $to ($(ver))"
 fi
 exec /bin/bash "$to/bin/flarmony" init "$@"

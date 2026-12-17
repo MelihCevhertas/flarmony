@@ -3,6 +3,20 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.114 — 17 December 2026
+Plan: a Mac with Codex alone was told "ERROR claude not found"; running the install again did not update; on Windows a
+new setup left the core at its old release; adding a project should not start with picking a folder.
+- `flarmony init` with Codex and no Claude Code, and no `policy.conf` yet, writes one: `EXECUTOR_DEFAULT=codex`,
+  `REVIEWER_DEFAULT=codex` (the Windows setup did this already). It leaves an existing `policy.conf` alone.
+- A second run of `install.sh` brings `~/flarmony` to the newest release as a fast-forward (a stall ends within 30 s);
+  a tree with changes of its own is left as it is, and init runs either way. The Windows setup (0.4.2) does the same, so
+  a new `Flarmony-Setup.exe` updates the core in WSL too.
+- The self-test is whole without Swift off macOS (Linux, WSL): `tools/update.sh` and `promote.sh` can finish there.
+- Desktop app: "Add" starts with a new project by its name (`flarmony project new` makes its folder in the home folder
+  and starts git, as the Mac app does); an existing folder is the second choice.
+- README: the quick update; what init writes for Codex alone.
+- Tests: `test/t114.sh`, `desktop/test/add_test.dart`.
+
 ## 3.0.113 — 17 December 2026
 Plan: the Windows setup's sources were nowhere in the repository; CI should build the setup with the app inside.
 - The Windows setup is in the repository: `windows/setup/` (NSIS installer, the PowerShell window and its work, the

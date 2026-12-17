@@ -21,6 +21,15 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   # the motors (M1, architecture §6): each one found and its login. The dispatch job goes in when at least one is found
   # (Codex alone too: "left to do" then says what still needs Claude Code); with none, nothing could ever run
   local found=""
+  # 3.0.114: Codex here, no Claude Code, no policy.conf yet: new projects start on Codex. A Mac set up that way was told
+  # "ERROR claude not found" (a friend's Mac, 17 Dec 2026); the Windows setup writes these two lines when Codex alone is chosen
+  if [ -d "$CONF_DIR" ] && [ ! -e "$CONF_DIR/policy.conf" ] && ! claude_bin > /dev/null 2>&1 && codex_bin > /dev/null 2>&1; then
+    if { echo "# Written by flarmony init $VERSION: Codex was found here and Claude Code was not, so new projects start on Codex"
+         echo "EXECUTOR_DEFAULT=codex"; echo "REVIEWER_DEFAULT=codex"; } > "$CONF_DIR/policy.conf"; then
+      EXECUTOR_DEFAULT=codex; REVIEWER_DEFAULT=codex
+      echo "OK    policy: $CONF_DIR/policy.conf (new projects start on Codex: it is here, Claude Code is not)"
+    fi
+  fi
   if cb="$(claude_bin)"; then echo "$cb" > "$STATE/claude_bin"; echo "OK    claude: $cb ($(motor_login_text claude))"; found=1
   elif motor_in_use claude; then echo "WARN  claude not found: install Claude Code and log in once (claude), then run flarmony init again"
   else echo "INFO  claude not found: no project here needs it (a new one starts on $(motor_label "${EXECUTOR_DEFAULT:-claude}")); install it to use it"; fi
