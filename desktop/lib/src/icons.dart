@@ -33,6 +33,7 @@ const _sf = <String, IconData>{
   'checkmark.seal': Icons.verified_outlined,
   'checkmark.seal.fill': Icons.verified,
   'checkmark.shield': Icons.verified_user_outlined,
+  'chevron.down': Icons.expand_more,
   'circle': Icons.circle_outlined,
   'clock': Icons.schedule,
   'clock.arrow.circlepath': Icons.history,

@@ -4,6 +4,7 @@
 // RGB here (`tint`), never derived from another Color, so the code holds on every Flutter the app is built with.
 import 'package:flutter/material.dart';
 
+import 'controls.dart';
 import 'icons.dart';
 import 'words.dart';
 
@@ -219,34 +220,44 @@ class Popover extends StatefulWidget {
 }
 
 class _PopoverState extends State<Popover> {
-  final LayerLink link = LayerLink();
   OverlayEntry? entry;
 
   void _open() {
     if (entry != null) return;
+    final box = context.findRenderObject() as RenderBox?;
+    final overlay = Overlay.of(context);
+    final room = overlay.context.findRenderObject() as RenderBox?;
+    if (box == null || room == null || !box.hasSize) return;
+    final at = box.localToGlobal(Offset.zero, ancestor: room);
+    final size = room.size;
+    // centred under its button and kept inside the window; over the button when it is low in the window (3.0.117:
+    // the Mac's popovers turn the same way; one under a task near the bottom ran off the window)
+    final w = widget.width;
+    final left = (at.dx + box.size.width / 2 - w / 2).clamp(8.0, size.width - w - 8 < 8 ? 8.0 : size.width - w - 8).toDouble();
+    final up = at.dy + box.size.height > size.height * 0.6;
+    final room1 = up ? at.dy - 14 : size.height - at.dy - box.size.height - 14;
     final e = OverlayEntry(
       builder: (ctx) => Stack(children: [
         Positioned.fill(child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _close)),
-        CompositedTransformFollower(
-          link: link,
-          targetAnchor: Alignment.bottomCenter,
-          followerAnchor: Alignment.topCenter,
-          offset: const Offset(0, 6),
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: Material(
-              color: Look.card(ctx),
-              elevation: 8,
-              shadowColor: const Color(0x66000000),
-              borderRadius: const BorderRadius.all(Radius.circular(10)),
-              child: SizedBox(width: widget.width, child: widget.content(ctx, _close)),
+        Positioned(
+          left: left,
+          top: up ? null : at.dy + box.size.height + 6,
+          bottom: up ? size.height - at.dy + 6 : null,
+          child: Material(
+            color: Look.card(ctx),
+            elevation: 8,
+            shadowColor: const Color(0x66000000),
+            borderRadius: const BorderRadius.all(Radius.circular(10)),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: room1 < 120 ? 120 : room1),
+              child: SizedBox(width: w, child: SingleChildScrollView(child: widget.content(ctx, _close))),
             ),
           ),
         ),
       ]),
     );
     entry = e;
-    Overlay.of(context).insert(e);
+    overlay.insert(e);
   }
 
   void _close() {
@@ -261,7 +272,7 @@ class _PopoverState extends State<Popover> {
   }
 
   @override
-  Widget build(BuildContext context) => CompositedTransformTarget(link: link, child: widget.anchor(context, _open));
+  Widget build(BuildContext context) => widget.anchor(context, _open);
 }
 
 /// A small ⓘ next to a label: what it means, in a popover (Look.swift `InfoButton`).
@@ -454,7 +465,7 @@ class ToggleRow extends StatelessWidget {
   Widget build(BuildContext context) => Row(children: [
         Expanded(child: Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context)))),
         const SizedBox(width: 12),
-        Transform.scale(scale: 0.75, child: Switch(key: switchKey, value: value, onChanged: enabled ? onChanged : null)),
+        MacSwitch(key: switchKey, value: value, onChanged: enabled ? onChanged : null),
       ]);
 }
 
@@ -504,7 +515,8 @@ class PopUp<T> extends StatelessWidget {
 
 /// A Picker on a card: its name on the left, the pop-up on the right.
 class PickerRow<T> extends StatelessWidget {
-  const PickerRow({super.key, required this.title, required this.value, required this.items, required this.onChanged, this.enabled = true, this.label});
+  const PickerRow(
+      {super.key, required this.title, required this.value, required this.items, required this.onChanged, this.enabled = true, this.label, this.popKey});
 
   final String title;
   final Widget? label;
@@ -513,11 +525,14 @@ class PickerRow<T> extends StatelessWidget {
   final void Function(T v) onChanged;
   final bool enabled;
 
+  /// The pop-up's own key (a test opens it by this).
+  final Key? popKey;
+
   @override
   Widget build(BuildContext context) => LabeledRow(
         label: title,
         labelWidget: label,
-        valueWidget: PopUp<T>(value: value, items: items, onChanged: onChanged, enabled: enabled),
+        valueWidget: PopUp<T>(key: popKey, value: value, items: items, onChanged: onChanged, enabled: enabled),
       );
 }
 
@@ -531,19 +546,22 @@ class Seg<T> extends StatelessWidget {
   final String keyPrefix;
   final double? width;
 
+  Widget _bar(BuildContext context, {required bool squeeze}) => Container(
+        width: width,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(color: Look.primaryAt(context, 0.07), borderRadius: const BorderRadius.all(Radius.circular(7))),
+        child: Row(mainAxisSize: width == null ? MainAxisSize.min : MainAxisSize.max, children: [
+          for (final (v, label) in items)
+            squeeze ? Flexible(child: _segment(context, v, label)) : _segment(context, v, label),
+        ]),
+      );
+
+  // 3.0.117: where the row is narrower than the words (the project page's five tabs in a narrow window), each segment
+  // gives way and cuts its words, as the Mac's do, instead of running off the page
   @override
-  Widget build(BuildContext context) {
-    final row = Row(mainAxisSize: width == null ? MainAxisSize.min : MainAxisSize.max, children: [
-      for (final (v, label) in items)
-        _segment(context, v, label),
-    ]);
-    return Container(
-      width: width,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(color: Look.primaryAt(context, 0.07), borderRadius: const BorderRadius.all(Radius.circular(7))),
-      child: row,
-    );
-  }
+  Widget build(BuildContext context) => width != null
+      ? _bar(context, squeeze: false)
+      : LayoutBuilder(builder: (context, size) => _bar(context, squeeze: size.maxWidth.isFinite));
 
   Widget _segment(BuildContext context, T v, String label) {
     final on = v == value;
@@ -552,7 +570,8 @@ class Seg<T> extends StatelessWidget {
       borderRadius: const BorderRadius.all(Radius.circular(5)),
       onTap: on ? null : () => onPick(v),
       child: Container(
-        alignment: Alignment.center,
+        // centred in a share of a fixed width; otherwise as wide as its words (a Flexible may then cut them)
+        alignment: width == null ? null : Alignment.center,
         // a fixed width (the overview's 320) shares it out evenly, as the Mac's segments do: less room around the words
         padding: EdgeInsets.symmetric(horizontal: width == null ? 10 : 4, vertical: 3),
         decoration: BoxDecoration(

@@ -3,6 +3,7 @@
 import 'package:flarmony_desktop/src/add_project.dart';
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/look.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/overview.dart';
 import 'package:flarmony_desktop/src/pages.dart';
@@ -30,6 +31,13 @@ class AddCli extends FakeCli {
   }
 }
 
+/// The adds flarmony was asked for (the project's page, once open, reads `project args` and `project gate`).
+Iterable<List<String>> adds(FakeCli cli) => cli.calls.where((c) => c.length > 1 && c[0] == 'project' && (c[1] == 'new' || c[1] == 'add'));
+
+/// What a MacField (its TextField inside) holds.
+String field(WidgetTester tester, String key) =>
+    tester.widget<TextField>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(TextField))).controller!.text;
+
 Future<Model> openApp(WidgetTester tester, AddCli cli, FolderPicker pick) async {
   final m = fakeModel(cli);
   await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false, pickFolder: pick));
@@ -49,22 +57,22 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pick-folder')));
     await tester.pumpAndSettle();
-    expect(tester.widget<TextField>(find.byKey(const Key('project-name'))).controller!.text, 'proje-bir');
-    expect(tester.widget<TextField>(find.byKey(const Key('project-folder'))).controller!.text, '/x/Proje Bir');
+    expect(field(tester, 'project-name'), 'proje_bir', reason: "Swift's suggestedName: spaces are _");
+    expect(field(tester, 'project-folder'), '/x/Proje Bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single,
-        ['project', 'add', 'proje-bir', '--path', '/x/Proje Bir', '--prio', '2', '--reports', '.flarmony-reports']);
+    expect(adds(cli).single,
+        ['project', 'add', 'proje_bir', '--path', '/x/Proje Bir', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(find.byKey(const Key('add-error')), findsOneWidget, reason: 'the answer stays until the owner changes something');
     expect(find.descendant(of: find.byKey(const Key('add-error')), matching: find.textContaining('is not a folder')), findsOneWidget);
     expect(find.byKey(const Key('message')), findsNothing, reason: 'said in the window, not again in a note under it');
     expect(find.byKey(const Key('add-confirm')), findsOneWidget, reason: 'the window stays open');
-    cli.addResult = const CliResult(0, 'ADDED proje-bir');
+    cli.addResult = const CliResult(0, 'ADDED proje_bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
-    expect(m.selectedProject, 'proje-bir');
+    expect(m.selectedProject, 'proje_bir');
   });
 
   uiTest('Ekle, a new project (3.0.114, as on the Mac): only a name; flarmony project new makes its folder', (tester) async {
@@ -73,14 +81,14 @@ void main() {
     await tester.tap(find.byKey(const Key('add-project')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('project-folder')), findsNothing);
-    expect(tester.widget<FilledButton>(find.byKey(const Key('add-confirm'))).onPressed, isNull, reason: 'no name yet');
+    expect(tester.widget<MacButton>(find.byKey(const Key('add-confirm'))).onPressed, isNull, reason: 'no name yet');
     await tester.enterText(find.byKey(const Key('project-name')), 'proje-iki');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('new-folder')), findsOneWidget);
     expect(find.textContaining('proje-iki', findRichText: true), findsWidgets);
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'new', 'proje-iki', '--prio', '2', '--reports', '.flarmony-reports']);
+    expect(adds(cli).single, ['project', 'new', 'proje-iki', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
     expect(m.selectedProject, 'proje-iki');
@@ -104,7 +112,7 @@ void main() {
     expect(find.byKey(const Key('add-confirm')), findsOneWidget, reason: 'the window stays');
     await tester.tap(find.byKey(const Key('add-existing')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').last,
+    expect(adds(cli).last,
         ['project', 'add', 'test', '--path', '/home/u/test', '--prio', '2', '--reports', '.flarmony-reports']);
     expect(find.byKey(const Key('add-confirm')), findsNothing);
     expect(m.tab, 1);
@@ -114,13 +122,16 @@ void main() {
   test('the folder in "already exists" (lib/22), and nothing in other lines', () {
     expect(existsIn('/home/u/my dir/test already exists: add it as an existing project (flarmony project add test --path x)'),
         '/home/u/my dir/test');
+    expect(existsIn('flarmony: /home/u/t already exists: add it as an existing project (flarmony project add t --path x)'), '/home/u/t',
+        reason: "flarmony's own words, as the Mac app shows them");
     expect(existsIn("--path: '/x' is not a folder"), isNull);
   });
 
-  test('a project name from its folder: Turkish letters plain, the rest a dash', () {
-    expect(projectNameFrom(r'C:\Users\S\Çalışma Alanı'), 'calisma-alani');
+  test("a project name from its folder (Swift's suggestedName): spaces _, Turkish letters plain, nothing else kept", () {
+    expect(projectNameFrom(r'C:\Users\S\Çalışma Alanı'), 'calisma_alani');
     expect(projectNameFrom(r'\\wsl.localhost\Ubuntu\home\s\qr_dump\'), 'qr_dump');
-    expect(projectNameFrom('/home/s/Lets Work/'), 'lets-work');
+    expect(projectNameFrom('/home/s/Lets Work/'), 'lets_work');
+    expect(projectNameFrom('/home/s/my.app (2)'), 'myapp_2');
     expect(onWindowsDrive(r'C:\work\x'), isTrue);
     expect(onWindowsDrive(r'\\wsl.localhost\Ubuntu\home\s\p'), isFalse);
   });

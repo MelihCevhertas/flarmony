@@ -86,6 +86,42 @@ class SmallButton extends StatelessWidget {
   }
 }
 
+/// A macOS text field (SwiftUI's TextField with the rounded border): its placeholder in grey, monospaced if asked.
+class MacField extends StatelessWidget {
+  const MacField({super.key, required this.controller, this.hint = '', this.mono = false, this.onChanged, this.onSubmitted, this.enabled = true});
+
+  final TextEditingController controller;
+  final String hint;
+  final bool mono;
+  final void Function(String v)? onChanged;
+  final void Function(String v)? onSubmitted;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    OutlineInputBorder edge(Color c) => OutlineInputBorder(borderRadius: const BorderRadius.all(Radius.circular(5)), borderSide: BorderSide(color: c));
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      style: TextStyle(fontSize: Fonts.body, fontFamily: mono ? 'monospace' : null, color: Look.text(context)),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: Fonts.body, color: Look.tertiary(context)),
+        filled: true,
+        fillColor: Look.field(context),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        border: edge(Look.primaryAt(context, 0.15)),
+        enabledBorder: edge(Look.primaryAt(context, 0.15)),
+        disabledBorder: edge(Look.primaryAt(context, 0.08)),
+        focusedBorder: edge(Look.amber),
+      ),
+    );
+  }
+}
+
 /// A disclosure triangle and its label; the content under it when open (SwiftUI's DisclosureGroup).
 class Disclosure extends StatelessWidget {
   const Disclosure({super.key, required this.label, required this.open, required this.onToggle, required this.child});
@@ -111,6 +147,51 @@ class Disclosure extends StatelessWidget {
         ),
         if (open) Padding(padding: const EdgeInsets.only(left: 18), child: child),
       ]);
+}
+
+/// The Mac's small switch (SwiftUI's Toggle with .switch and .controlSize(.small)): the accent when on.
+class MacSwitch extends StatelessWidget {
+  const MacSwitch({super.key, required this.value, required this.onChanged});
+
+  final bool value;
+  final void Function(bool v)? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = onChanged != null;
+    return GestureDetector(
+      onTap: on ? () => onChanged!(!value) : null,
+      child: MouseRegion(
+        cursor: on ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: Opacity(
+          opacity: on ? 1 : 0.5,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            width: 30,
+            height: 17,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: value ? Look.amber : Look.primaryAt(context, 0.12),
+              borderRadius: const BorderRadius.all(Radius.circular(9)),
+            ),
+            child: AnimatedAlign(
+              duration: const Duration(milliseconds: 120),
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  shape: BoxShape.circle,
+                  boxShadow: [BoxShadow(color: Color(0x33000000), blurRadius: 1.5, offset: Offset(0, 0.5))],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A macOS checkbox and its words (SwiftUI's Toggle outside a card's row: in a popover, on a sheet).

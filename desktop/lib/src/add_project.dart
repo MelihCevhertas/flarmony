@@ -1,17 +1,13 @@
-// "Ekle": a project from a folder the owner picks, as the Mac app's folder panel (3.0.112; the owner, 17 Dec 2026:
-// "I added a project and nothing appeared"). The old box wanted a "~/…" path typed in: flarmony got the "~" as it was
-// and said "not a folder", in a note that went away after four seconds. Now the folder is picked (on Windows starting
-// in Linux's home, \\wsl.localhost\<distro>\home\<user>, where a project is best kept) or typed, flarmony turns it into
-// the folder it names (~, C:\…, \\wsl.localhost\…), and what goes wrong stays in the window until the owner changes it.
-// 3.0.114 (the owner, 17 Dec 2026, on the ASUS: "picking a folder at all is silly"): a new project first, as on the Mac
-// (3.0.42): only its name; `flarmony project new` makes its folder in Linux's home and starts git there. An existing
-// folder is the second choice.
+// "Proje ekle" as the Mac app draws it (macapp/Sources/Asks.swift AddProjectSheet; PLAN-FLUTTER D1c): a new project
+// (3.0.42: only its name, its place changeable) or an existing one (its folder picked or typed), "Gelişmiş" with the
+// rest, what flarmony says in the window, and what happens next. Windows keeps what 3.0.112–3.0.115 added there: the
+// picker starts in Linux's home (\\wsl.localhost\<distro>\home\<user>, where a project is best kept), a folder on the
+// Windows disk is said to be slow, and a new project's folder found there already is offered as it is (3.0.115).
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
-import 'icons.dart';
 import 'look.dart';
 import 'model.dart';
 import 'words.dart';
@@ -19,26 +15,23 @@ import 'words.dart';
 /// Picks a folder, starting in [initialDirectory] when there is one; null when the owner closed it.
 typedef FolderPicker = Future<String?> Function(String? initialDirectory);
 
-Future<String?> systemFolderPicker(String? initialDirectory) =>
-    getDirectoryPath(initialDirectory: initialDirectory, confirmButtonText: L('Bu klasörü seç', 'Choose this folder'));
-
-/// A project name from its folder: lower case, Turkish letters plain, anything else a "-" (flarmony takes a-z 0-9 _ -).
+/// A project name from its folder (Swift's suggestedName): lower case, spaces "_", only a-z 0-9 _ -. Turkish letters
+/// become plain ones first (on the Mac they are dropped: "Çalışma" would be "alma").
 String projectNameFrom(String folder) {
   final parts = folder.split(RegExp(r'[\\/]')).where((p) => p.isNotEmpty).toList();
   var n = parts.isEmpty ? '' : parts.last;
   const plain = {'ç': 'c', 'Ç': 'c', 'ğ': 'g', 'Ğ': 'g', 'ı': 'i', 'İ': 'i', 'ö': 'o', 'Ö': 'o', 'ş': 's', 'Ş': 's', 'ü': 'u', 'Ü': 'u'};
   plain.forEach((k, v) => n = n.replaceAll(k, v));
-  n = n.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_-]+'), '-').replaceAll(RegExp(r'-+'), '-');
-  return n.replaceAll(RegExp(r'^-|-$'), '');
+  return n.toLowerCase().replaceAll(' ', '_').replaceAll(RegExp(r'[^a-z0-9_-]'), '');
 }
 
-/// A folder on a Windows drive (C:\…): Flarmony works there, slowly.
 /// The folder in `flarmony project new`'s "<dir> already exists: add it as an existing project …" (lib/22), or null.
 String? existsIn(String out) {
-  final m = RegExp(r'^(.*\S) already exists: add it as an existing project', multiLine: true).firstMatch(out);
+  final m = RegExp(r'^(?:flarmony: )?(.*\S) already exists: add it as an existing project', multiLine: true).firstMatch(out);
   return m?.group(1);
 }
 
+/// A folder on a Windows drive (C:\…): Flarmony works there, slowly.
 bool onWindowsDrive(String folder) => RegExp(r'^[A-Za-z]:[\\/]').hasMatch(folder) || folder.startsWith('/mnt/');
 
 class AddProjectDialog extends StatefulWidget {
@@ -52,20 +45,28 @@ class AddProjectDialog extends StatefulWidget {
 }
 
 class _AddProjectDialogState extends State<AddProjectDialog> {
-  final TextEditingController name = TextEditingController();
-  final TextEditingController folder = TextEditingController();
-  bool busy = false;
+  final path = TextEditingController();
+  final name = TextEditingController();
+  final reports = TextEditingController(text: '.flarmony-reports');
+  final emulator = TextEditingController();
+  final simulator = TextEditingController();
+  final ports = TextEditingController();
+  final note = TextEditingController();
+  int prio = 2;
   String error = '';
+  bool working = false;
+  bool advanced = false;
 
-  /// 3.0.115: the folder `project new` found already there (a Linux path), offered to be added as it is (the owner,
-  /// 17 Dec 2026, the ASUS: a "test" folder left by an earlier try; the window showed the CLI's English line)
-  String existing = '';
-  bool nameTouched = false;
-
-  /// 'new': only a name, flarmony makes the folder (the Mac's first choice); 'existing': a folder that is there.
+  /// 3.0.42 (the owner): a new project (Flarmony makes its folder) or an existing one
   String kind = 'new';
 
-  /// Linux's home as Windows sees it (\\wsl.localhost\Ubuntu\home\…), where the picker starts; null elsewhere.
+  /// where a new one is made; empty: the home folder
+  String parent = '';
+
+  /// 3.0.115: the folder `project new` found already there, offered to be added as it is
+  String existing = '';
+
+  /// Linux's home as Windows sees it (\\wsl.localhost\Ubuntu\home\…), where the pickers start; null elsewhere.
   String? home;
 
   @override
@@ -76,8 +77,9 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   @override
   void dispose() {
-    name.dispose();
-    folder.dispose();
+    for (final c in [path, name, reports, emulator, simulator, ports, note]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -98,175 +100,210 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
     }
   }
 
-  Future<void> _pick() async {
-    final pick = widget.pickFolder ?? systemFolderPicker;
-    final dir = await pick(home);
+  /// The home folder as the window shows it: "~", or Linux's home as Windows sees it.
+  String get homeShown => home ?? '~';
+
+  /// Where a new project goes, as the window shows it (Swift's parentShown: under the home folder "~/…").
+  String get parentShown {
+    if (parent.isEmpty) return homeShown;
+    final h = home ?? widget.model.host.home;
+    return h.isNotEmpty && parent.startsWith(h) ? '~${parent.substring(h.length).replaceAll('\\', '/')}' : parent;
+  }
+
+  bool get ready => name.text.isNotEmpty && (kind == 'new' || path.text.isNotEmpty);
+
+  /// The system's folder panel with its button's word (NSOpenPanel's prompt), or the tests' picker.
+  Future<String?> _pick(String prompt) {
+    final p = widget.pickFolder;
+    return p != null ? p(home) : getDirectoryPath(initialDirectory: home, confirmButtonText: prompt);
+  }
+
+  Future<void> _choose() async {
+    final dir = await _pick(L('Seç', 'Choose'));
     if (dir == null || !mounted) return;
     setState(() {
-      folder.text = dir;
-      error = '';
-      if (!nameTouched || name.text.trim().isEmpty) name.text = projectNameFrom(dir);
+      path.text = dir;
+      if (name.text.isEmpty) name.text = projectNameFrom(dir);
     });
   }
 
+  Future<void> _chooseParent() async {
+    final dir = await _pick(L('Burada oluştur', 'Make it here'));
+    if (dir == null || !mounted) return;
+    setState(() => parent = dir);
+  }
+
   Future<void> _add() async {
-    final n = name.text.trim(), f = folder.text.trim();
-    await _run(n, () => kind == 'new' ? widget.model.addProject(name: n, parent: '') : widget.model.addProject(name: n, path: f));
+    final chosen = name.text;
+    await _run(
+        chosen,
+        () => widget.model.addProject(
+              name: chosen,
+              path: kind == 'new' ? '' : path.text,
+              parent: kind == 'new' ? parent : null,
+              prio: prio,
+              reports: reports.text,
+              emulator: emulator.text,
+              simulator: simulator.text,
+              ports: ports.text,
+              note: note.text,
+            ));
   }
 
   /// The folder a new project's name already has, added as it is: its files are left alone.
   Future<void> _addExisting() async {
-    final n = name.text.trim(), path = existing;
-    await _run(n, () => widget.model.addProject(name: n, path: path));
+    final chosen = name.text, there = existing;
+    await _run(
+        chosen,
+        () => widget.model.addProject(
+            name: chosen, path: there, prio: prio, reports: reports.text, emulator: emulator.text, simulator: simulator.text, ports: ports.text, note: note.text));
   }
 
-  Future<void> _run(String n, Future<(bool, String)> Function() call) async {
+  Future<void> _run(String chosen, Future<(bool, String)> Function() call) async {
     setState(() {
-      busy = true;
+      working = true;
       error = '';
       existing = '';
     });
-    final (ok, raw) = await call();
+    final (ok, out) = await call();
     if (!mounted) return;
     if (ok) {
-      Navigator.pop(context, n);
+      Navigator.pop(context, chosen);
       return;
     }
     setState(() {
-      busy = false;
-      final out = raw.trim().replaceAll('flarmony: ', '');
-      final there = existsIn(out);
-      if (kind == 'new' && there != null) {
+      working = false;
+      final there = kind == 'new' ? existsIn(out) : null;
+      if (there != null) {
         existing = there;
         error = L('Bu adla bir klasör zaten var: $there. Onu proje olarak ekleyebilirim; içindeki dosyalara dokunulmaz. Ya da başka bir ad yaz.',
             'A folder by this name is there already: $there. I can add it as the project, its files left as they are. Or write another name.');
       } else {
-        error = out.isEmpty ? L('Eklenemedi.', 'Could not add it.') : out;
+        error = out;
       }
     });
   }
 
+  Widget _field(String key, TextEditingController c, String hint) => MacField(key: Key(key), controller: c, hint: hint, onChanged: (_) => setState(() {}));
+
   @override
   Widget build(BuildContext context) {
-    final f = folder.text.trim();
     final fresh = kind == 'new';
-    final n = name.text.trim();
-    final ready = !busy && n.isNotEmpty && (fresh || f.isNotEmpty);
-    final where = home ?? '~';
-    final sep = home == null ? '/' : '\\';
-    return AlertDialog(
-      title: Text(L('Proje ekle', 'Add a project')),
-      content: SizedBox(
-        width: 520,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Seg<String>(
-            keyPrefix: 'add-kind',
-            value: kind,
-            items: [('new', L('Yeni proje', 'A new project')), ('existing', L('Var olan klasör', 'An existing folder'))],
-            onPick: (v) => setState(() {
-              kind = v;
-              error = '';
-              existing = '';
-            }),
-          ),
-          const SizedBox(height: 14),
-          if (fresh)
-            Text(
-              L("Yalnız adını yaz: Flarmony klasörünü ${Platform.isWindows ? "Linux'taki ev klasöründe" : 'ev klasöründe'} açar ve git'i başlatır. Reviewer birkaç dakika içinde kurulumu yapar, sorularını Sorular'a koyar.",
-                  "Only its name: Flarmony makes its folder in ${Platform.isWindows ? "Linux's home folder" : 'the home folder'} and starts git there. Within minutes the reviewer sets it up and puts its questions in Questions."),
-              style: TextStyle(color: Look.secondary(context)),
-            )
-          else ...[
-            Text(
-              Platform.isWindows
-                  ? L("Projenin klasörünü seç. Flarmony Windows'un içindeki Linux'ta (Ubuntu) çalışır; proje en iyi orada, Linux'taki ev klasöründe durur. Seçici oradan açılır.",
-                      "Pick the project's folder. Flarmony runs in the Linux inside Windows (Ubuntu); a project is best kept there, in Linux's home folder. The picker opens there.")
-                  : L('Projenin klasörünü seç ya da yolunu yaz.', "Pick the project's folder or type its path."),
-              style: TextStyle(color: Look.secondary(context)),
-            ),
-            const SizedBox(height: 14),
-            Row(children: [
-              Expanded(
-                child: TextField(
-                  key: const Key('project-folder'),
-                  controller: folder,
-                  onChanged: (_) => setState(() => error = ''),
-                  decoration: InputDecoration(
-                    labelText: L('Klasör', 'Folder'),
-                    hintText: home ?? '~/…',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              SmallButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), icon: sf('folder'), onPressed: busy ? null : _pick),
-            ]),
-            if (onWindowsDrive(f))
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  L("Bu klasör Windows diskinde: Flarmony orada çalışır ama git ve testler yavaşlar. Mümkünse projeyi Linux'taki ev klasörüne al.",
-                      "This folder is on the Windows disk: Flarmony works there, but git and the tests are slow. If you can, keep the project in Linux's home folder."),
-                  style: TextStyle(fontSize: Fonts.callout, color: Look.orange(context)),
-                ),
-              ),
-          ],
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('project-name'),
-            controller: name,
-            onChanged: (_) => setState(() {
-              nameTouched = true;
-              error = '';
-              existing = '';
-            }),
-            decoration: InputDecoration(
-              labelText: L('Ad (a-z 0-9 _ -)', 'Name (a-z 0-9 _ -)'),
-              border: const OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          if (fresh && n.isNotEmpty)
-            Padding(
-              key: const Key('new-folder'),
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(L('Klasörü: $where$sep$n', 'Its folder: $where$sep$n'),
-                  style: TextStyle(fontSize: Fonts.callout, color: Look.secondary(context))),
-            ),
-          if (error.isNotEmpty)
-            Container(
-              key: const Key('add-error'),
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: 12),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                  color: toneAt(context, Tone.bad, 0.12), borderRadius: kSmallRadius, border: Border.all(color: Look.red(context))),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                SelectableText(error, style: TextStyle(fontSize: Fonts.callout, color: Look.text(context))),
-                if (existing.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: SmallButton(
-                      L('Bu klasörü ekle', 'Add this folder'),
-                      key: const Key('add-existing'),
-                      icon: sf('folder.badge.plus'),
-                      accent: true,
-                      onPressed: busy ? null : _addExisting,
-                    ),
-                  ),
-              ]),
-            ),
-        ]),
+    final caption = TextStyle(fontSize: Fonts.caption, color: Look.secondary(context));
+    final shownName = name.text.isEmpty ? L('<ad>', '<name>') : name.text;
+    final sep = home == null || parent.isNotEmpty ? '/' : '\\';
+    final rows = <Widget>[
+      Text(L('Proje ekle', 'Add a project'), style: TextStyle(fontSize: Fonts.title2, fontWeight: FontWeight.w700, color: Look.text(context))),
+      Seg<String>(
+        keyPrefix: 'add-kind',
+        width: double.infinity,
+        value: kind,
+        items: [('new', L('Yeni proje', 'New project')), ('existing', L('Var olan proje', 'Existing project'))],
+        onPick: (v) => setState(() {
+          kind = v;
+          error = '';
+          existing = '';
+        }),
       ),
-      actions: [
-        TextButton(onPressed: busy ? null : () => Navigator.pop(context), child: Text(L('Vazgeç', 'Cancel'))),
-        FilledButton(
-          key: const Key('add-confirm'),
-          onPressed: ready ? _add : null,
-          child: Text(busy ? L('Ekleniyor…', 'Adding…') : L('Ekle', 'Add')),
-        ),
+      if (!fresh) ...[
+        Row(children: [
+          Expanded(child: _field('project-folder', path, L('Klasör', 'Folder'))),
+          const SizedBox(width: 8),
+          MacButton(L('Seç…', 'Choose…'), key: const Key('pick-folder'), onPressed: _choose),
+        ]),
+        if (Platform.isWindows || onWindowsDrive(path.text))
+          Text(
+              onWindowsDrive(path.text)
+                  ? L("Bu klasör Windows diskinde: Flarmony orada çalışır ama git ve testler yavaşlar. Mümkünse projeyi Linux'taki ev klasörüne al.",
+                      "This folder is on the Windows disk: Flarmony works there, but git and the tests are slow. If you can, keep the project in Linux's home folder.")
+                  : L("Flarmony Windows'un içindeki Linux'ta (Ubuntu) çalışır; proje en iyi orada, Linux'taki ev klasöründe durur. Seçici oradan açılır.",
+                      "Flarmony runs in the Linux inside Windows (Ubuntu); a project is best kept there, in Linux's home folder. The picker opens there."),
+              key: const Key('windows-note'),
+              style: TextStyle(fontSize: Fonts.caption, color: onWindowsDrive(path.text) ? Look.orange(context) : Look.secondary(context))),
       ],
+      _field('project-name', name, L('Ad (a-z 0-9 _ -)', 'Name (a-z 0-9 _ -)')),
+      if (fresh)
+        Row(children: [
+          Expanded(
+            child: Text(L('Klasörü: $parentShown$sep$shownName', 'Its folder: $parentShown$sep$shownName'),
+                key: const Key('new-folder'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context))),
+          ),
+          const SizedBox(width: 8),
+          MacButton(L('Konumu değiştir…', 'Change the place…'), key: const Key('pick-parent'), onPressed: _chooseParent),
+        ]),
+      // 3.0.42: the folder and the name are enough; the rest has defaults and is rarely needed
+      Disclosure(
+        key: const Key('add-advanced'),
+        open: advanced,
+        onToggle: (v) => setState(() => advanced = v),
+        label: Text(L('Gelişmiş (genelde gerekmez)', 'Advanced (rarely needed)'), style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            PickerRow<int>(
+              title: L('Öncelik', 'Priority'),
+              popKey: const Key('add-prio'),
+              value: prio,
+              items: [(1, L('1 · öncelikli', '1 · priority')), (2, L('2 · normal', '2 · normal')), (3, L('3 · düşük', '3 · low'))],
+              onChanged: (v) => setState(() => prio = v),
+            ),
+            const SizedBox(height: 8),
+            _field('add-reports', reports, L('Rapor klasörü', 'Reports folder')),
+            const SizedBox(height: 8),
+            _field('add-emulator', emulator, L('Emülatör (AVD adı)', 'Emulator (AVD name)')),
+            const SizedBox(height: 8),
+            _field('add-simulator', simulator, L('Simülatör', 'Simulator')),
+            const SizedBox(height: 8),
+            _field('add-ports', ports, L('Portlar (ör. 58000-58010,8085)', 'Ports (e.g. 58000-58010,8085)')),
+            const SizedBox(height: 8),
+            _field('add-note', note, L('Not', 'Note')),
+          ]),
+        ),
+      ),
+      if (error.isNotEmpty)
+        ConstrainedBox(
+          key: const Key('add-error'),
+          constraints: const BoxConstraints(maxHeight: 90),
+          child: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SelectableText(error, style: TextStyle(fontSize: Fonts.caption, color: Look.red(context))),
+              if (existing.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                MacButton(L('Bu klasörü ekle', 'Add this folder'), key: const Key('add-existing'), onPressed: working ? null : _addExisting),
+              ],
+            ]),
+          ),
+        ),
+      Text(
+          fresh
+              ? L("Flarmony klasörü açar, git'i başlatır ve CLAUDE.md'yi yazar. Reviewer birkaç dakika içinde sana Sorular'da ne yapmak istediğini, kimin için ve hangi platformda sorar; ilk iş olarak projenin iskeletini önerir. Sen cevaplayana kadar hiçbir görev başlamaz.",
+                  "Flarmony makes the folder, starts git and writes CLAUDE.md. Within minutes the reviewer asks you in Questions what you want to build, for whom and on which platform, and proposes the project's skeleton as the first work. No task starts before you answer.")
+              : L("Ekleyince başka bir şey yapman gerekmez. CLAUDE.md yoksa Flarmony yazar; reviewer birkaç dakika içinde projeyi okur, CLAUDE.md'ye Flarmony bölümünü ekler ve sorularını Sorular'a koyar. Sen cevaplayana kadar hiçbir görev başlamaz.",
+                  'Once added there is nothing else to do. Flarmony writes CLAUDE.md if there is none; within minutes the reviewer reads the project, adds the Flarmony section to CLAUDE.md and puts its questions in Questions. No task starts before you answer.'),
+          style: caption),
+      Row(children: [
+        const Spacer(),
+        MacButton(L('Vazgeç', 'Cancel'), key: const Key('add-cancel'), onPressed: () => Navigator.pop(context)),
+        const SizedBox(width: 8),
+        MacButton(fresh ? L('Oluştur', 'Create') : L('Ekle', 'Add'),
+            key: const Key('add-confirm'), style: MacStyle.prominent, onPressed: working || !ready ? null : _add),
+      ]),
+    ];
+    return Dialog(
+      backgroundColor: Look.card(context),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
+      child: SizedBox(
+        width: 540,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < rows.length; i++) ...[if (i > 0) const SizedBox(height: 12), rows[i]],
+          ]),
+        ),
+      ),
     );
   }
 }

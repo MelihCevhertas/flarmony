@@ -6785,6 +6785,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.115: a terminal window from the app on every platform: session <p> open, term (test/t115.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t115.sh"
+# 3.0.117: the desktop app's project page and Proje ekle as on the Mac; project new --in as add --path (test/t117.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t117.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

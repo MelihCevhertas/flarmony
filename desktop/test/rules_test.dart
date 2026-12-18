@@ -150,7 +150,17 @@ void main() {
   Future<void> settingsTab(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('side-gamma'))); // a project's roles are on its page, Settings tab (3.0.112)
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('tab-3')));
+    await tester.tap(find.byKey(const Key('section-settings')));
+    await tester.pumpAndSettle();
+  }
+
+  /// The settings flarmony was told to change (the page itself reads `project args` and `project gate`).
+  Iterable<List<String>> sets(FakeCli cli) => cli.calls.where((c) => c.length > 1 && c[0] == 'project' && c[1] == 'set');
+
+  Future<void> tapShown(WidgetTester tester, Finder f) async {
+    await tester.ensureVisible(f);
+    await tester.pumpAndSettle();
+    await tester.tap(f);
     await tester.pumpAndSettle();
   }
 
@@ -160,18 +170,17 @@ void main() {
     await settingsTab(tester);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget, reason: 'Codex is found: no switch of its own any more');
     expect(find.byKey(const Key('reviewer-gamma')), findsNothing, reason: 'its reviewer is in the cloud: Claude only');
-    expect(find.text('Reviewer: Claude Code'), findsOneWidget);
+    expect(find.text('While the reviewer runs in the cloud, Claude does it. To choose another tool, the reviewer has to run on this Mac.'), findsOneWidget);
     expect(find.byKey(const Key('second-gamma')), findsOneWidget);
     expect(find.byKey(const Key('auditor-gamma')), findsOneWidget);
     expect(find.byKey(const Key('audit-gamma')), findsOneWidget, reason: 'an auditor: its share');
-    await tester.tap(find.byKey(const Key('executor-gamma')));
-    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('executor-gamma')));
     await tester.tap(find.text('Codex').last);
     await tester.pumpAndSettle();
-    expect(cli.count('project'), 0, reason: 'Codex asks first');
+    expect(sets(cli), isEmpty, reason: 'Codex asks first');
     await tester.tap(find.byKey(const Key('role-confirm')));
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'set', 'gamma', 'executor', 'codex']);
+    expect(sets(cli).single, ['project', 'set', 'gamma', 'executor', 'codex']);
   });
 
   uiTest('Claude Code as the second opinion and the auditor of a project on Codex; the AI tools in Settings (3.0.99)', (tester) async {
@@ -182,18 +191,16 @@ void main() {
     await open(tester, cli);
     await settingsTab(tester);
     expect(find.byKey(const Key('reviewer-gamma')), findsOneWidget, reason: 'its reviewer is on this machine');
-    expect(find.text("Flarmony cannot check Codex's steps before they run"), findsOneWidget);
+    expect(find.text('Codex is not logged in: this work does not start.'), findsOneWidget);
     expect(find.byKey(const Key('audit-gamma')), findsNothing, reason: 'no auditor: no share');
-    await tester.tap(find.byKey(const Key('second-gamma')));
-    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('second-gamma')));
     await tester.tap(find.text('Claude Code').last);
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'set', 'gamma', 'second', 'claude']);
-    await tester.tap(find.byKey(const Key('auditor-gamma')));
-    await tester.pumpAndSettle();
+    expect(sets(cli).single, ['project', 'set', 'gamma', 'second', 'claude']);
+    await tapShown(tester, find.byKey(const Key('auditor-gamma')));
     await tester.tap(find.text('Claude Code').last);
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').last, ['project', 'set', 'gamma', 'auditor', 'claude', '--model', 'default']);
+    expect(sets(cli).last, ['project', 'set', 'gamma', 'auditor', 'claude', '--model', 'default']);
     await tester.tap(find.byKey(const Key('page-5')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('motor-claude')), findsOneWidget);
@@ -209,12 +216,11 @@ void main() {
     ]));
     await open(tester, cli);
     await settingsTab(tester);
-    await tester.tap(find.byKey(const Key('executor-gamma')));
-    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('executor-gamma')));
     expect(find.text('Codex'), findsNothing, reason: 'Codex is not found here');
     await tester.tap(find.text('Antigravity CLI').last);
     await tester.pumpAndSettle();
-    expect(cli.calls.where((c) => c.first == 'project').single, ['project', 'set', 'gamma', 'executor', 'agy']);
+    expect(sets(cli).single, ['project', 'set', 'gamma', 'executor', 'agy']);
   });
 
   uiTest('a project on the Antigravity CLI whose guard is not proven: said, and Claude Code can be picked back', (tester) async {
@@ -224,7 +230,7 @@ void main() {
     ]));
     await open(tester, cli);
     await settingsTab(tester);
-    expect(find.text("Flarmony's check of Antigravity is not proven here: no work starts on it"), findsOneWidget);
+    expect(find.text("Flarmony's check of the Antigravity CLI is not proven on this version: no task starts (flarmony _agy-probe --again)."), findsOneWidget);
     expect(find.byKey(const Key('executor-gamma')), findsOneWidget);
   });
 

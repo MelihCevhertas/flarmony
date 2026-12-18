@@ -1,37 +1,27 @@
-// A project's own page as 3.0.112 drew it, on 3.0.115's model (D1c draws it as the Mac app does): its name, state and
-// what waits, then tabs: Genel (how it runs, "Şimdi başlat", its newest report, where it is), İşler (its queue and its
-// finished tasks), Sorular (its open questions, the same cards and rules as the questions page) and Ayarlar (which AI
-// tool does what, taking it out).
+// A project's own page as the Mac app draws it (macapp/Sources/ProjectScreen.swift; PLAN-FLUTTER D1c): its name, state
+// and what to do, then five tabs kept across projects (3.0.31): Genel (how it runs, its usage, its newest report), İşler
+// (tasks.dart), Sorular (its open, coming and answered questions), Reviewer ve testler (the reviewer's runs and word,
+// the test gate) and Ayarlar (project_settings.dart). A change that ends something running, a stop, a revert and taking
+// it out ask first.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'clock.dart';
 import 'data.dart';
-import 'icons.dart';
 import 'look.dart';
 import 'messages.dart';
 import 'model.dart';
-import 'pages.dart';
+import 'overview_projects.dart';
+import 'project_settings.dart';
 import 'questions.dart';
 import 'records.dart';
+import 'tasks.dart';
 import 'words.dart';
 
-String taskStatusWord(String s) => switch (s) {
-      'done' => L('bitti', 'done'),
-      'blocked' => L('takıldı', 'blocked'),
-      'partial' => L('yarım kaldı', 'unfinished'),
-      'failed' => L('düştü', 'failed'),
-      _ => s,
-    };
-
-String queueStateWord(String s) => switch (s) {
-      'running' => L('çalışıyor', 'running'),
-      'next' => L('sıradaki', 'next'),
-      'night' => L('gece', 'at night'),
-      'depends' => L('bekliyor', 'waiting'),
-      'writing' => L('yazılıyor', 'being written'),
-      _ => L('sırada', 'queued'),
-    };
+String get reviewerInfo => L(
+    'Reviewer her saat (gece iki saatte bir) bu projeye bakar. Boş tur: yapacak iş yokken hemen biten tur; neredeyse hiç limit harcamaz. Reviewer\'lar Claude\'un bulutunda çalıştığı için harcadıkları token bu Mac\'te görünmez: burada tur sayısı ve süre var, limitten payları en fazla Claude limitleri kartındaki "Diğer" kadardır.\n\nKabul: reviewer\'ın kabul ettiği ve geri çevirdiği görevler (geri çevrilen: eksik kaldı, testi geçmedi ya da düzeltme istendi). Oran ne kadar işin tuttuğunu gösterir.\n\nSorular: bu projeden gelen sorular, senin cevapların, 24 saat sonra varsayılanla cevaplananlar ve ortalama bekleme.',
+    'The reviewer looks at this project every hour (every two hours at night). Empty run: a run that ends at once because there is nothing to do; it spends almost no limit. Reviewers run in Claude\'s cloud, so their tokens do not show on this Mac: here are the run counts and times, and their share of the limit is at most "Other" on the Claude limits card.\n\nAccepted: the tasks the reviewer accepted and turned back (turned back: incomplete, failed its tests or a fix was asked for). The rate shows how much of the work held.\n\nQuestions: the questions from this project, your answers, the ones answered with the default after 24 hours and the average wait.');
 
 class ProjectPage extends StatefulWidget {
   const ProjectPage({super.key, required this.model, required this.project});
@@ -43,291 +33,506 @@ class ProjectPage extends StatefulWidget {
   State<ProjectPage> createState() => _ProjectPageState();
 }
 
-/// The tabs, as the prefs keep them ("projectSection": kept when another project is opened).
-const _sections = ['general', 'work', 'asks', 'settings'];
-
 class _ProjectPageState extends State<ProjectPage> {
-  late int tab = _sections.indexOf(widget.model.prefs.projectSection).clamp(0, 3);
-  bool loading = false;
-  bool showDone = false;
+  final flags = TextEditingController();
+  bool flagsLoaded = false;
+  bool advanced = false;
+  final gateCmd = TextEditingController();
+  bool gateLoaded = false;
+  final WorkView work = WorkView();
 
-  WorkInfo? get work => widget.model.work[widget.project];
-  List<TaskCost> get done => [...?widget.model.tasks[widget.project]]..sort((a, b) => b.end.compareTo(a.end));
+  Model get model => widget.model;
+  String get name => widget.project;
 
   @override
   void initState() {
     super.initState();
-    if (tab == 1) _loadWork();
-  }
-
-  Future<void> _loadWork() async {
-    setState(() => loading = true);
-    await widget.model.loadWork(widget.project);
-    if (!mounted) return;
-    setState(() => loading = false);
-  }
-
-  void _tab(int t) {
-    setState(() => tab = t);
-    widget.model.prefs.projectSection = _sections[t];
-    if (t == 1) _loadWork();
+    if (model.projects.any((p) => p.name == name)) {
+      _loadFlags();
+      _loadGate();
+      model.loadWork(name);
+    }
   }
 
   @override
+  void dispose() {
+    flags.dispose();
+    gateCmd.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFlags() async {
+    final t = await model.loadArgs(name);
+    if (!mounted) return;
+    setState(() {
+      flags.text = t;
+      flagsLoaded = true;
+    });
+  }
+
+  Future<void> _loadGate() async {
+    final t = await model.loadGate(name);
+    if (!mounted) return;
+    setState(() {
+      gateCmd.text = t;
+      gateLoaded = true;
+    });
+  }
+
+  /// The page's tab (3.0.31, the owner: one long page read like a web page): kept when another project is opened.
+  String get section => model.prefs.projectSection;
+
+  @override
   Widget build(BuildContext context) {
-    final m = widget.model;
-    final p = widget.project;
-    if (!m.projects.any((x) => x.name == p)) {
-      return Center(
-        child: Text(L('$p artık Flarmony\'de yok.', '$p is no longer in Flarmony.'), style: TextStyle(color: Look.secondary(context))),
-      );
+    ProjectItem? project;
+    for (final p in model.projects) {
+      if (p.name == name) project = p;
     }
-    final st = m.snap.state(p);
-    final asks = m.asks.where((a) => a.project == p && a.state == 'open' && !a.held).toList();
-    final Widget body = switch (tab) {
-      1 => _work(context),
-      2 => _questions(context, asks),
-      3 => _settings(context),
-      _ => _general(context),
+    if (project == null) return _none(context);
+    final st = model.snap.state(name);
+    final mode = model.snap.mode(name);
+    final Widget body = switch (section) {
+      'work' => _workPage(project),
+      'asks' => _asksPage(context),
+      'reviewer' => _reviewerPage(context),
+      'settings' => ProjectSettingsPage(model: model, project: project, onRemove: () => _confirmRemove(context)),
+      _ => _generalPage(context, st, mode),
     };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 0),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          PageHeader(
-            p,
-            leading: Dot(m.quotaColor(p), size: 12),
-            subtitle: st.detail,
-            trailing: SmallButton(L("Reviewer'a yaz", 'Write to the reviewer'),
-                key: Key('write-page-$p'), icon: sf('bubble.left'), onPressed: () => showMessagesSheet(context, m, p)),
-          ),
-          Row(children: [
-            StatusBadge(title: st.title, icon: st.icon, tone: st.tone),
-            const SizedBox(width: 8),
-            if (asks.isNotEmpty)
-              SmallButton(L('Cevapla', 'Answer'), key: Key('page-answer-$p'), accent: true, onPressed: () => _tab(2)),
-          ]),
-          const SizedBox(height: 14),
-          Seg<int>(
-            keyPrefix: 'tab',
-            value: tab,
-            items: [
-              (0, L('Genel', 'General')),
-              (1, L('İşler', 'Work')),
-              (2, asks.isEmpty ? L('Sorular', 'Questions') : L('Sorular (${asks.length})', 'Questions (${asks.length})')),
-              (3, L('Ayarlar', 'Settings')),
-            ],
-            onPick: _tab,
-          ),
-          const SizedBox(height: 14),
-        ]),
-      ),
-      Divider(height: 1, color: Look.line(context)),
+    return Column(key: Key('page-of-$name'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _header(context, project, st),
+      _sectionPicker(),
+      Divider(height: 1, thickness: 1, color: Look.line(context)),
       Expanded(child: body),
     ]);
   }
 
-  Widget _general(BuildContext context) {
-    final m = widget.model;
-    final p = widget.project;
-    final mode = m.snap.mode(p);
-    final run = m.snap.runs[p];
-    final pr = m.progress[p];
-    final proj = m.projects.firstWhere((x) => x.name == p);
-    final modes = <(String, String)>[
-      ('headless', modeName('headless')),
-      if (!Platform.isWindows || mode == 'interactive') ('interactive', modeName('interactive')),
-      ('off', modeName('off')),
-    ];
-    return ListView(padding: const EdgeInsets.fromLTRB(22, 18, 22, 90), children: [
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('Çalışma biçimi', 'How it runs'),
-              info: modeInfo,
-              trailing: Seg<String>(
-                keyPrefix: 'mode-$p',
-                value: mode,
-                items: modes,
-                onPick: (v) => m.setMode(p, v),
-              )),
-          Text(modeExplanation(mode, agent: m.snap.projSet[p]?.agent ?? 'claude'),
-              style: TextStyle(fontSize: Fonts.callout, color: Look.secondary(context))),
+  /// No project picked (or the picked one taken out).
+  Widget _none(BuildContext context) => Center(
+        key: const Key('no-project'),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.folder_outlined, size: 34, color: Look.secondary(context)),
           const SizedBox(height: 10),
+          Text(L('Soldaki listeden bir proje seç.', 'Pick a project from the list on the left.'), style: TextStyle(color: Look.secondary(context))),
+          const SizedBox(height: 10),
+          MacButton(L('Proje ekle', 'Add a project'), key: const Key('no-project-add'), icon: 'plus', onPressed: () => model.showAddProject = true),
+        ]),
+      );
+
+  // ---- the page's header and tabs
+
+  Widget _header(BuildContext context, ProjectItem project, ProjectState st) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Text(L('Son çalışma', 'Last run'), style: TextStyle(fontSize: 13, color: Look.text(context))),
-            const SizedBox(width: 12),
+            Dot(model.quotaColor(name), size: 12),
+            const SizedBox(width: 10),
+            // the name and its badge take the room, the button stays at the right edge
             Expanded(
-              child: Text(_runText(run),
-                  textAlign: TextAlign.end,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.5, color: Look.secondary(context))),
+              child: Row(children: [
+                Flexible(
+                  child: Text(name,
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.title2, fontWeight: FontWeight.w700, color: Look.text(context))),
+                ),
+                const SizedBox(width: 10),
+                StatusBadge(title: st.title, icon: st.icon, tone: st.tone),
+              ]),
             ),
+            const SizedBox(width: 10),
+            MacButton(L("Reviewer'a yaz", 'Write to the reviewer'),
+                key: Key('write-page-$name'), icon: 'bubble.left', onPressed: () => showMessagesSheet(context, model, name)),
           ]),
-          const SizedBox(height: 10),
-          SmallButton(L('Şimdi başlat', 'Start now'), key: Key('start-$p'), icon: sf('play.fill'), onPressed: () => m.runNow(p)),
+          const SizedBox(height: 8),
+          // never a fixed height here (3.0.58, the owner: letswork's page slid up): at most three lines, it wraps
+          Text(st.detail, key: const Key('project-detail'), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: Look.secondary(context))),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerLeft, child: PrimaryActions(model: model, project: project, state: st)),
         ]),
-      ),
-      const SizedBox(height: 14),
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('Son görev raporu', 'Newest task report')),
-          if (pr == null || pr.title.isEmpty)
-            Text(L('Henüz rapor yok.', 'No report yet.'), style: TextStyle(fontSize: 13, color: Look.secondary(context)))
-          else ...[
-            Text(pr.title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Look.text(context))),
-            Text([if (pr.status.isNotEmpty) pr.status, if (pr.age != null) agoText(pr.age), pr.file].where((x) => x.isNotEmpty).join(' · '),
-                style: TextStyle(fontSize: 11.5, color: Look.secondary(context))),
-            const SizedBox(height: 8),
-            for (final l in pr.lines)
-              Text(l, style: TextStyle(fontSize: 12, fontFamily: 'monospace', color: Look.text(context))),
+      );
+
+  Widget _sectionPicker() {
+    final asks = model.asks.where((a) => a.project == name);
+    final open = asks.where((a) => a.state == 'open' && !a.held).length;
+    final queued = (model.work[name] ?? WorkInfo()).queued.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Seg<String>(
+          keyPrefix: 'section',
+          value: const ['general', 'work', 'asks', 'reviewer', 'settings'].contains(section) ? section : 'general',
+          items: [
+            ('general', L('Genel', 'General')),
+            ('work', queued > 0 ? L('İşler ($queued)', 'Work ($queued)') : L('İşler', 'Work')),
+            ('asks', open > 0 ? L('Sorular ($open)', 'Questions ($open)') : L('Sorular', 'Questions')),
+            ('reviewer', L('Reviewer ve testler', 'Reviewer and tests')),
+            ('settings', L('Ayarlar', 'Settings')),
           ],
-        ]),
+          onPick: (v) => setState(() => model.prefs.projectSection = v),
+        ),
       ),
-      const SizedBox(height: 14),
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('Kayıt', 'Record')),
-          _row(context, L('Klasör', 'Folder'), proj.path),
-          _row(context, L('Öncelik', 'Priority'), proj.prio),
-          if (proj.note.isNotEmpty && proj.note != '-') _row(context, L('Not', 'Note'), proj.note),
-        ]),
-      ),
-    ]);
-  }
-
-  String _runText(RunInfo? r) {
-    if (r == null || r.state == 'none') return L('henüz yok', 'none yet');
-    if (r.state == 'running') return L('çalışıyor · ${fmtDur(r.age)}', 'running · ${fmtDur(r.age)}');
-    final ok = r.detail == 'rc=0';
-    return '${ok ? L('başarıyla bitti', 'ended well') : runResult(r.detail)}${r.age == null ? '' : ' · ${agoText(r.age)}'}';
-  }
-
-  Widget _row(BuildContext context, String k, String v) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(width: 120, child: Text(k, style: TextStyle(fontSize: 13, color: Look.text(context)))),
-          Expanded(child: SelectableText(v, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.5, color: Look.secondary(context)))),
-        ]),
-      );
-
-  Widget _work(BuildContext context) {
-    final w = work;
-    final queued = w?.queued ?? const <WorkItem>[];
-    return ListView(padding: const EdgeInsets.fromLTRB(22, 18, 22, 90), children: [
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('İşler', 'Work'),
-              trailing: SmallButton(L('Yenile', 'Refresh'), icon: sf('arrow.clockwise'), onPressed: loading ? null : _loadWork)),
-          Seg<bool>(
-            keyPrefix: 'work',
-            value: showDone,
-            items: [(false, L('Sıradaki (${queued.length})', 'Queued (${queued.length})')), (true, L('Biten (${done.length})', 'Done (${done.length})'))],
-            onPick: (v) => setState(() => showDone = v),
-          ),
-          const SizedBox(height: 10),
-          if (loading && w == null) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
-          if (!showDone && w != null && queued.isEmpty)
-            Text(L('Sırada görev yok; reviewer yeni iş verince burada görünür.', 'No task queued; new work shows here when the reviewer gives it.'),
-                style: TextStyle(fontSize: 13, color: Look.secondary(context))),
-          if (!showDone)
-            for (final q in queued)
-              _line(context, sf(q.state == 'running' ? 'play.circle' : 'clock'),
-                  q.state == 'running' ? Look.green(context) : Look.secondary(context), q.id, q.name, queueStateWord(q.state)),
-          if (showDone)
-            for (final t in done.take(100))
-              _line(
-                context,
-                sf(t.status == 'done' ? 'checkmark.circle.fill' : 'exclamationmark.circle'),
-                t.status == 'done' ? Look.green(context) : Look.orange(context),
-                t.task,
-                _doneName(w, t.task),
-                [
-                  taskStatusWord(t.status),
-                  fmtDur(t.end - t.start),
-                  clockText(t.end),
-                  if (t.outcome == 'accepted') L('kabul', 'accepted'),
-                  if (t.outcome == 'rejected') L('geri döndü', 'came back'),
-                ].join(' · '),
-              ),
-        ]),
-      ),
-    ]);
-  }
-
-  String _doneName(WorkInfo? w, String task) {
-    final d = w?.done[task];
-    return d == null ? '' : taskName(brief: d.brief, title: d.title, id: task);
-  }
-
-  Widget _line(BuildContext context, IconData icon, Color color, String id, String name, String detail) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(icon, size: 16, color: color),
-          const SizedBox(width: 8),
-          SizedBox(width: 90, child: Text(id, style: TextStyle(fontSize: Fonts.callout, fontWeight: FontWeight.w600, color: Look.blue(context)))),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (name.isNotEmpty) Text(name, style: TextStyle(fontSize: 12.5, color: Look.text(context))),
-              Text(detail, style: TextStyle(fontSize: 11.5, color: Look.secondary(context))),
-            ]),
-          ),
-        ]),
-      );
-
-  Widget _questions(BuildContext context, List<AskItem> asks) {
-    if (asks.isEmpty) {
-      return Center(child: Text(L('Bu projenin açık sorusu yok.', 'This project has no open question.'), style: TextStyle(color: Look.secondary(context))));
-    }
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 90),
-      children: [for (final a in asks) Padding(padding: const EdgeInsets.only(bottom: 12), child: AskCard(key: ValueKey(a.id), ask: a, model: widget.model))],
     );
   }
 
-  Widget _settings(BuildContext context) {
-    final m = widget.model;
-    final p = widget.project;
-    final roles = m.snap.projSet[p];
-    return ListView(padding: const EdgeInsets.fromLTRB(22, 18, 22, 90), children: [
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('Yapay zekâ araçları', 'AI tools'),
-              info: L("Görevleri hangi aracın yapacağı, reviewer'ı, riskli görevlerde ikinci görüşü ve denetimi kimin yapacağı. Flarmony'nin adımlarını önceden kontrol edemediği bir araç seçilince önce sorar.",
-                  'Which tool does the tasks, who reviews them, who gives a second opinion on risky tasks and who audits them. A tool whose steps Flarmony cannot check asks first.')),
-          if (roles == null)
-            Text(L('Araçlar okunamadı.', 'The tools could not be read.'), style: TextStyle(fontSize: 13, color: Look.secondary(context)))
-          else
-            RolesRow(model: m, project: p, roles: roles),
+  // ---- Genel
+
+  Widget _generalPage(BuildContext context, ProjectState st, String mode) {
+    final modes = <(String, String)>[
+      ('headless', L('Arka planda', 'In the background')),
+      // a session in a terminal needs one the app can open: macOS's Terminal, Windows Terminal through WSL; on a plain
+      // Linux desktop there is none (flarmony session open says "start it by hand"), so it is offered only if set
+      if (!Platform.isLinux || mode == 'interactive') ('interactive', L("Terminal'de", 'In Terminal')),
+      ('off', L('Kapalı', 'Off')),
+    ];
+    return ColumnsPage(
+      left: [
+        Panel(L('Çalışma biçimi', 'How it runs'), info: modeInfo, children: [
+          LabeledRow(
+            label: L('Nasıl çalışsın', 'How it runs'),
+            valueWidget: Seg<String>(keyPrefix: 'mode-$name', value: mode, items: modes, onPick: (v) => _requestMode(context, v, mode, st)),
+          ),
+          Text(modeExplanation(mode, agent: model.snap.projSet[name]?.agent ?? 'claude'),
+              style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+          if (mode == 'headless') ..._headlessRows(context) else if (mode == 'interactive') ..._interactiveRows(context),
         ]),
-      ),
-      const SizedBox(height: 14),
-      FlCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          CardTitle(L('Projeyi kaldır', 'Take the project out')),
-          Text(L("Flarmony bu projeyle çalışmayı bırakır; klasörü ve dosyaları yerinde kalır.", 'Flarmony stops working on it; its folder and files stay where they are.'),
-              style: TextStyle(fontSize: 12.5, color: Look.secondary(context))),
-          const SizedBox(height: 10),
-          SmallButton(L("Projeyi Flarmony'den kaldır…", 'Take it out of Flarmony…'), key: Key('remove-$p'), danger: true, onPressed: () => _remove(context)),
-        ]),
-      ),
-    ]);
+        Panel(L('Kullanım', 'Usage'), children: _usageRows(context)),
+      ],
+      right: [
+        Panel(L('Son görev raporu', 'Last task report'), children: _reportRows(context)),
+      ],
+    );
   }
 
-  Future<void> _remove(BuildContext context) async {
-    final p = widget.project;
-    final ok = await showDialog<bool>(
+  /// A change that ends something running asks first; the rest happens at once.
+  Future<void> _requestMode(BuildContext context, String next, String old, ProjectState st) async {
+    if (next == old) return;
+    final busy = st.code == 'working' || st.code == 'starting' || (model.snap.sessions[name]?.running ?? false);
+    if (!busy) {
+      await model.setMode(name, next);
+      return;
+    }
+    final ok = await _ask(
+      context,
+      key: 'mode-confirm',
+      title: L('Çalışma biçimi "${modeName(next)}" olsun mu?', 'Set how it runs to "${modeName(next)}"?'),
+      message: modeChangeWarning(old, next),
+      yes: L('Değiştir', 'Change'),
+    );
+    if (ok) await model.setMode(name, next);
+  }
+
+  static String modeChangeWarning(String old, String next) {
+    if (old == 'interactive') {
+      return L("Terminal'deki oturum ilk boş anında kapanır. Süren görev biter, yarıda kesilmez.", 'The session in Terminal closes at its first idle moment. The running task ends; it is not cut off.');
+    }
+    if (next == 'off') return L('Yeni görev başlamaz. Süren görev biter, yarıda kesilmez.', 'No new task starts. The running task ends; it is not cut off.');
+    return L('Süren görev biter, yarıda kesilmez; sonraki görevler yeni biçimle başlar.', 'The running task ends, it is not cut off; the next tasks start the new way.');
+  }
+
+  List<Widget> _headlessRows(BuildContext context) {
+    final run = model.snap.runs[name] ?? const RunInfo();
+    return [
+      LabeledRow(
+        label: L('Son çalışma', 'Last run'),
+        valueWidget: Text(runLine(run),
+            key: const Key('run-line'),
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: Fonts.body, color: run.state == 'ended' && run.detail != 'rc=0' ? Look.orange(context) : Look.secondary(context))),
+      ),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        MacButton(L('Şimdi başlat', 'Start now'), key: Key('start-$name'), onPressed: run.state == 'running' ? null : () => model.runNow(name)),
+        MacButton(L('Durdur…', 'Stop…'), key: Key('stop-$name'), onPressed: run.state != 'running' ? null : () => confirmStopRun(context, model, name)),
+        MacButton(L('Çalışma kaydını aç', 'Open the run log'), key: Key('runlog-$name'), onPressed: run.log.isEmpty ? null : () => model.openLog(run.log)),
+      ]),
+      Disclosure(
+        key: const Key('flags'),
+        open: advanced,
+        onToggle: (v) => setState(() => advanced = v),
+        label: Text(L('Gelişmiş: Claude komut seçenekleri', 'Advanced: Claude command options'), style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              Expanded(child: MacField(key: const Key('flags-field'), controller: flags, mono: true, hint: L('Claude komut seçenekleri', 'Claude command options'))),
+              const SizedBox(width: 8),
+              MacButton(L('Kaydet', 'Save'), key: const Key('flags-save'), onPressed: flagsLoaded ? () => model.saveArgs(name, flags.text) : null),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+                L('Her arka plan çalışmasında claude -p\'ye eklenir. Varsayılan: --permission-mode auto --permission-prompts none',
+                    'Added to claude -p in every background run. Default: --permission-mode auto --permission-prompts none'),
+                style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+          ]),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _interactiveRows(BuildContext context) {
+    final sess = model.snap.sessions[name] ?? const SessionInfo();
+    return [
+      LabeledRow(label: L('Terminal oturumu', 'Terminal session'), value: sessionLine(sess)),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        MacButton(L('Oturumu başlat', 'Start the session'), key: Key('session-start-$name'), onPressed: () => model.startExecutor(name)),
+        MacButton(L('Oturumu yenile', 'Restart the session'),
+            key: Key('session-restart-$name'),
+            onPressed: !sess.running || sess.pending.isNotEmpty ? null : () => model.restartSession(name),
+            help: L('İlk boş anında oturumu kapatır; aynı pencerede boş bağlamla yenisi açılır.', 'Closes the session at its first idle moment; a new one with an empty context opens in the same window.')),
+      ]),
+    ];
+  }
+
+  /// The project's tokens and its part of Claude's limits: the one place per project.
+  List<Widget> _usageRows(BuildContext context) {
+    final u = model.usage[name] ?? UsageInfo();
+    final sh = model.snap.shares[name] ?? const ShareInfo();
+    final c = u.context, at = u.contextAt;
+    return [
+      LabeledRow(
+          label: 'Token',
+          value: L('bugün ${fmtTok(u.today?.total ?? 0)} · 7 gün ${fmtTok(u.weekTotal)}', 'today ${fmtTok(u.today?.total ?? 0)} · 7 days ${fmtTok(u.weekTotal)}')),
+      LabeledRow(
+        labelWidget: titled(context, L('Claude limitinden payı', 'Its share of the Claude limit'), info: model.quotaInfoText),
+        value: quotaCardText(model.quota, name)?.replaceAll('Limit: ', '') ?? L('bu pencerede kullanım yok', 'no use in this window'),
+      ),
+      if (c != null && at != null)
+        LabeledRow(
+            label: L('Son oturumun bağlamı', "Last session's context"),
+            value: L('${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} önce', '${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} ago')),
+      LabeledRow(
+        labelWidget: titled(context, L('Haftalık pay sınırı', 'Weekly share limit'), info: shareInfo),
+        valueWidget: PopUp<int>(
+          key: Key('share-$name'),
+          value: sh.target ?? 0,
+          items: [for (final n in const [0, 10, 20, 30, 40, 50]) (n, n == 0 ? L('Sınır yok', 'No limit') : L('En fazla %$n', 'At most $n%'))],
+          onChanged: (v) => model.setShare(name, v == 0 ? null : v),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _reportRows(BuildContext context) {
+    final p = model.progress[name];
+    if (p == null || p.file.isEmpty || p.file == '-') {
+      return [Text(L('Henüz görev raporu yok.', 'No task report yet.'), style: TextStyle(color: Look.secondary(context)))];
+    }
+    final status = reportStatusOf(p, model.snap.state(name));
+    return [
+      Column(key: const Key('report'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(p.title, style: TextStyle(fontSize: Fonts.body, fontWeight: FontWeight.w700, color: Look.text(context))),
+        const SizedBox(height: 4),
+        Text(L('$status · ${fmtDur(p.age)} önce · ${p.file}', '$status · ${fmtDur(p.age)} ago · ${p.file}'),
+            style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+        for (final l in p.lines) ...[
+          const SizedBox(height: 4),
+          SelectableText(l, style: TextStyle(fontSize: Fonts.caption, fontFamily: 'monospace', color: Look.text(context))),
+        ],
+      ]),
+      Align(alignment: Alignment.centerLeft, child: MacButton(L('Raporu aç', 'Open the report'), key: Key('report-open-$name'), onPressed: () => model.openReport(name))),
+    ];
+  }
+
+  static String runLine(RunInfo r) => switch (r.state) {
+        'running' => L('sürüyor · ${fmtDur(r.age)}', 'running · ${fmtDur(r.age)}'),
+        'ended' => L('${fmtDur(r.age)} önce ${runResult(r.detail)}', '${runResult(r.detail)} ${fmtDur(r.age)} ago'),
+        _ => L('henüz yok; hazır bir görev olunca 2 dakika içinde başlar', 'none yet; it starts within 2 minutes once a task is ready'),
+      };
+
+  static String sessionLine(SessionInfo s) {
+    if (!s.running) return L('açık değil', 'not open');
+    var t = L('açık · ${fmtDur(s.age)}', 'open · ${fmtDur(s.age)}');
+    if (s.pending == 'restart') t += L(' · ilk boş anında yenilenecek', ' · restarts at its first idle moment');
+    if (s.pending == 'stop') t += L(' · ilk boş anında kapanacak', ' · closes at its first idle moment');
+    if (!s.ours) t += L(' · eski yolla açılmış: yenileyince yeni pencere açılır', ' · opened the old way: restarting opens a new window');
+    return t;
+  }
+
+  // ---- İşler
+
+  Widget _workPage(ProjectItem project) => SingleChildScrollView(
+        padding: const EdgeInsets.all(22),
+        child: Panel(L('İşler', 'Work'), info: workInfo, children: [
+          WorkRows(model: model, project: project, view: work, changed: () => setState(() {}), onRevert: (t) => _confirmRevert(context, t)),
+        ]),
+      );
+
+  Future<void> _confirmRevert(BuildContext context, TaskCost t) async {
+    final txt = model.work[name]?.done[t.task];
+    final n = taskName(brief: txt?.brief ?? '', title: txt?.title ?? '', id: t.task);
+    final shown = n == t.task ? '' : (n.length > 90 ? '${n.substring(0, 89)}…' : n);
+    final ok = await _ask(
+      context,
+      key: 'revert-confirm',
+      title: L('${t.task} geri alınsın mı?\n$shown', 'Revert ${t.task}?\n$shown'),
+      message: L(
+          "Reviewer, bu görevin commit'lerini (${t.from}..${t.to}) git revert ile geri alan bir görev yazar; geçmiş silinmez. Sonra gelen bir iş bunlara dayanıyorsa önce sana sorar.",
+          "The reviewer writes a task that reverts this task's commits (${t.from}..${t.to}) with git revert; history is not deleted. If later work depends on them, it asks you first."),
+      yes: L("Reviewer'dan geri almasını iste", 'Ask the reviewer to revert it'),
+    );
+    if (ok) await model.revert(name, t.task);
+  }
+
+  // ---- Sorular
+
+  /// This project's questions on its own page (3.0.31): the open ones, the ones that come later, the answered.
+  Widget _asksPage(BuildContext context) {
+    final list = model.asks.where((a) => a.project == name).toList();
+    final open = list.where((a) => a.state == 'open' && !a.held).toList();
+    final held = list.where((a) => a.held).toList();
+    final replied = list.where((a) => a.state == 'replied').toList();
+    final head = TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context));
+    final parts = <Widget>[
+      if (open.isEmpty) Text(L('$name projesinde açık soru yok.', 'No open question in $name.'), style: TextStyle(color: Look.secondary(context))),
+      for (final a in open) AskCard(key: ValueKey('ask-${a.id}'), model: model, ask: a),
+      if (held.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              L('Sonra gelecek (${held.length}): soru saatini bekliyor; istersen şimdi cevaplayabilirsin',
+                  'Coming later (${held.length}): waiting for the question time; you can answer them now if you like'),
+              style: head),
+        ),
+        for (final a in held) HeldAskRow(model: model, ask: a),
+      ],
+      if (replied.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(L("Cevapladıkların, reviewer'ın işlemesini bekliyor (${replied.length})", 'Answered by you, waiting for the reviewer (${replied.length})'), style: head),
+        ),
+        for (final a in replied) AskCard(key: ValueKey('ask-${a.id}'), model: model, ask: a),
+      ],
+    ];
+    return SingleChildScrollView(
+      key: const Key('project-asks'),
+      padding: const EdgeInsets.all(22),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        for (var i = 0; i < parts.length; i++) ...[if (i > 0) const SizedBox(height: 14), parts[i]],
+      ]),
+    );
+  }
+
+  // ---- Reviewer ve testler
+
+  Widget _reviewerPage(BuildContext context) => ColumnsPage(
+        left: [Panel('Reviewer', info: reviewerInfo, children: _reviewerRows(context))],
+        right: [Panel(L('Testler', 'Tests'), info: gateInfo, children: _gateRows(context))],
+      );
+
+  List<Widget> _reviewerRows(BuildContext context) {
+    final r = model.stats.reviewers[name] ?? const ReviewerStats();
+    final o = model.stats.outcomes[name] ?? const OutcomeStats();
+    final a = model.stats.asks[name] ?? AskFlow();
+    final Widget accepted;
+    if (o.accepted + o.rejected == 0) {
+      accepted = Text(
+          o.done7 > 0 ? L('${o.done7} görev bitti; reviewer henüz bir karar bildirmedi', '${o.done7} tasks done; the reviewer has not given a decision yet') : L('Henüz görev yok', 'No task yet'),
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)));
+    } else {
+      final rate = o.rate;
+      accepted = Text(
+          L('${o.done7} bitti · ${o.accepted} kabul · ${o.rejected} geri', '${o.done7} done · ${o.accepted} accepted · ${o.rejected} back') +
+              (rate == null ? '' : L(' (%$rate kabul)', ' ($rate% accepted)')),
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: Fonts.body, color: o.rejected > o.accepted ? Look.orange(context) : Look.text(context)));
+    }
+    return [
+      LabeledRow(
+          label: L('Son 24 saat', 'Last 24 hours'),
+          value: L('${r.runs24} tur · ${r.empty24} boş · ${fmtDur(r.min24 * 60)}', '${r.runs24} runs · ${r.empty24} empty · ${fmtDur(r.min24 * 60)}')),
+      LabeledRow(
+          label: L('Son 7 gün', 'Last 7 days'),
+          value: L('${r.runs7} tur · ${r.empty7} boş · ${fmtDur(r.min7 * 60)}', '${r.runs7} runs · ${r.empty7} empty · ${fmtDur(r.min7 * 60)}')),
+      LabeledRow(label: L('Kabul (7 gün)', 'Accepted (7 days)'), valueWidget: accepted),
+      LabeledRow(label: L('Sorular (7 gün)', 'Questions (7 days)'), value: askFlowText(a)),
+    ];
+  }
+
+  List<Widget> _gateRows(BuildContext context) {
+    final g = model.snap.gates[name] ?? const GateInfo();
+    return [
+      Row(children: [
+        Expanded(
+          child: MacField(
+              key: const Key('gate-field'),
+              controller: gateCmd,
+              mono: true,
+              hint: L('Her görevden sonra çalışacak komut (ör. flutter test)', 'Command to run after every task (e.g. flutter test)')),
+        ),
+        const SizedBox(width: 8),
+        MacButton(L('Kaydet', 'Save'), key: const Key('gate-save'), onPressed: gateLoaded ? () => model.setGate(name, gateCmd.text) : null),
+      ]),
+      if (g.command.isNotEmpty)
+        LabeledRow(
+          label: L('Son sonuç', 'Last result'),
+          valueWidget: Text(gateLine(g),
+              key: const Key('gate-line'),
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: Fonts.body, color: g.result == 'fail' ? Look.red(context) : Look.secondary(context))),
+        ),
+    ];
+  }
+
+  static String gateLine(GateInfo g) {
+    final t = g.task.isEmpty ? '' : '${g.task}: ';
+    return switch (g.result) {
+      'pass' => t + L('geçti', 'passed'),
+      'fail' => t + L("geçmedi, sıra reviewer'ı bekliyor", 'failed, the queue waits for the reviewer'),
+      'running' => t + L('çalışıyor', 'running'),
+      'due' => t + L('sırada', 'queued'),
+      'broken' => t + L('komut çalıştırılamadı (bulunamadı), sıra beklemedi', 'the command could not run (not found), the queue did not wait'),
+      'timeout' => t + L('20 dakikada bitmedi, durduruldu', 'did not end in 20 minutes, stopped'),
+      _ => L('henüz çalışmadı', 'not run yet'),
+    };
+  }
+
+  // ---- Ayarlar: taking it out
+
+  Future<void> _confirmRemove(BuildContext context) async {
+    final ok = await _ask(
+      context,
+      key: 'remove-confirm',
+      title: L("$name Flarmony'den kaldırılsın mı?", 'Remove $name from Flarmony?'),
+      message: L("Yalnız Flarmony'nin proje listesinden çıkar; proje klasörüne ve kurulum dosyalarına dokunulmaz.",
+          "It only leaves Flarmony's project list; the project folder and the setup files are not touched."),
+      yes: L('Kaldır', 'Remove'),
+      destructive: true,
+    );
+    if (ok) await model.removeProject(name);
+  }
+
+  /// The Mac's confirmation: a title, what it means, the action and "Vazgeç".
+  Future<bool> _ask(BuildContext context, {required String key, required String title, required String message, required String yes, bool destructive = false}) async {
+    final r = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text(L("$p Flarmony'den kaldırılsın mı?", 'Take $p out of Flarmony?')),
-        content: Text(L('Klasörü ve dosyaları silinmez.', 'Its folder and files are not deleted.')),
+        key: Key(key),
+        title: Text(title, style: const TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600)),
+        content: Text(message, style: const TextStyle(fontSize: Fonts.body)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L('Vazgeç', 'Cancel'))),
-          FilledButton(key: const Key('remove-confirm'), onPressed: () => Navigator.pop(c, true), child: Text(L('Kaldır', 'Take it out'))),
+          MacButton(L('Vazgeç', 'Cancel'), key: Key('$key-no'), onPressed: () => Navigator.pop(c, false)),
+          MacButton(yes, key: Key('$key-yes'), destructive: destructive, onPressed: () => Navigator.pop(c, true)),
         ],
       ),
     );
-    if (ok == true) await widget.model.removeProject(p);
+    return r == true;
   }
 }
 
-String agoText(int? seconds) => seconds == null ? '' : L('${fmtDur(seconds)} önce', '${fmtDur(seconds)} ago');
+/// A question Flarmony holds back for now (a question hour, the weekly cap): when it comes, and the card itself.
+class HeldAskRow extends StatelessWidget {
+  const HeldAskRow({super.key, required this.model, required this.ask});
+
+  final Model model;
+  final AskItem ask;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = ask.heldUntil;
+    final when = h == null ? '' : L(" · ${clockText(h)}'de gelecek", ' · comes at ${clockText(h)}');
+    return Column(key: Key('held-${ask.id}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text('${ask.project} · ${ask.qid}$when', style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+      const SizedBox(height: 4),
+      AskCard(model: model, ask: ask),
+    ]);
+  }
+}

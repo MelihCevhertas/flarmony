@@ -25,7 +25,7 @@ shellcheck -s bash -f gcc "$T/all.sh" > "$T/sc" 2>&1 || out=1
 # shellcheck disable=SC2016  # an awk program
 awk 'NR == FNR { f[$1] = $2; l[$1] = $3; next }
   { split($0, p, ":"); k = p[2]; if (k in f) { sub(/^[^:]*:[0-9]+:/, f[k] ":" l[k] ":"); print } else print }' "$T/map" "$T/sc"
-for f in "$R"/bin/flarmony-mnt "$R"/bin/cc-sched "$R"/bin/cc-sched-mnt "$R"/tools/*.sh "$R"/test/selftest.sh "$R"/test/run_tests.sh "$R"/test/t108.sh "$R"/test/t110.sh "$R"/test/t112.sh "$R"/test/t113.sh "$R"/test/t114.sh "$R"/test/t115.sh "$R"/windows/build.sh "$R"/windows/setup/setup-root.sh "$R"/windows/setup/setup-user.sh "$R"/install.sh "$R"/macapp/build.sh "$R"/macapp/install-app.sh "$R"/macapp/tests.sh; do
+for f in "$R"/bin/flarmony-mnt "$R"/bin/cc-sched "$R"/bin/cc-sched-mnt "$R"/tools/*.sh "$R"/test/selftest.sh "$R"/test/run_tests.sh "$R"/test/t108.sh "$R"/test/t110.sh "$R"/test/t112.sh "$R"/test/t113.sh "$R"/test/t114.sh "$R"/test/t115.sh "$R"/test/t117.sh "$R"/windows/build.sh "$R"/windows/setup/setup-root.sh "$R"/windows/setup/setup-user.sh "$R"/install.sh "$R"/macapp/build.sh "$R"/macapp/install-app.sh "$R"/macapp/tests.sh; do
   shellcheck -x -s bash -f gcc "$f" 2>&1 | sed "s#^$R/##"
   [ "${PIPESTATUS[0]}" = 0 ] || out=1
 done

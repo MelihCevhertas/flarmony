@@ -3,6 +3,19 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.117 — 18 December 2026
+Plan: the desktop app's project page and "Add a project", drawn as the Mac app draws them.
+- The header (its state, what to do, "Write to the reviewer") and five tabs kept across projects: General (how it runs,
+  a change that ends a run asked first, the last run or the terminal session, the usage, the last report), Work (the
+  queue with its badges, a menu and a drag to move a task; the finished tasks with their result, the reviewer's word,
+  their share of the limit, their diff and "Revert…"), Questions, Reviewer and tests, Settings (the AI tools, the
+  auditor with its model, the limits, the Codex score, the record, the setup files, taking it out).
+- "Add a project": new or existing, a new one's place can change, the advanced fields, flarmony's answer in the window;
+  on Windows the picker starts in Linux's home. A name from a folder turns spaces into "_", as on the Mac.
+- `flarmony project new --in` reads its folder as `project add --path` does (`~/…`, and on WSL `C:\…` and
+  `\\wsl.localhost\…`).
+- Popovers stay in the window; a narrow row of tabs shortens its words instead of running off.
+
 ## 3.0.116 — 18 December 2026
 Plan: the desktop app's overview, drawn as the Mac app draws it.
 - What waits on the owner: the number of urgent items, the card in the first one's colour; all clear, a green card with

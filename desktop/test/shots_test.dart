@@ -104,12 +104,18 @@ void main() {
           ('events', 3, 820.0),
           ('audit', 6, 820.0),
           ('settings', 5, 820.0),
+          // 3.0.117: each of the project page's tabs
           ('project', 1, 820.0),
+          ('project-work', 1, 1400.0),
+          ('project-asks', 1, 820.0),
+          ('project-reviewer', 1, 820.0),
+          ('project-settings', 1, 1700.0),
         ]) {
           tester.view.physicalSize = Size(1280, high);
           if (tab == 1) {
             if (first.isEmpty) continue;
             m.selectedProject = first;
+            m.prefs.projectSection = name == 'project' ? 'general' : name.substring('project-'.length);
           }
           m.tab = tab;
           await tester.pumpWidget(RepaintBoundary(key: shot, child: FlarmonyApp(model: m, autoStart: false, fontFamily: 'Arial')));

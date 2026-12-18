@@ -1,0 +1,209 @@
+// A project's page as the Mac app draws it (ProjectScreen.swift, Tasks.swift, Roles.swift, Audit.swift's project rows;
+// PLAN-FLUTTER D1c), through the window, and the diff's pieces (macapp/Tests/main.swift).
+import 'package:flarmony_desktop/src/app.dart';
+import 'package:flarmony_desktop/src/cli.dart';
+import 'package:flarmony_desktop/src/clock.dart';
+import 'package:flarmony_desktop/src/model.dart';
+import 'package:flarmony_desktop/src/tasks.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes.dart';
+
+const now = 1796083200 + 8 * 3600; // 2026-12-01 08:00 UTC
+
+Future<Model> page(WidgetTester tester, FakeCli cli, {String section = 'general'}) async {
+  final m = fakeModel(cli);
+  m.prefs.projectSection = section;
+  await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false));
+  await m.refresh();
+  await m.refreshUsage();
+  await tester.pumpAndSettle();
+  m.openProject('gamma');
+  await tester.pumpAndSettle();
+  return m;
+}
+
+/// Scrolled to the middle (a toast at the bottom, a popover under it), then tapped.
+Future<void> tapShown(WidgetTester tester, Finder f) async {
+  await Scrollable.ensureVisible(tester.element(f), alignment: 0.5);
+  await tester.pumpAndSettle();
+  await tester.tap(f);
+  await tester.pumpAndSettle();
+}
+
+Iterable<List<String>> calls(FakeCli cli, String first, [String? second]) =>
+    cli.calls.where((c) => c.first == first && (second == null || (c.length > 1 && c[1] == second)));
+
+void main() {
+  setUp(() => Clock.fixedNow = now);
+  tearDown(() => Clock.fixedNow = null);
+
+  uiTest('the header: its state, what to do, the five tabs; the tab is kept across projects (3.0.31)', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|failing|3||', 'run|gamma|ended|rc=1|60|/x/run.log', 'm|gamma|headless']));
+    final m = await page(tester, cli);
+    expect(find.byKey(const Key('page-of-gamma')), findsOneWidget);
+    expect(find.byKey(const Key('do-gamma-retry')), findsOneWidget, reason: "the card's buttons on the page too");
+    for (final s in ['general', 'work', 'asks', 'reviewer', 'settings']) {
+      expect(find.byKey(Key('section-$s')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const Key('section-reviewer')));
+    await tester.pumpAndSettle();
+    expect(m.prefs.projectSection, 'reviewer');
+    expect(find.text('Last 24 hours'), findsOneWidget);
+  });
+
+  uiTest('no project picked: the Mac\'s empty page with "Proje ekle"', (tester) async {
+    final m = fakeModel(FakeCli(snap()));
+    await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false));
+    await m.refresh();
+    m.tab = 1;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('no-project')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('no-project-add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('add-confirm')), findsOneWidget);
+  });
+
+  uiTest('Genel: the last run, a change of mode that ends something asks first, the Claude options kept', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|working|G3||', 'run|gamma|running|123|60|/x/run.log', 'm|gamma|headless']));
+    cli.answers['project args'] = const CliResult(0, '--permission-mode auto');
+    await page(tester, cli);
+    expect(find.text('running · 1 min'), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('mode-gamma-off')));
+    expect(find.byKey(const Key('mode-confirm')), findsOneWidget, reason: 'a task is running');
+    expect(find.text('No new task starts. The running task ends; it is not cut off.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mode-confirm-yes')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'mode').single, ['mode', 'gamma', 'off']);
+    await tapShown(tester, find.byKey(const Key('flags')));
+    final field = find.descendant(of: find.byKey(const Key('flags-field')), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field).controller!.text, '--permission-mode auto');
+    await tester.enterText(field, '--model opus');
+    await tapShown(tester, find.byKey(const Key('flags-save')));
+    expect(calls(cli, 'project', 'args').last, ['project', 'args', 'gamma', '--set', '--model opus']);
+  });
+
+  uiTest('Genel: in Terminal, the session and its two buttons; the usage and the weekly share', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|interactive', 'sess|gamma|running|99|600|1|']));
+    await page(tester, cli);
+    expect(find.text('open · 10 min'), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('session-restart-gamma')));
+    expect(calls(cli, 'session').single, ['session', 'gamma', 'restart']);
+    await tapShown(tester, find.byKey(const Key('share-gamma')));
+    await tester.tap(find.text('At most 20%').last);
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'pilot').single, ['pilot', 'share', 'gamma', '20']);
+  });
+
+  uiTest('İşler: the queue with its badges and menu, the finished tasks, a revert asked first, the diff', (tester) async {
+    final cli = FakeCli(snap(brief: ['m|gamma|headless']));
+    cli.answers['work'] = const CliResult(0, 'W|gamma|G4|running|1|Build it|Yapıyı kur|P2|-|-|-|-\n'
+        'W|gamma|G5|queued|2|Test it|Testleri yaz|P1|-|-|-|-\n'
+        'W|gamma|G6|depends|3|Ship it|Yayınla|P2|-|-|G5|-\n'
+        'F|gamma|G2|Fix the bug|Hatayı düzelt|-|-|Tests pass now');
+    cli.answers['tasks'] = const CliResult(0, 'C|gamma|G2|${now - 7200}|${now - 3600}|done|1.20|aaa111|bbb222|session|accepted');
+    cli.answers['diff'] = const CliResult(0, '# gamma G2\ndiff --git a/x b/x\n+added\n-removed');
+    await page(tester, cli, section: 'work');
+    expect(find.byKey(const Key('section-work')), findsOneWidget);
+    expect(find.text('Work (3)'), findsOneWidget);
+    expect(find.text('after G5'), findsOneWidget);
+    expect(find.text('acil'), findsOneWidget, reason: 'a P1 task');
+    expect(find.byKey(const Key('move-G4')), findsNothing, reason: 'the running one does not move');
+    await tapShown(tester, find.byKey(const Key('move-G6')));
+    await tester.tap(find.text('Move to the top').last);
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'queue').single, ['queue', 'move', 'gamma', 'G6', '1'], reason: 'its place after the running one');
+    await tapShown(tester, find.byKey(const Key('work-1')));
+    expect(find.byKey(const Key('done-G2')), findsOneWidget);
+    expect(find.text('kabul'), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('task-G2')));
+    expect(find.text('Hatayı düzelt'), findsOneWidget);
+    expect(find.text('Reviewer: Tests pass now'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('brief-diff-G2')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('diff')), findsOneWidget);
+    expect(find.text('4 lines'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('diff-close')));
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('revert-G2')));
+    expect(find.byKey(const Key('revert-confirm')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('revert-confirm-yes')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'revert').single, ['revert', 'gamma', 'G2']);
+    await tapShown(tester, find.byKey(const Key('done-older')));
+    expect(calls(cli, 'tasks').last, ['tasks', 'gamma', '--older']);
+  });
+
+  uiTest('Reviewer ve testler: the runs, the reviewer\'s word, the test command and its last result', (tester) async {
+    final cli = FakeCli(snap(brief: ['gate|gamma|fail|G3|flutter test']));
+    cli.answers['stats'] = const CliResult(0, 'R|gamma|5|2|30|20|8|120\nO|gamma|6|2|3');
+    cli.answers['project gate'] = const CliResult(0, 'flutter test');
+    await page(tester, cli, section: 'reviewer');
+    expect(find.text('5 runs · 2 empty · 30 min'), findsOneWidget);
+    expect(find.text('6 done · 2 accepted · 3 back (40% accepted)'), findsOneWidget);
+    expect(find.text('G3: failed, the queue waits for the reviewer'), findsOneWidget);
+    final field = find.descendant(of: find.byKey(const Key('gate-field')), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field).controller!.text, 'flutter test');
+    await tester.enterText(field, 'make test');
+    await tapShown(tester, find.byKey(const Key('gate-save')));
+    expect(calls(cli, 'project', 'gate').last, ['project', 'gate', 'gamma', '--set', 'make test']);
+  });
+
+  uiTest('Ayarlar: the limits, the Codex score, the record, taking it out asked first', (tester) async {
+    final cli = FakeCli(snap(brief: ['ps|gamma|-|9-18|0|claude|off|cloud|off|-|claude|5', 'pa|gamma|-|idle|-|81|6|${now - 86400}|/x/r.md|-|-']));
+    await page(tester, cli, section: 'settings');
+    expect(find.text('81/100'), findsOneWidget);
+    expect(find.text('at 85+: 6/9'), findsOneWidget);
+    expect(find.byKey(const Key('hours-from-gamma')), findsOneWidget, reason: 'its hours are set');
+    await tapShown(tester, find.byKey(const Key('cap-gamma')));
+    await tester.tap(find.text('5 a day').last);
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'project', 'set').last, ['project', 'set', 'gamma', 'cap', '5']);
+    await tapShown(tester, find.byKey(const Key('appraise-gamma')));
+    expect(calls(cli, 'appraise').single, ['appraise', 'request', '--project', 'gamma']);
+    await tester.pump(const Duration(seconds: 6)); // the success note at the bottom goes by itself, over the button
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('remove-gamma')));
+    expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('remove-confirm-yes')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'project', 'rm').single, ['project', 'rm', 'gamma']);
+  });
+
+  uiTest('Ayarlar: an auditor with its model, the share, the same tool doing the tasks said', (tester) async {
+    final cli = FakeCli(snap(
+      brief: ['ps|gamma|-|-|0|codex|off|cloud|codex|-|claude|10'],
+      motors: ['M|codex|Codex|/x/codex|in|-|no|executor reviewer second-opinion auditor appraisal|yes'],
+    ));
+    cli.answers['auditor'] = const CliResult(0, 'M|gpt-6.2-astra\nM|gpt-6.2-mini');
+    await page(tester, cli, section: 'settings');
+    expect(find.text("Codex also does this project's tasks: this is no outside look."), findsOneWidget);
+    expect(find.byKey(const Key('audit-gamma')), findsOneWidget);
+    await tapShown(tester, find.byKey(const Key('auditor-models-gamma')));
+    await tester.tap(find.text('gpt-6.2-astra').last);
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('auditor-save-gamma')));
+    expect(calls(cli, 'project', 'set').last, ['project', 'set', 'gamma', 'auditor', 'codex', '--model', 'gpt-6.2-astra']);
+  });
+
+  uiTest('Sorular: the open ones, the ones that come later with their hour', (tester) async {
+    final held = 'A|gamma|Q7|2026-12-05|G1|open|Later?|w|A) x|A|||||-|${now + 3600}';
+    await page(tester, FakeCli(snap(asks: [askLine('Q1'), held])), section: 'asks');
+    expect(find.text('Questions (1)'), findsOneWidget);
+    expect(find.byKey(const Key('held-gamma/Q7')), findsOneWidget);
+    expect(find.textContaining('Coming later (1)'), findsOneWidget);
+  });
+
+  test('diff: added, removed, hunk and file lines apart; a long one in pieces of 800, no line lost (3.0.43)', () {
+    final one = diffChunks('diff --git a/x b/x\n+added\n-removed\n@@ -1 +1 @@\n context').single;
+    expect(one.map((r) => r.text).join(), 'diff --git a/x b/x\n+added\n-removed\n@@ -1 +1 @@\n context');
+    expect(one.map((r) => r.kind), [DiffKind.bold, DiffKind.added, DiffKind.removed, DiffKind.hunk, DiffKind.plain]);
+    final long = [for (var i = 1; i <= 2001; i++) '+l$i'].join('\n');
+    final pieces = diffChunks('diff --git a/x b/x\n$long');
+    expect(pieces.length, 3);
+    expect(pieces.map((p) => p.map((r) => r.text).join()).join('\n').split('\n').length, 2002);
+    final head = diffChunks('- abc123 a commit subject\n- def456 another').single;
+    expect(head.every((r) => r.kind == DiffKind.plain), isTrue, reason: 'the commit list above the first file is not removals');
+  });
+}

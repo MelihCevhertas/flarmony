@@ -463,6 +463,10 @@ extension ModelActions on Model {
           : L('$project: Codex $days günde bir, gece puanlayacak.', '$project: Codex scores it every $days days, at night.'));
 
   /// flarmony appraise request --project <p> (3.0.74): one appraisal, when no other runs.
+  /// The models Codex offers here (`flarmony auditor models`, M|name records): the auditor's "Seç" menu.
+  Future<List<String>> auditorModels() async =>
+      [for (final f in records((await cli.run(['auditor', 'models'])).out)) if (at(f, 0) == 'M') at(f, 1)];
+
   Future<void> requestProjectAppraisal(String project) => act(['appraise', 'request', '--project', project],
       success: L('$project: Codex puanlaması istendi; başka puanlama yoksa sıradaki kontrolde başlar.',
           '$project: Codex appraisal requested; it starts at the next check when no other appraisal runs.'));

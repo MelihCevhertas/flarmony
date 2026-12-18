@@ -301,7 +301,8 @@ cmd_project() {
       shift 2; v="${NEW_PROJECT_DIR:-$HOME}"
       # shellcheck disable=SC2088  # a literal ~ in policy.conf, made the home folder here
       case "$v" in "~") v="$HOME" ;; "~/"*) v="$HOME/${v#\~/}" ;; esac
-      if [ "${1:-}" = --in ]; then [ -n "${2:-}" ] || die "project new: --in needs a folder"; v="$2"; shift 2; fi
+      # --in as add's --path reads it (3.0.117: the Windows app's "Konumu değiştir…" gives \\wsl.localhost\…)
+      if [ "${1:-}" = --in ]; then [ -n "${2:-}" ] || die "project new: --in needs a folder"; v="$(plat_path_in "$2")"; shift 2; fi
       [ -d "$v" ] || die "--in: '$v' is not a folder"
       v="$(cd "$v" && pwd)"   # an absolute path is registered (3.0.43: --in . registered a relative one)
       for bak in "$@"; do [ "$bak" = --path ] && die "project new makes its own folder: no --path (an existing folder: flarmony project add)"; done
