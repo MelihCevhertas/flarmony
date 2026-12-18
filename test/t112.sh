@@ -55,5 +55,5 @@ check "… Ekle picks a folder (flutter.dev's file_selector)" 0 'getDirectoryPat
 check "… at a version range, as the other plugins"         0 '^  file_selector: \^1\.0\.3$' cat "$D12/pubspec.yaml"
 check "… its answer stays in its window: tested"           0 'what flarmony says stays in the window' cat "$D12/test/add_test.dart"
 check "… brief's codes in words: tested"                   0 'not "Makine: health claude"' cat "$D12/test/add_test.dart"
-check "… a tool nothing here needs: no tick: tested"       0 'a dash, not a tick' cat "$D12/test/add_test.dart"
+check "… a tool nothing here needs: no tick: tested"       0 'not installed and not needed here: no warning' cat "$D12/test/add_test.dart"
 absent "… the model never changes the page"                'page *=|HomeState' cat "$D12/lib/src/model.dart"

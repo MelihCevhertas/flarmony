@@ -6,7 +6,7 @@ import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/look.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/overview.dart';
-import 'package:flarmony_desktop/src/pages.dart';
+import 'package:flarmony_desktop/src/settings_page.dart';
 import 'package:flarmony_desktop/src/records.dart';
 import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/material.dart';
@@ -145,11 +145,11 @@ void main() {
         contains('Flarmony is not installed on this computer'));
   });
 
-  test('a tool not installed and not needed here: a dash, not a tick; one needed and missing: a warning', () {
+  test('a tool not installed and not needed here: no warning; one needed and missing: a warning (3.0.112, 3.0.119)', () {
     final m = MotorInfo.parse('M|agy|Antigravity CLI||missing|-|no|executor|no\n'
         'M|claude|Claude Code||missing|-|yes|executor|yes\n'
         'M|codex|Codex|/x/codex|in|-|no|executor|yes\n');
-    expect(m.map(motorIcon), ['minus.circle', 'exclamationmark.triangle', 'checkmark.circle']);
+    expect(m.map(motorWarns), [false, true, false]);
   });
 
   test('brief: the budget, the running tasks, a project\'s run and settings', () {

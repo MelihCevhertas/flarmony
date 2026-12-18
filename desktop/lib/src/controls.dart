@@ -220,7 +220,7 @@ class MacSwitch extends StatelessWidget {
 
 /// A macOS checkbox and its words (SwiftUI's Toggle outside a card's row: in a popover, on a sheet).
 class MacCheckbox extends StatelessWidget {
-  const MacCheckbox({super.key, required this.label, required this.value, required this.onChanged, this.enabled = true, this.boxKey});
+  const MacCheckbox({super.key, required this.label, required this.value, required this.onChanged, this.enabled = true, this.boxKey, this.expand = true});
 
   final String label;
   final bool value;
@@ -228,13 +228,16 @@ class MacCheckbox extends StatelessWidget {
   final bool enabled;
   final Key? boxKey;
 
+  /// Its words take the row's room (a card's row); false: as wide as its words (a page header's controls, 3.0.119).
+  final bool expand;
+
   @override
   Widget build(BuildContext context) {
     final on = value && enabled;
     return InkWell(
       key: boxKey,
       onTap: enabled ? () => onChanged(!value) : null,
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      child: Row(mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Container(
           width: 14,
           height: 14,
@@ -247,7 +250,10 @@ class MacCheckbox extends StatelessWidget {
           child: value ? Icon(Icons.check, size: 11, color: enabled ? Colors.white : Look.tertiary(context)) : null,
         ),
         const SizedBox(width: 6),
-        Expanded(child: Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context)))),
+        if (expand)
+          Expanded(child: Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context))))
+        else
+          Text(label, style: TextStyle(fontSize: Fonts.body, color: enabled ? Look.text(context) : Look.tertiary(context))),
       ]),
     );
   }

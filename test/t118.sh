@@ -6,7 +6,7 @@
 echo "== 3.0.118: the timeline and the questions as on the Mac"
 D18="$ROOT/desktop/lib/src"
 check "desktop: the timeline has its own file, the old placeholder is gone" 0 "^class TimelinePage extends StatefulWidget" cat "$D18/timeline.dart"
-absent "… pages.dart has no timeline any more"              "TimelinePage|timeline-later" cat "$D18/pages.dart"
+ok "… no other file has a timeline page any more"           '[ "$(grep -l "^class TimelinePage" "$D18"/*.dart | wc -l | tr -d " ")" = 1 ]'
 check "… its range: 6 hours to 3 days, read again at once"  0 "\(72, L\('3 gün', '3 days'\)\)" cat "$D18/timeline.dart"
 check "… read every minute only while the window is seen (3.0.108)" 0 "if \(model\.presence == Presence\.window\) model\.loadTimeline\(\);" cat "$D18/timeline.dart"
 ok "… drawn by the app itself, no chart package (3.0.103)"   '! grep -qE "^ *(fl_chart|charts_flutter|syncfusion|graphic):" "$ROOT/desktop/pubspec.yaml"'

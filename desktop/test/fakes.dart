@@ -35,6 +35,12 @@ class FakeHost extends Host {
   final Set<String> files = {};
   final List<String> opened = [];
 
+  /// The files' text the app reads (an audit pick's summary and reasons); others read as missing.
+  final Map<String, String> texts = {};
+
+  @override
+  Future<String?> read(String path) async => texts[path];
+
   @override
   Future<String> stamp(List<String> paths) async => [for (final p in paths) '$p|${marks[p] ?? '-'}'].join('\n');
 

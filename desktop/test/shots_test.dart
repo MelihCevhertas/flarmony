@@ -104,6 +104,7 @@ void main() {
           ('questions', 2, 820.0),
           ('events', 3, 820.0),
           ('audit', 6, 820.0),
+          ('audit-long', 6, 1800.0), // 3.0.119: the picks, the auditors, the month, how it works
           ('settings', 5, 820.0),
           // 3.0.117: each of the project page's tabs
           ('project', 1, 820.0),

@@ -5310,7 +5310,7 @@ check "CI runs the core's tests on Linux and macOS (3.0.102)" 0 'os: \[ubuntu-la
 check "… with /bin/bash, on release tags"                  0 'run: /bin/bash test/run_tests\.sh' cat "$ROOT/.github/workflows/tests.yml"
 check "… not in a private copy"                           0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/tests.yml"
 # 3.0.81 (W4): the other pages and the owner's decisions of the Mac app (the UIDEC list), each with its widget test
-check "desktop W4: projects, events, the weekly audit, settings" 0 'class AuditPage' cat "$ROOT/desktop/lib/src/pages.dart"
+check "desktop W4: projects, events, the weekly audit, settings" 0 'class AuditPage' cat "$ROOT/desktop/lib/src/audit.dart"
 check "… Cevapla on a project opens its questions: tested" 0 'Cevapla on a project opens that project' cat "$ROOT/desktop/test/rules_test.dart"
 check "… the Ekle word and the audit page: tested"        0 'the sidebar: "Ekle" as a word, the weekly audit its own page' cat "$ROOT/desktop/test/rules_test.dart"
 check "… one wait line per project: tested"               0 'what waits on the owner: one line per project' cat "$ROOT/desktop/test/rules_test.dart"
@@ -5354,8 +5354,8 @@ done <<EOF
 $UIDEC
 EOF
 ok "Deniz's app decisions are in place (lost:${UILOST:- none})"  '[ -z "$UILOST" ]'
-# 3.0.115 (PLAN-FLUTTER D1a): the same decisions in the Flutter app, where its pages have them so far (the timeline's
-# legend since D2a, 3.0.118; the lessons box comes with D2b)
+# 3.0.115 (PLAN-FLUTTER D1a): the same decisions in the Flutter app (the timeline's legend since D2a, 3.0.118; the
+# lessons box since D2b, 3.0.119)
 DUIDEC='app.dart|Text\(L\(.Ekle., .Add.\),|the sidebar Add button shows the word "Ekle" (26 Nov, 2.4.6)
 overview_projects.dart|model\.openAsks\(p\)|Cevapla on a project card opens that project'"'"'s questions (29 Nov 09:33)
 model_actions.dart|prefs\.asksFilter = p;|the questions page opens filtered (29 Nov 09:33)
@@ -5364,7 +5364,8 @@ overview.dart|Key\(.wait-lines.\)|the overview counts what waits per project in 
 app.dart|6 => AuditPage\(model: model\)|the weekly audit has its own page in the sidebar (30 Nov 00:04)
 app.dart|AskNoticeView\(model: model\)|a question that comes in shows a notice over the page (2 Dec 22:05)
 questions.dart|Key\(.questions-header.\)|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)
-timeline.dart|LegendToggle\(model: model, entry: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)'
+timeline.dart|LegendToggle\(model: model, entry: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)
+events.dart|^ *LessonsBox\(model: model\),$|the lessons box stays on the events page, mended (12 Dec 19:06)'
 DLOST=""
 while IFS='|' read -r f re why; do
   grep -qE "$re" "$ROOT/desktop/lib/src/$f" || DLOST="$DLOST; $why"
@@ -6792,6 +6793,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.118: the desktop app's timeline and questions as on the Mac (test/t118.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t118.sh"
+# 3.0.119: the desktop app's events, audit and settings as on the Mac (test/t119.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t119.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

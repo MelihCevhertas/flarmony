@@ -3,6 +3,16 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.119 — 18 December 2026
+Plan: the desktop app's events, audit and settings, drawn as the Mac app draws them.
+- Events: every line in words, with its icon and tone (every event Flarmony writes has words; a test checks it), the
+  project from the event itself, the checks hidden unless asked for, a project filter, "Watch in Terminal". The
+  lessons across projects above them, with a ceiling on their height.
+- Audit: the picks of the last 7 days with who rated them, the auditor's reasons and the reviewer's summary, the owner's
+  rating raised; each project's auditor with a way to its Settings tab; the last 30 days; how it works.
+- Settings: the app (language, appearance; the notification, the start at login and the WSL distribution on Windows
+  and Linux), the AI tools, the pilot, the machine check and the question hours, Flarmony itself.
+
 ## 3.0.118 — 18 December 2026
 Plan: the desktop app's timeline and questions, drawn as the Mac app draws them.
 - The timeline: its range (6 hours to 3 days), five numbers, the projects' lanes (tasks in the project's colour, faded

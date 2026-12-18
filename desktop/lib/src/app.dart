@@ -8,16 +8,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'add_project.dart';
+import 'audit.dart';
 import 'cli.dart';
+import 'events.dart';
 import 'guide.dart';
 import 'icons.dart';
 import 'look.dart';
 import 'model.dart';
 import 'overview.dart';
-import 'pages.dart';
 import 'project_page.dart';
 import 'questions.dart';
 import 'records.dart';
+import 'settings_page.dart';
 import 'timeline.dart';
 import 'words.dart';
 

@@ -1,11 +1,12 @@
 // The Mac app's tests (macapp/Tests/main.swift), on the Flutter app's parsers, words and model: what flarmony itself
 // printed during test/run_tests.sh (FLARMONY_CONTRACT_OUT, one file per command; the tests that read them are skipped
-// without it), then the logic. The parts for the screens that come later (the events' words, the diff sheet, the
-// settings' move from the old id) are ported with them (PLAN-FLUTTER D1c, D2b, D3).
+// without it), then the logic. The events' words came with D2b (3.0.119); the settings' move from the old id comes
+// with D3.
 import 'dart:io';
 
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/data.dart';
+import 'package:flarmony_desktop/src/event_words.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/presence.dart';
 import 'package:flarmony_desktop/src/records.dart';
@@ -454,6 +455,19 @@ void main() {
     final e = records(fixture('events')).where((f) => at(f, 0) == 'e').toList();
     expect(e.length > 20 && e.every((f) => at(f, 1).isNotEmpty && at(f, 2).isNotEmpty), isTrue);
     expect(e.any((f) => at(f, 2).startsWith('DRILL-PASSED ')), isTrue);
+  }, skip: skip);
+
+  test('events (3.0.3): every event flarmony writes has words in the app, never the raw line', () {
+    final names = fixture('event-names').split('\n').where((n) => n.isNotEmpty).toList();
+    final raw = names.where((n) {
+      final e = HumanEvent.from(EventItem(0, '', '$n project=p task=T1 q=Q1'));
+      return e.text == e.raw || e.text.isEmpty;
+    }).toList();
+    expect(names.length >= 100 && raw.isEmpty, isTrue, reason: 'raw: ${raw.join(', ')}');
+    final s = HumanEvent.from(const EventItem(0, '', 'QUEUE-HELD project=p after=T1 reason=secret q=Q4'));
+    expect(s.text.contains('gizli bilgi') && s.text.contains('Q4') && s.tone == Tone.bad, isTrue, reason: 'a queue held by a secret, in red');
+    final a = HumanEvent.from(const EventItem(0, '', 'ATTENTION level=red project=p kind=secret value=Q4'));
+    expect(a.text.startsWith('dikkat: ') && a.tone == Tone.bad, isTrue, reason: 'an attention alert in words');
   }, skip: skip);
 
   test("language (3.0.31, 3.0.71): Turkish unless English is picked; the owner's ASK_LANG; the zone; decimals", () {
