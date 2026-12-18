@@ -1,6 +1,6 @@
-// The other pages as 3.0.112 drew them, on 3.0.115's model (PLAN-FLUTTER: D2a the timeline, D2b events, audit and
-// settings as the Mac app draws them): Zaman çizgisi (its place, until D2a), Olaylar, Denetim (its own page, the owner
-// 30 Nov), Ayarlar. A project's own things (its state, its runs, its roles) are on its own page (project_page.dart).
+// The other pages as 3.0.112 drew them, on 3.0.115's model (PLAN-FLUTTER: D2b draws events, audit and settings as the
+// Mac app does): Olaylar, Denetim (its own page, the owner 30 Nov), Ayarlar. A project's own things (its state, its
+// runs, its roles) are on its own page (project_page.dart).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,23 +10,6 @@ import 'look.dart';
 import 'model.dart';
 import 'records.dart';
 import 'words.dart';
-
-/// The timeline's place in the sidebar; the chart comes in D2a (3.0.118).
-class TimelinePage extends StatelessWidget {
-  const TimelinePage({super.key, required this.model});
-
-  final Model model;
-
-  @override
-  Widget build(BuildContext context) => ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 90), children: [
-        PageHeader(L('Zaman çizgisi', 'Timeline')),
-        FlCard(
-          key: const Key('timeline-later'),
-          child: Text(L('Zaman çizgisinin çizimi bu uygulamaya sıradaki sürümlerde gelir; o zamana kadar Olaylar sayfası ne olduğunu sırasıyla gösterir.',
-              'The timeline chart comes to this app in the next releases; until then the Events page shows what happened, in order.')),
-        ),
-      ]);
-}
 
 class EventsPage extends StatelessWidget {
   const EventsPage({super.key, required this.model});

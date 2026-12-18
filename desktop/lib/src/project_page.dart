@@ -517,22 +517,3 @@ class _ProjectPageState extends State<ProjectPage> {
     return r == true;
   }
 }
-
-/// A question Flarmony holds back for now (a question hour, the weekly cap): when it comes, and the card itself.
-class HeldAskRow extends StatelessWidget {
-  const HeldAskRow({super.key, required this.model, required this.ask});
-
-  final Model model;
-  final AskItem ask;
-
-  @override
-  Widget build(BuildContext context) {
-    final h = ask.heldUntil;
-    final when = h == null ? '' : L(" · ${clockText(h)}'de gelecek", ' · comes at ${clockText(h)}');
-    return Column(key: Key('held-${ask.id}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${ask.project} · ${ask.qid}$when', style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
-      const SizedBox(height: 4),
-      AskCard(model: model, ask: ask),
-    ]);
-  }
-}

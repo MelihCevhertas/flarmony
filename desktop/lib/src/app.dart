@@ -18,6 +18,7 @@ import 'pages.dart';
 import 'project_page.dart';
 import 'questions.dart';
 import 'records.dart';
+import 'timeline.dart';
 import 'words.dart';
 
 class FlarmonyApp extends StatefulWidget {

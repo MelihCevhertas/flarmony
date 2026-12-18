@@ -3,6 +3,17 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.118 — 18 December 2026
+Plan: the desktop app's timeline and questions, drawn as the Mac app draws them.
+- The timeline: its range (6 hours to 3 days), five numbers, the projects' lanes (tasks in the project's colour, faded
+  when left unfinished, the heavy step and the wait for it, reviewer runs, markers, "now") and the Claude limits as two
+  stepped lines. Drawn by the app itself, no chart package; read every minute while the window is seen.
+- Its legends hide what they name: a click hides or shows, ⌥-click (Alt on Windows and Linux) leaves only that one; the
+  last project and the last limit line stay.
+- The questions: the project tabs, one group a project under "All", the week's question flow, the held and the
+  answered questions in their own sections, the question the overview opened scrolled to and outlined. In the light
+  look the options and the answer box now stand out from the white card.
+
 ## 3.0.117 — 18 December 2026
 Plan: the desktop app's project page and "Add a project", drawn as the Mac app draws them.
 - The header (its state, what to do, "Write to the reviewer") and five tabs kept across projects: General (how it runs,

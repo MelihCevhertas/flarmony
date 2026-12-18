@@ -30,9 +30,12 @@ String L(String tr, String en) => machineWords(Lang.english ? en : tr, Lang.engl
 final _macWord = RegExp(r"\bMac(?! mini)('(?:teki|te|in|i|e|s))?");
 final _sentenceStart = RegExp(r'(^|[.!?]\s+|\n\s*)$');
 
-/// "Mac" off macOS: "bilgisayar" with its Turkish case, "computer" in English; at a sentence's start in capitals.
-String machineWords(String s, bool english) {
-  if (Lang.mac || !s.contains('Mac')) return s;
+/// "Mac" off macOS: "bilgisayar" with its Turkish case, "computer" in English; at a sentence's start in capitals. The
+/// Option key's ⌥ is Alt there (3.0.118: the timeline legend's ⌥-click).
+String machineWords(String text, bool english) {
+  if (Lang.mac) return text;
+  final s = text.replaceAll('⌥', 'Alt');
+  if (!s.contains('Mac')) return s;
   return s.replaceAllMapped(_macWord, (m) {
     final suffix = m.group(1) ?? '';
     final w = english

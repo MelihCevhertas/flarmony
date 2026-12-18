@@ -100,6 +100,7 @@ void main() {
           ('overview', 0, 820.0),
           ('overview-long', 0, 2600.0),
           ('timeline', 4, 820.0),
+          ('timeline-long', 4, 1300.0), // 3.0.118: the limits under the lanes
           ('questions', 2, 820.0),
           ('events', 3, 820.0),
           ('audit', 6, 820.0),

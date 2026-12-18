@@ -5355,7 +5355,7 @@ $UIDEC
 EOF
 ok "Deniz's app decisions are in place (lost:${UILOST:- none})"  '[ -z "$UILOST" ]'
 # 3.0.115 (PLAN-FLUTTER D1a): the same decisions in the Flutter app, where its pages have them so far (the timeline's
-# legend comes with D2a, the lessons box with D2b)
+# legend since D2a, 3.0.118; the lessons box comes with D2b)
 DUIDEC='app.dart|Text\(L\(.Ekle., .Add.\),|the sidebar Add button shows the word "Ekle" (26 Nov, 2.4.6)
 overview_projects.dart|model\.openAsks\(p\)|Cevapla on a project card opens that project'"'"'s questions (29 Nov 09:33)
 model_actions.dart|prefs\.asksFilter = p;|the questions page opens filtered (29 Nov 09:33)
@@ -5363,7 +5363,8 @@ questions.dart|pickOption\(text\.text, o, opts\)|an option only fills the answer
 overview.dart|Key\(.wait-lines.\)|the overview counts what waits per project in one line (30 Nov 00:04)
 app.dart|6 => AuditPage\(model: model\)|the weekly audit has its own page in the sidebar (30 Nov 00:04)
 app.dart|AskNoticeView\(model: model\)|a question that comes in shows a notice over the page (2 Dec 22:05)
-questions.dart|Key\(.questions-header.\)|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)'
+questions.dart|Key\(.questions-header.\)|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)
+timeline.dart|LegendToggle\(model: model, entry: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)'
 DLOST=""
 while IFS='|' read -r f re why; do
   grep -qE "$re" "$ROOT/desktop/lib/src/$f" || DLOST="$DLOST; $why"
@@ -6788,6 +6789,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.117: the desktop app's project page and Proje ekle as on the Mac; project new --in as add --path (test/t117.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t117.sh"
+# 3.0.118: the desktop app's timeline and questions as on the Mac (test/t118.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t118.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

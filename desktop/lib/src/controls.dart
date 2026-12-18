@@ -88,7 +88,19 @@ class SmallButton extends StatelessWidget {
 
 /// A macOS text field (SwiftUI's TextField with the rounded border): its placeholder in grey, monospaced if asked.
 class MacField extends StatelessWidget {
-  const MacField({super.key, required this.controller, this.hint = '', this.mono = false, this.onChanged, this.onSubmitted, this.enabled = true});
+  const MacField({
+    super.key,
+    required this.controller,
+    this.hint = '',
+    this.mono = false,
+    this.onChanged,
+    this.onSubmitted,
+    this.enabled = true,
+    this.minLines = 1,
+    this.maxLines = 1,
+    this.focusNode,
+    this.fieldKey,
+  });
 
   final TextEditingController controller;
   final String hint;
@@ -97,11 +109,23 @@ class MacField extends StatelessWidget {
   final void Function(String v)? onSubmitted;
   final bool enabled;
 
+  /// A field that grows with its text (SwiftUI's TextField(axis: .vertical) with .lineLimit(min...max)).
+  final int minLines;
+  final int maxLines;
+  final FocusNode? focusNode;
+
+  /// The TextField's own key (a test reads its controller by it).
+  final Key? fieldKey;
+
   @override
   Widget build(BuildContext context) {
     OutlineInputBorder edge(Color c) => OutlineInputBorder(borderRadius: const BorderRadius.all(Radius.circular(5)), borderSide: BorderSide(color: c));
     return TextField(
+      key: fieldKey,
       controller: controller,
+      focusNode: focusNode,
+      minLines: minLines,
+      maxLines: maxLines,
       enabled: enabled,
       onChanged: onChanged,
       onSubmitted: onSubmitted,

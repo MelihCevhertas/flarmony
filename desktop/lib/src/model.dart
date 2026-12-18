@@ -501,6 +501,13 @@ class Model extends ChangeNotifier {
 
   void clearMessage() => notify('');
 
+  /// The timeline's range (TimelineView.swift's picker): read again at once.
+  void setTimelineHours(int hours) {
+    timelineHours = hours;
+    notifyListeners();
+    loadTimeline();
+  }
+
   Future<void> loadTimeline() async {
     if (_timelineBusy) return;
     _timelineBusy = true;
