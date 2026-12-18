@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Flarmony (PLAN-FLUTTER D3, ADR 0016): no App Sandbox. The app runs /bin/bash ~/flarmony/bin/flarmony and reads
+     ~/.flarmony-state and the projects' report folders, as the Swift app does; a sandboxed app can do neither. -->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+</dict>
+</plist>

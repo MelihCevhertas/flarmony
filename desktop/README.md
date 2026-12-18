@@ -1,4 +1,4 @@
-# Flarmony desktop (Windows and Linux)
+# Flarmony desktop (macOS, Windows and Linux)
 
 The Flutter app of Flarmony for Windows (the core runs in WSL 2) and Linux: the overview, the questions, the projects
 (each with its AI tools, audit, appraisal and limits), the events, the audit and the settings, with a tray icon and
@@ -8,14 +8,20 @@ Linux machine yet (`.github/workflows/desktop.yml` builds it on both for each re
 `flarmony asks answer`.
 
 Building needs, on Windows, Visual Studio with "Desktop development with C++"; on Linux `ninja-build`, `libgtk-3-dev`,
-`libayatana-appindicator3-dev` (the tray) and `libnotify-dev` (notifications). The platform folders (`windows/`,
-`linux/`, `macos/`) are generated, not kept:
+`libayatana-appindicator3-dev` (the tray) and `libnotify-dev` (notifications). The platform folders `windows/` and
+`linux/` are generated, not kept:
 
 ```sh
-flutter create --platforms=windows,linux,macos --project-name flarmony_desktop --org com.letsworktr .
+flutter create --platforms=windows,linux --project-name flarmony_desktop --org com.letsworktr .
 flutter test
-flutter run -d windows     # or linux, macos
+flutter run -d windows     # or linux
 ```
+
+On macOS (Flutter, Xcode and CocoaPods), `macos/` keeps only Flarmony's own files: the window and its channel, the app
+delegate, the entitlements without the App Sandbox, the name and bundle id, the icon. `build-macos.sh` makes the rest
+of the project in a copy with `flutter create --platforms=macos` and builds "Flarmony Flutter.app" beside the Swift
+app: `bash build-macos.sh --out DIR`, or `flarmony app flutter` (the dispatch builds it into `~/Applications` and keeps
+it at the live release).
 
 On Linux, before building: the generated `linux/CMakeLists.txt` turns every warning into an error, and a newer
 `libayatana-appindicator` (Ubuntu 26.04's) marks a call of the tray plugin deprecated. Keep those warnings:

@@ -5,6 +5,7 @@ import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/event_words.dart';
+import 'package:flarmony_desktop/src/events.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/records.dart';
 import 'package:flarmony_desktop/src/words.dart';
@@ -80,6 +81,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('D1 done (1 min)'), findsOneWidget);
     expect(find.text('background run started'), findsNothing);
+  });
+
+  uiTest("Flarmony's own events: the project column says Flarmony (3.0.121)", (tester) async {
+    await events(tester, FakeCli(withEvents(['DEPLOY sha=abc from=def version=3.0.121 selftest=x', 'RUN-START project=gamma'])));
+    final own = find.ancestor(of: find.text('Flarmony 3.0.121 went live'), matching: find.byType(EventRow));
+    expect(find.descendant(of: own, matching: find.text('Flarmony')), findsOneWidget);
+    final run = find.ancestor(of: find.text('background run started'), matching: find.byType(EventRow));
+    expect(find.descendant(of: run, matching: find.text('gamma')), findsOneWidget);
+    expect(find.descendant(of: run, matching: find.text('Flarmony')), findsNothing);
   });
 
   uiTest('Watch in Terminal: the live status or the event log', (tester) async {

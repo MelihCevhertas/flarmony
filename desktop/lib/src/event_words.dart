@@ -425,6 +425,15 @@ class HumanEvent {
         return ('exclamationmark.triangle', L('uygulama hâlâ kapalı (deneme ${v('try')}/3)', 'the app is still closed (try ${v('try')}/3)'), Tone.warn);
       case 'APP-UPDATE-FAILED' || 'APP-UPDATE-TIMEOUT':
         return ('exclamationmark.triangle', L('uygulama güncellenemedi; eski hali çalışıyor (~/flarmony/macapp/build.sh)', 'the app could not be updated; the old one runs (~/flarmony/macapp/build.sh)'), Tone.warn);
+      case 'FLUTTER-APP-START': // 3.0.120 (PLAN-FLUTTER D3): the Flutter app beside the Swift one
+        return ('hammer', L('Flutter uygulaması ${v('version')} sürümüyle derleniyor (Flarmony Flutter)', 'the Flutter app is being built at ${v('version')} (Flarmony Flutter)'), Tone.calm);
+      case 'FLUTTER-APP-UPDATED':
+        if (v('open') == 'no') {
+          return ('exclamationmark.triangle', L('Flutter uygulaması kuruldu: ${v('version')}, ama açılamadı', 'the Flutter app was built: ${v('version')}, but it did not open'), Tone.warn);
+        }
+        return ('checkmark.app', L('Flutter uygulaması kuruldu: ${v('version')} (${v('sha')})', 'the Flutter app was built: ${v('version')} (${v('sha')})'), Tone.good);
+      case 'FLUTTER-APP-FAILED' || 'FLUTTER-APP-TIMEOUT':
+        return ('exclamationmark.triangle', L('Flutter uygulaması derlenemedi; Flarmony.app etkilenmedi', 'the Flutter app could not be built; Flarmony.app is not touched'), Tone.warn);
       case 'APPRAISE-FAILED' || 'APPRAISE-TIMEOUT' || 'APPRAISE-REFUSED':
         final who = project ? '${v('project')}: ' : ''; // a project's (3.0.74)
         final why = v('reason').isEmpty ? v('after') : v('reason');

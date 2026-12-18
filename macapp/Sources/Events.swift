@@ -237,6 +237,13 @@ struct HumanEvent: Identifiable {
             return ("exclamationmark.triangle", L("uygulama hâlâ kapalı (deneme \(v("try"))/3)", "the app is still closed (try \(v("try"))/3)"), .warn)
         case "APP-UPDATE-FAILED", "APP-UPDATE-TIMEOUT":
             return ("exclamationmark.triangle", L("uygulama güncellenemedi; eski hali çalışıyor (~/flarmony/macapp/build.sh)", "the app could not be updated; the old one runs (~/flarmony/macapp/build.sh)"), .warn)
+        case "FLUTTER-APP-START":   // 3.0.120 (PLAN-FLUTTER D3): the Flutter app beside this one
+            return ("hammer", L("Flutter uygulaması \(v("version")) sürümüyle derleniyor (Flarmony Flutter)", "the Flutter app is being built at \(v("version")) (Flarmony Flutter)"), .calm)
+        case "FLUTTER-APP-UPDATED":
+            if v("open") == "no" { return ("exclamationmark.triangle", L("Flutter uygulaması kuruldu: \(v("version")), ama açılamadı", "the Flutter app was built: \(v("version")), but it did not open"), .warn) }
+            return ("checkmark.app", L("Flutter uygulaması kuruldu: \(v("version")) (\(v("sha")))", "the Flutter app was built: \(v("version")) (\(v("sha")))"), .good)
+        case "FLUTTER-APP-FAILED", "FLUTTER-APP-TIMEOUT":
+            return ("exclamationmark.triangle", L("Flutter uygulaması derlenemedi; Flarmony.app etkilenmedi", "the Flutter app could not be built; Flarmony.app is not touched"), .warn)
         case "APPRAISE-FAILED", "APPRAISE-TIMEOUT", "APPRAISE-REFUSED":
             let who = v("project").isEmpty ? "" : "\(v("project")): "   // a project's (3.0.74)
             return ("text.magnifyingglass", who + L("Codex puanlaması olmadı (\(v("reason").isEmpty ? v("after") : v("reason")))", "Codex appraisal failed (\(v("reason").isEmpty ? v("after") : v("reason")))"), .warn)
@@ -387,8 +394,12 @@ struct EventsTab: View {
                             .frame(width: 110, alignment: .leading)
                             .lineLimit(1)
                     } else {
-                        Text("")
-                            .frame(width: 110)
+                        // Flarmony's own events (a release, its tests, the backup, the app, sleep, the limits) belong
+                        // to no project: the column says so (3.0.121, the owner 18 Dec 19:49)
+                        Text("Flarmony")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .frame(width: 110, alignment: .leading)
                     }
                     Text(e.text)
                         .lineLimit(2)

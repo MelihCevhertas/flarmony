@@ -104,7 +104,8 @@ String clockText(int epoch) {
   final d = zoned(epoch);
   final hm = '${two(d.hour)}:${two(d.minute)}';
   if (localDay(epoch) == localDay()) return hm;
-  if (epoch - nowEpoch() < 6 * 86400) return '${(Lang.english ? _enDays : _trDays)[d.weekday - 1]} $hm';
+  // within six days, before or after (3.0.121: a past day was always within, and a task of 10 days ago read "Pzt")
+  if ((epoch - nowEpoch()).abs() < 6 * 86400) return '${(Lang.english ? _enDays : _trDays)[d.weekday - 1]} $hm';
   return '${two(d.day)}.${two(d.month)} $hm';
 }
 

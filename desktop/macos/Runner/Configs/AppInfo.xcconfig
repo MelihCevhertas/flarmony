@@ -1,0 +1,14 @@
+// Application-level settings for the Runner target.
+//
+// Flarmony (PLAN-FLUTTER D3, ADR 0016): the Flutter app's own name and bundle id beside the Swift app
+// (com.letsworktr.flarmony, ~/Applications/Flarmony.app) until the owner switches to it (D4). desktop/build-macos.sh
+// installs it as "Flarmony Flutter.app"; its process is FlarmonyFlutter.
+
+// The application's name. By default this is also the title of the Flutter window.
+PRODUCT_NAME = FlarmonyFlutter
+
+// The application's bundle identifier
+PRODUCT_BUNDLE_IDENTIFIER = com.letsworktr.flarmony.flutter
+
+// The copyright displayed in application information
+PRODUCT_COPYRIGHT = MIT License

@@ -178,9 +178,101 @@ app_status() {  # one line for doctor, health and `flarmony app`: where the owne
     echo "stale: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s) since over 15 minutes: is the dispatch running? ~/flarmony/macapp/build.sh"
   else echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): the next dispatch builds it"; fi
 }
-cmd_app() {  # app [status]
+cmd_app() {  # app [status] | app flutter
   case "${1:-status}" in
-    status) printf 'APP %s\n' "$(app_status)" ;;
-    *) die "app: status (the dispatch keeps $OWNER_NAME's Flarmony.app at the live release; APP_UPDATE=off: by hand)" ;;
+    status) printf 'APP %s\n' "$(app_status)"; printf 'FLUTTER-APP %s\n' "$(fapp_status)" ;;
+    flutter)
+      mkdir -p "$(app_dir)"; : > "$(app_dir)/flutter.request"
+      echo "REQUESTED (the next dispatch builds \"Flarmony Flutter\" beside Flarmony.app, in ~/Applications; flarmony app status)" ;;
+    *) die "app: status | flutter (the dispatch keeps $OWNER_NAME's Flarmony.app at the live release, and Flarmony Flutter.app once asked for; APP_UPDATE=off: by hand)" ;;
   esac
+}
+
+# ---- the Flutter app beside it (3.0.120, PLAN-FLUTTER D3): "Flarmony Flutter.app" in ~/Applications, built from
+# desktop/ by desktop/build-macos.sh with its own name and bundle id, so Flarmony.app stays as it is until the owner
+# switches (D4). `flarmony app flutter` asks for it: the next dispatch builds it and puts it there, not opened (an app
+# that comes to the front takes the keyboard from the one the owner types in: the owner opens it). From then on each
+# release that changed it (its version or its commit differs from the live tree's) builds it again, as
+# Flarmony.app is (FLUTTER-APP-START, -UPDATED, -FAILED, -TIMEOUT): opened again if it was running. One the owner
+# removed stays removed (only a new `app flutter` brings it back); a failed build is not tried again for the same
+# release. Building it takes Flutter, Xcode and CocoaPods, and a few minutes.
+FAPP_MAX_MIN=30
+
+fapp_behind() {  # the Flutter app was built from another release than the live one: "<its version> <its commit>"
+  local v c s
+  v="$(plat_fapp_field CFBundleShortVersionString)"; [ -n "$v" ] || return 1
+  c="$(plat_fapp_field FlarmonyCommit)"; s="$(release_sha)"
+  if [ "$v" != "$VERSION" ] || { [ -n "$c" ] && [ -n "$s" ] && [ "$c" != "$s" ]; } || [ -z "$c" ]; then
+    printf '%s %s\n' "$v" "${c:--}"; return 0
+  fi
+  return 1
+}
+
+fapp_tend() {  # dispatch: build the Flutter app when it was asked for, or when the live release changed it
+  local d pid id was want build why
+  [ "$(plat_os)" = macos ] || return 0
+  [ "$APP_UPDATE" = on ] || return 0
+  d="$(app_dir)"
+  pid="$(kv_get "$d/flutter.current" pid 2>/dev/null)"; id="$(kv_get "$d/flutter.current" id 2>/dev/null)"
+  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
+    if [ "$(age "$d/flutter.current")" -gt $(( FAPP_MAX_MIN * 60 )) ]; then
+      kill_tree "$pid"; log_ev FLUTTER-APP-TIMEOUT "id=$id after=${FAPP_MAX_MIN}m"; rm -f "$d/flutter.current"
+    fi
+    return 0
+  fi
+  [ -f "$d/flutter.current" ] && { fapp_ended "$id" lost; return 0; }   # it ended without telling (a restart)
+  build="${FLARMONY_FAPP_BUILD:-$ROOT/desktop/build-macos.sh}"
+  [ -f "$build" ] || return 0
+  want="$VERSION $(release_sha)"
+  if [ -f "$d/flutter.request" ]; then
+    rm -f "$d/flutter.request"; why=request
+    was="$(fapp_behind)" || was="- -"
+  elif [ -d "$(plat_fapp)" ]; then
+    was="$(fapp_behind)" || return 0
+    [ "$(head -n 1 "$d/flutter.tried" 2>/dev/null)" = "$want" ] && return 0   # this release's build failed once
+    why=update
+  else return 0; fi
+  mkdir -p "$d"; printf '%s\n' "$want" > "$d/flutter.tried"
+  id="$(date -u +%Y%m%dT%H%M%SZ)-$(new_token)"
+  # shellcheck disable=SC2016  # the inner script expands its own variables
+  FL_SH="$build" FL_DIR="$(dirname "$(plat_fapp)")" FL_SELF="$SELF" FL_ID="$id" \
+    nohup /bin/bash -c '/bin/bash "$FL_SH" --install "$FL_DIR"; "$FL_SELF" _fapp-ended "$FL_ID" "$?"' > "$d/flutter-$id.log" 2>&1 < /dev/null &
+  printf 'pid=%s\nid=%s\nfrom=%s\n' "$!" "$id" "$was" > "$d/flutter.current"
+  log_ev FLUTTER-APP-START "id=$id version=$VERSION sha=$(release_sha) why=$why from=$(clean "${was% *}") from_sha=$(clean "${was#* }")"
+}
+
+fapp_ended() {  # fapp_ended <id> <exit status|lost>: the log line first, then the "building" mark goes
+  local id="$1" rc="$2" d op
+  d="$(app_dir)"
+  # open= yes (it was running and runs again), no (it was running and did not open again), - (it was not running)
+  op=-; grep -q -E '^(re)?opened: ' "$d/flutter-$id.log" 2>/dev/null && op=yes
+  grep -q -E '^not (re)?opened: ' "$d/flutter-$id.log" 2>/dev/null && op=no
+  if [ "$rc" = 0 ] && [ -n "$(plat_fapp_field CFBundleShortVersionString)" ] && ! fapp_behind > /dev/null; then
+    log_ev FLUTTER-APP-UPDATED "id=$id version=$VERSION sha=$(release_sha) open=$op"; rm -f "$d/flutter.tried"
+  else
+    log_ev FLUTTER-APP-FAILED "id=$id rc=$(clean "$rc") reason=$(clean "$(grep -m 1 -E 'error:|error •|not found' "$d/flutter-$id.log" 2>/dev/null | cut -c1-120)")"
+  fi
+  [ "$(kv_get "$d/flutter.current" id 2>/dev/null)" = "$id" ] && rm -f "$d/flutter.current"
+  return 0
+}
+
+cmd_fapp_ended() {  # _fapp-ended <id> <exit status>
+  case "${1:-}" in ""|*[!A-Za-z0-9_-]*) die "usage: flarmony _fapp-ended <id> <exit status>" ;; esac
+  fapp_ended "$1" "${2:-}"
+}
+
+fapp_status() {  # one line for `flarmony app status`: the Flutter app against the live release
+  local v c
+  v="$(plat_fapp_field CFBundleShortVersionString)"
+  if [ -f "$(app_dir)/flutter.current" ]; then echo "building: Flarmony Flutter ${v:+$v → }$VERSION (the dispatch is building it)"; return 0; fi
+  if [ -z "$v" ]; then
+    if [ -f "$(app_dir)/flutter.request" ]; then echo "asked: the next dispatch builds Flarmony Flutter"
+    else echo "none: no Flarmony Flutter.app (flarmony app flutter builds it beside Flarmony.app)"; fi
+    return 0
+  fi
+  c="$(plat_fapp_field FlarmonyCommit)"
+  if ! fapp_behind > /dev/null; then echo "current: $v (${c:-no commit}), the live release"
+  elif grep -E ' FLUTTER-APP-(START|UPDATED|FAILED|TIMEOUT) ' "$LOG" 2>/dev/null | tail -n 1 | grep -q -E ' FLUTTER-APP-(FAILED|TIMEOUT) '; then
+    echo "failed: $v (${c:-no commit}), the live release is $VERSION ($(release_sha)): the build failed (~/.flarmony-state/app/flutter-*.log)"
+  else echo "behind: $v (${c:-no commit}), the live release is $VERSION ($(release_sha)): the next dispatch builds it"; fi
 }

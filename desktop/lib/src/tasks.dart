@@ -330,25 +330,29 @@ class DoneTaskRow extends StatelessWidget {
         finished: true,
       ),
       const SizedBox(width: 10),
-      Flexible(
-        child: Text('${reportStatus(t.status)} · ${fmtDur(t.end - t.start)} · ${clockText(t.end)}',
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: caption),
-      ),
-      if (t.outcome == 'accepted') ...[
-        const SizedBox(width: 10),
-        Tooltip(
-          message: L('Reviewer bu görevi kabul etti.', 'The reviewer accepted this task.'),
-          child: _label(sf('checkmark.seal'), 'kabul', Look.green(context)),
+      // the left part takes the free space, so the cost and "Geri al…" stand at the right edge, one under the other
+      // (3.0.121, the owner 18 Dec 19:49: they sat mid-row, each row elsewhere; a Flexible beside a Spacer halves it)
+      Expanded(
+          child: Row(children: [
+        Flexible(
+          child: Text('${reportStatus(t.status)} · ${fmtDur(t.end - t.start)} · ${clockText(t.end)}',
+              maxLines: 1, overflow: TextOverflow.ellipsis, style: caption),
         ),
-      ] else if (t.outcome == 'rejected') ...[
-        const SizedBox(width: 10),
-        Tooltip(
-          message: L('Reviewer bu görevi kabul etmedi: eksik kaldı, testi geçmedi ya da düzeltme istendi.',
-              'The reviewer did not accept this task: it was incomplete, failed its tests or a fix was asked for.'),
-          child: _label(sf('arrow.uturn.backward.circle'), L('geri döndü', 'came back'), Look.orange(context)),
-        ),
-      ],
-      const Spacer(),
+        if (t.outcome == 'accepted') ...[
+          const SizedBox(width: 10),
+          Tooltip(
+            message: L('Reviewer bu görevi kabul etti.', 'The reviewer accepted this task.'),
+            child: _label(sf('checkmark.seal'), 'kabul', Look.green(context)),
+          ),
+        ] else if (t.outcome == 'rejected') ...[
+          const SizedBox(width: 10),
+          Tooltip(
+            message: L('Reviewer bu görevi kabul etmedi: eksik kaldı, testi geçmedi ya da düzeltme istendi.',
+                'The reviewer did not accept this task: it was incomplete, failed its tests or a fix was asked for.'),
+            child: _label(sf('arrow.uturn.backward.circle'), L('geri döndü', 'came back'), Look.orange(context)),
+          ),
+        ],
+      ])),
       const SizedBox(width: 6),
       // older than 8 days (3.0.33): listed for its commits and reason; its cost is no longer read
       if (t.method == 'old')
@@ -365,14 +369,19 @@ class DoneTaskRow extends StatelessWidget {
           child: Text((t.method == 'session' ? '' : '≈ ') + (weekShareText(t.usd, model.quota) ?? apiText(t.usd)),
               style: TextStyle(fontSize: Fonts.callout, color: Look.text(context))),
         ),
-      if (t.hasCommits) ...[
-        const SizedBox(width: 10),
-        MacButton(L('Geri al…', 'Revert…'),
-            key: Key('revert-${t.task}'),
+      const SizedBox(width: 10),
+      // its place is kept in every row (hidden where there is nothing to revert), so the costs line up
+      Visibility(
+        visible: t.hasCommits,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: MacButton(L('Geri al…', 'Revert…'),
+            key: t.hasCommits ? Key('revert-${t.task}') : null,
             style: MacStyle.borderless,
-            onPressed: onRevert,
+            onPressed: t.hasCommits ? onRevert : null,
             help: L('${t.task} görevinin commit\'lerini geri alır (${t.from}..${t.to})', 'Reverts the commits of ${t.task} (${t.from}..${t.to})')),
-      ],
+      ),
     ]);
   }
 

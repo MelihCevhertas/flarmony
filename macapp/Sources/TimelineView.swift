@@ -25,10 +25,11 @@ struct TimelineTab: View {
                         Text(L("12 saat", "12 hours")).tag(12)
                         Text(L("24 saat", "24 hours")).tag(24)
                         Text(L("3 gün", "3 days")).tag(72)
+                        Text(L("1 hafta", "1 week")).tag(168)   // the owner, 18 Dec 19:49 (3.0.121)
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
-                    .frame(width: 300)
+                    .frame(width: 370)
                 }
                 TimelineStats(data: f.counted(d, lanes: lanes))
                 Card {

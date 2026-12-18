@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'mac.dart';
+
 class Host {
   Host();
 
@@ -102,7 +104,13 @@ class Host {
   /// Where the app writes a file of its own for a moment.
   String get temp => Directory.systemTemp.path;
 
-  void beep() => SystemSound.play(SystemSoundType.alert);
+  void beep() {
+    if (Platform.isMacOS) {
+      Mac.beep(); // NSSound.beep, as the Swift app (3.0.120)
+      return;
+    }
+    SystemSound.play(SystemSoundType.alert);
+  }
 
   Future<void> copy(String text) => Clipboard.setData(ClipboardData(text: text));
 }

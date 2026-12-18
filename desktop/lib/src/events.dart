@@ -121,8 +121,10 @@ class EventRow extends StatelessWidget {
           const SizedBox(width: 10),
           SizedBox(
             width: 110,
+            // Flarmony's own events (a release, its tests, the backup, the apps, sleep, the limits) belong to no
+            // project: the column says so (3.0.121, the owner 18 Dec 19:49: rows with no project name)
             child: e.project.isEmpty
-                ? null
+                ? Text('Flarmony', maxLines: 1, style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context)))
                 : Text(e.project,
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: model.quotaColor(e.project))),
           ),

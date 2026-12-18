@@ -5,6 +5,7 @@ import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/timeline.dart';
+import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,9 @@ void main() {
     await tester.tap(find.byKey(const Key('tl-hours-72')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'timeline').last, ['timeline', '--hours', '72']);
+    await tester.tap(find.byKey(const Key('tl-hours-168')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'timeline').last, ['timeline', '--hours', '168'], reason: 'a week (3.0.121)');
   });
 
   uiTest('no limit readings: no limits card', (tester) async {
@@ -110,7 +114,7 @@ void main() {
   });
 
   test('the time axis: at most eight round marks on the clock, inside the range', () {
-    for (final (hours, step) in [(6, 3600), (12, 7200), (24, 10800), (72, 43200)]) {
+    for (final (hours, step) in [(6, 3600), (12, 7200), (24, 10800), (72, 43200), (168, 86400)]) {
       final to = now + 1234;
       final ticks = timeTicks(to - hours * 3600, to);
       expect(ticks.length, lessThanOrEqualTo(8), reason: '$hours h');
@@ -123,5 +127,16 @@ void main() {
       expect((d.hour * 60 + d.minute) % (step ~/ 60), 0, reason: 'on the clock');
     }
     expect(tickText(DateTime(2026, 12, 1, 9, 5).millisecondsSinceEpoch ~/ 1000), '09:05');
+    expect(tickText(DateTime(2026, 12, 18).millisecondsSinceEpoch ~/ 1000, days: true), '18.12', reason: 'over a day: midnight is the day');
+    expect(tickText(DateTime(2026, 12, 18, 12).millisecondsSinceEpoch ~/ 1000, days: true), '12:00');
+    expect(tickText(DateTime(2026, 12, 18).millisecondsSinceEpoch ~/ 1000), '00:00');
+  });
+
+  test('a time: the hour today, the weekday within six days before or after, else the date (3.0.121)', () {
+    final weekday = RegExp(r'^\S{3} \d\d:\d\d$'), date = RegExp(r'^\d\d\.\d\d \d\d:\d\d$');
+    expect(clockText(now - 3 * 86400), matches(weekday));
+    expect(clockText(now + 3 * 86400), matches(weekday), reason: 'a reset later this week');
+    expect(clockText(now - 10 * 86400), matches(date), reason: 'ten days ago was a weekday before 3.0.121');
+    expect(clockText(now + 10 * 86400), matches(date));
   });
 }

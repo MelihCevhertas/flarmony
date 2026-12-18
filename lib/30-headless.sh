@@ -490,7 +490,7 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   if [ -z "$only" ]; then
     halt_tend; pilot_tend; shares_tend; health_tend; resident_tend
     for p in $(proj_names); do lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
-    drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; deploy_verify_tend; appraise_tend; probe_tend
+    drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
   if [ -n "$only" ]; then
     usage_held && { rm -f "$(usage_hold_file)"; log_ev USAGE-LIMIT-CLEARED "by=dispatch-now"; }

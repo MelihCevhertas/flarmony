@@ -72,7 +72,8 @@ check "… tested (Swift): away, nothing however long"      0 'poll: away \(scre
 check "… tested (Swift): a changed questions file is read at once" 0 'a changed questions file is read at once' cat "$ROOT/macapp/Tests/main.swift"
 # 3.0.115 (PLAN-FLUTTER D1a): the desktop app reads as the Mac app does
 check "the desktop app: the look decides by PollPlan"     0 'PollPlan\.decide\(presence' cat "$ROOT/desktop/lib/src/model.dart"
-check "… the tray hides it as only the tray seen"         0 'model\.setPresence\(Presence\.menuBar\)' cat "$ROOT/desktop/lib/src/desktop.dart"
+check "… the tray hides it as only the tray seen"         0 'await _seen\(Presence\.menuBar\); // only the menu bar or the tray is seen' cat "$ROOT/desktop/lib/src/desktop.dart"
+check "… on macOS AppKit says who sees it (3.0.120)"      0 'Mac\.listen\(model\.setPresence\);' cat "$ROOT/desktop/lib/src/desktop.dart"
 check "… tested (Flutter)"                                0 'the 15-second look: stat on the watched paths, the reads by who can see the app' cat "$ROOT/desktop/test/model_test.dart"
 check "… the Mac app's own poll tests, in Dart"           0 'poll: away|away \(screens asleep or locked\): nothing, however long' cat "$ROOT/desktop/test/swift_test.dart"
 sort "$E8/execs" | uniq -c | sort -rn | head -n 8 | awk '{ printf "%s %s  ", $2, $1 } END { print "" }'   # what is left, for the next look

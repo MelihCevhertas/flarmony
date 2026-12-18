@@ -135,6 +135,21 @@ void main() {
     expect(calls(cli, 'tasks').last, ['tasks', 'gamma', '--older']);
   });
 
+  uiTest("İşler: the finished rows line up, the cost and Geri al… at the right edge; an old task's date (3.0.121)", (tester) async {
+    final cli = FakeCli(snap(brief: ['m|gamma|headless']));
+    cli.answers['tasks'] = const CliResult(0, 'C|gamma|G1|${now - 10 * 86400 - 600}|${now - 10 * 86400}|done|0.00|aaa111|bbb222|old|accepted\n'
+        'C|gamma|G2|${now - 9 * 86400 - 600}|${now - 9 * 86400}|done|0.00|-|-|old|rejected');
+    await page(tester, cli, section: 'work');
+    await tapShown(tester, find.byKey(const Key('work-1')));
+    final olds = find.text('over 8 days old');
+    expect(olds, findsNWidgets(2));
+    expect(tester.getTopRight(olds.at(0)).dx, tester.getTopRight(olds.at(1)).dx, reason: 'one under the other, with or without Geri al…');
+    final row = tester.getRect(find.byKey(const Key('done-G1')));
+    expect(tester.getTopRight(find.byKey(const Key('revert-G1'))).dx, closeTo(row.right, 1), reason: 'Geri al… at the right edge');
+    expect(find.byKey(const Key('revert-G2')), findsNothing, reason: 'nothing to revert: its place only');
+    expect(find.textContaining(RegExp(r' · \d\d\.\d\d \d\d:\d\d$')), findsNWidgets(2), reason: 'ten days ago is a date, not a weekday');
+  });
+
   uiTest('Reviewer ve testler: the runs, the reviewer\'s word, the test command and its last result', (tester) async {
     final cli = FakeCli(snap(brief: ['gate|gamma|fail|G3|flutter test']));
     cli.answers['stats'] = const CliResult(0, 'R|gamma|5|2|30|20|8|120\nO|gamma|6|2|3');

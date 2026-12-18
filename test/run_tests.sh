@@ -6796,6 +6796,12 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.119: the desktop app's events, audit and settings as on the Mac (test/t119.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t119.sh"
+# 3.0.120: the Flutter app on macOS beside Flarmony.app; the dispatch keeps it once asked (test/t120.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t120.sh"
+# 3.0.121: what the owner found in the Flutter app: Flarmony's own events, the tasks' columns, a week (test/t121.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t121.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

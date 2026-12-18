@@ -37,6 +37,33 @@ class Prefs {
     return Prefs._(file, m);
   }
 
+  /// The Swift app's settings (macOS: its UserDefaults, com.letsworktr.flarmony; mac.dart), taken once on the first
+  /// start (PLAN-FLUTTER D3, 3.0.120; the Swift app's own Identity.moveSettings did the same when its bundle id
+  /// changed): each only where this file has none; "movedFrom" says it was done. The number taken.
+  static const swiftKeys = ['lang', 'ownerLang', 'appearance', 'projectOrder', 'asksFilter', 'asksFocus', 'projectSection',
+      'timelineHidden', 'urgentAsksSeen', 'lastQuestionsDay'];
+  int adopt(Map<String, Object?> src, {String from = 'com.letsworktr.flarmony'}) {
+    if (_m.containsKey('movedFrom')) return 0;
+    var n = 0;
+    for (final k in swiftKeys) {
+      final v = src[k];
+      if (_m.containsKey(k)) continue;
+      if (v is String) {
+        _m[k] = v;
+        n++;
+      } else if (v is List) {
+        _m[k] = v.whereType<String>().toList();
+        n++;
+      }
+    }
+    _m['movedFrom'] = from;
+    save();
+    return n;
+  }
+
+  /// Where the settings were taken from once (adopt); null before.
+  String? get movedFrom => _str('movedFrom');
+
   void save() {
     final f = file;
     if (f == null) return;

@@ -109,6 +109,7 @@
 | APP-REOPEN | result try how | after an update left the app closed, the dispatch tried to open it again: `result=yes`, `no`; at most 3 tries |
 | APP-RESTORED | from | the app was missing; the previous one beside it (`.Flarmony.app.previous`) was put back |
 | APP-UPDATE-START, APP-UPDATED, APP-UPDATE-FAILED, APP-UPDATE-TIMEOUT | id version sha from from_sha rc reason after reopen | ~/Applications/Flarmony.app follows the live release: the dispatch rebuilds it / done / the build failed, the old app stays (not tried again for the same release); `rc=0 reason=not-reopened`: the new app is in place but was not reopened / over 15 minutes, stopped |
+| FLUTTER-APP-START, FLUTTER-APP-UPDATED, FLUTTER-APP-FAILED, FLUTTER-APP-TIMEOUT | id version sha why from from_sha open rc reason after | the Flutter app beside Flarmony.app, `~/Applications/Flarmony Flutter.app` (macOS): the dispatch builds it (`why=request`: `flarmony app flutter` asked; `why=update`: the live release changed it) / done (`open=yes|no`: it was running, did it open again; `-`: it was closed) / the build failed, the old one stays (not tried again for the same release) / over 30 minutes, stopped |
 
 ## Releases, tests, backup, drill, upkeep
 | Event | Keys | Meaning |

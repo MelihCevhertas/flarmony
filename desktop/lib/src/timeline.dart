@@ -59,9 +59,10 @@ class _TimelinePageState extends State<TimelinePage> {
           subtitle: L('Kim ne zaman çalıştı, ağır adımları kim tuttu, kim bekledi.', 'Who ran when, who held the heavy steps, who waited.'),
           trailing: Seg<int>(
             keyPrefix: 'tl-hours',
-            width: 300,
+            width: 370,
             value: model.timelineHours,
-            items: [(6, L('6 saat', '6 hours')), (12, L('12 saat', '12 hours')), (24, L('24 saat', '24 hours')), (72, L('3 gün', '3 days'))],
+            // 1 hafta: the owner, 18 Dec 19:49 (3.0.121; `flarmony timeline` takes up to 168 hours)
+            items: [(6, L('6 saat', '6 hours')), (12, L('12 saat', '12 hours')), (24, L('24 saat', '24 hours')), (72, L('3 gün', '3 days')), (168, L('1 hafta', '1 week'))],
             onPick: model.setTimelineHours,
           ),
         ),
@@ -163,10 +164,12 @@ List<int> timeTicks(int from, int to) {
   return out;
 }
 
-/// A mark's label: "14:00" on this machine's clock.
-String tickText(int t) {
+/// A mark's label: "14:00" on this machine's clock; with `days` (a range over a day) midnight is the day: "18.12".
+String tickText(int t, {bool days = false}) {
   final d = DateTime.fromMillisecondsSinceEpoch(t * 1000);
-  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  String two(int n) => n.toString().padLeft(2, '0');
+  if (days && d.hour == 0 && d.minute == 0) return '${two(d.day)}.${two(d.month)}';
+  return '${two(d.hour)}:${two(d.minute)}';
 }
 
 /// What the painters need from the screen: its colours and the labels' type.
@@ -206,7 +209,7 @@ void _timeAxis(Canvas canvas, Rect plot, double right, int from, int to, ChartLo
     final x = plot.left + (t - from) / span * plot.width;
     canvas.drawLine(Offset(x, plot.top), Offset(x, plot.bottom), grid);
     canvas.drawLine(Offset(x, plot.bottom), Offset(x, plot.bottom + 4), grid);
-    final tp = _text(tickText(t), look.label);
+    final tp = _text(tickText(t, days: to - from > 86400), look.label);
     final left = (x - tp.width / 2).clamp(plot.left, math.max(plot.left, right - tp.width)).toDouble();
     tp.paint(canvas, Offset(left, plot.bottom + 6));
   }

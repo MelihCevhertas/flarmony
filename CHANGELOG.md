@@ -3,6 +3,29 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.121 — 18 December 2026
+Plan: what the first use of the Flutter app on macOS showed.
+- Events: Flarmony's own events (a release, its tests, the backup, the apps, sleep, the limits) say "Flarmony" in the
+  project column instead of nothing; in the Mac app too.
+- A project's finished tasks: the cost and "Revert…" stand at the right edge, one under the other (they sat mid-row).
+- A time more than six days ago is a date, not a weekday (a task of ten days ago read as this week); both apps.
+- The timeline has a week too, beside 6, 12, 24 hours and 3 days; past a day its axis names the days.
+
+## 3.0.120 — 18 December 2026
+Plan: the Flutter app on macOS, beside the Swift app until its owner switches (ADR-style notes in ARCHITECTURE §14).
+- `desktop/macos` keeps only Flarmony's own files: the app delegate (closing the window keeps the app and its menu bar
+  icon; the Dock icon opens the window again), the window and its channel (who can see the app: the screens asleep or
+  locked, another session, the window covered; a question brings the window up without taking the keyboard and bounces
+  the Dock icon; the beep; the Swift app's settings, taken once), the entitlements without the App Sandbox, its own name
+  and bundle id, the icon.
+- `desktop/build-macos.sh` makes the rest of the project in a copy with `flutter create --platforms=macos` and builds
+  "Flarmony Flutter.app"; the build carries its release (Info.plist and the settings page). `flarmony app flutter`: the
+  dispatch builds it into `~/Applications` and keeps it at the live release (`FLUTTER-APP-*` events). The self-test
+  builds it on macOS.
+- The menu of the menu bar icon (and of the tray on Windows and Linux) is the Swift app's, line for line; on macOS the
+  number of things that need you stands beside the icon.
+- The settings page's version is the app's own build; the CI's tag builds carry it too.
+
 ## 3.0.119 — 18 December 2026
 Plan: the desktop app's events, audit and settings, drawn as the Mac app draws them.
 - Events: every line in words, with its icon and tone (every event Flarmony writes has words; a test checks it), the

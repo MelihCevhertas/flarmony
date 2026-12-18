@@ -107,8 +107,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ]),
       Panel('Flarmony', children: [
-        // the release this app reads from (the app's own build stamp comes with its macOS build, PLAN-FLUTTER D3)
-        LabeledRow(label: L('Sürüm', 'Version'), value: m.version.isEmpty ? '–' : m.version),
+        LabeledRow(label: L('Sürüm', 'Version'), value: appVersionText()),
         LabeledRow(label: L('Klasör', 'Folder'), value: root.isEmpty ? '–' : root),
         Wrap(spacing: 8, runSpacing: 8, children: [
           MacButton(L('Kurulum rehberi', 'Setup guide'), key: const Key('settings-guide'), onPressed: () => m.showGuide = true),
@@ -179,3 +178,13 @@ List<Widget> motorsPanelRows(BuildContext context, Model model) => [
 /// The tool's login is a warning where something here needs it and it is missing or logged out; a tool nothing here
 /// needs is not (3.0.112: a tool that was not installed and not needed showed as ready; one not needed as a problem).
 bool motorWarns(MotorInfo m) => !m.ok;
+
+/// The release and the commit this app was built from (Settings.swift's appVersion, 3.0.35's stamp): given at build
+/// time by desktop/build-macos.sh and by the CI's tag builds (--dart-define, 3.0.120); "?" in a build without them.
+const appBuildVersion = String.fromEnvironment('FLARMONY_VERSION');
+const appBuildCommit = String.fromEnvironment('FLARMONY_COMMIT');
+
+String appVersionText([String version = appBuildVersion, String commit = appBuildCommit]) {
+  final v = version.isEmpty ? '?' : version;
+  return commit.isEmpty ? v : '$v ($commit)';
+}

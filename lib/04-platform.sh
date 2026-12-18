@@ -147,6 +147,10 @@ fold_case() {  # fold_case <text>: in lower case on such a disk, else as it is (
 plat_app_commit() {  # the commit the app was built from (its Info.plist's FlarmonyCommit, 3.0.35), else nothing
   case "$(plat_os)" in macos) sed -n '/<key>FlarmonyCommit<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' "$(mac_app)/Contents/Info.plist" 2>/dev/null ;; esac
 }
+plat_fapp() { case "$(plat_os)" in macos) mac_fapp ;; esac; }   # the Flutter app's place (3.0.120), else nothing
+plat_fapp_field() {  # plat_fapp_field <Info.plist key>: the Flutter app's (CFBundleShortVersionString, FlarmonyCommit)
+  case "$(plat_os)" in macos) mac_plist_field "$(mac_fapp)/Contents/Info.plist" "$1" ;; esac
+}
 plat_old_app() { case "$(plat_os)" in macos) mac_old_app ;; *) printf '/nonexistent' ;; esac; }
 plat_job_path() {  # the PATH the dispatch job runs with (the launchd plist, the systemd unit; WSL: a plain bash's)
   case "$(plat_os)" in

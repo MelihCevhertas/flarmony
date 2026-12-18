@@ -1,9 +1,12 @@
-// The app on the desktop (W3–W4): an icon in the tray (the notification area on Windows) that stays while the window is
-// closed, so the questions keep coming in; its menu opens the window or quits. Who can see the app (3.0.108's Presence:
-// the window, only the tray, nobody) sets how often it reads. A question that wants the owner shows the window without
-// taking the keyboard (the Mac app's onMorning) and, when the settings say so, a notification; a start at login when
-// they say so. Started by main.dart only: the tests build the app without it. macOS's menu bar, Dock and screen sleep
-// come with D3 (PLAN-FLUTTER).
+// The app on the desktop (W3–W4; macOS since 3.0.120, PLAN-FLUTTER D3): an icon in the menu bar (macOS) or the tray
+// (Windows, Linux) that stays while the window is closed, so the questions keep coming in; its menu is the Swift app's
+// (menu.dart, macapp/Sources/MenuBar.swift), and on macOS the number of things that need the owner stands beside it.
+// Who can see the app (3.0.108's Presence) sets how often it reads: on macOS AppKit says it (mac.dart: the screens
+// asleep or locked, another session in front, the window covered or away), elsewhere the window's own state. A
+// question that wants the owner (Model.onMorning): on macOS the window comes up without taking the keyboard and the
+// Dock icon bounces (App.swift's showForQuestion); elsewhere the window is shown without the keyboard and, when the
+// settings say so, a notification; a start at login when they say so (Windows and Linux: PLAN-FLUTTER karar 5).
+// Started by main.dart only: the tests build the app without it.
 import 'dart:io';
 import 'dart:ui' show Size;
 
@@ -14,6 +17,8 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'cli.dart';
+import 'mac.dart';
+import 'menu.dart';
 import 'model.dart';
 import 'presence.dart';
 import 'words.dart';
@@ -24,7 +29,10 @@ class Desktop with TrayListener, WindowListener {
   final Model model;
   int _open = -1;
   AskNotice? _noticed;
-  bool _english = Lang.english;
+  String _menuSaid = '';
+  String _title = '';
+
+  static bool get mac => Platform.isMacOS;
 
   static Future<Desktop> start(Model model) async {
     final d = Desktop._(model);
@@ -32,28 +40,48 @@ class Desktop with TrayListener, WindowListener {
     // its own name in the title bar (3.0.112: the runner's "flarmony_desktop" showed), and the Mac app's least size
     await windowManager.setTitle('Flarmony');
     await windowManager.setMinimumSize(const Size(1000, 640));
-    await windowManager.setPreventClose(true); // closing the window hides it; Quit in the tray menu ends the app
+    await windowManager.setPreventClose(true); // closing the window hides it; Quit in the menu ends the app
     windowManager.addListener(d);
     trayManager.addListener(d);
-    await trayManager.setIcon(Platform.isWindows ? 'assets/tray.ico' : 'assets/tray.png');
+    if (mac) {
+      // the Swift app's one-colour logo (Look.swift's MenuIcon), a template: macOS tints it for light and dark bars
+      await trayManager.setIcon('assets/menu_icon.png', isTemplate: true);
+      Mac.listen(model.setPresence);
+      final p = await Mac.presence();
+      if (p != null) model.setPresence(p);
+    } else {
+      await trayManager.setIcon(Platform.isWindows ? 'assets/tray.ico' : 'assets/tray.png');
+      await localNotifier.setup(appName: 'Flarmony');
+      launchAtStartup.setup(appName: 'Flarmony', appPath: Platform.resolvedExecutable);
+      await d._login();
+    }
     await d._menu();
-    await localNotifier.setup(appName: 'Flarmony');
-    launchAtStartup.setup(appName: 'Flarmony', appPath: Platform.resolvedExecutable);
-    await d._login();
     model.onMorning = d._wantsOwner;
     model.addListener(d._changed);
     return d;
   }
 
+  /// The menu again when one of its lines changed (the brief, the language, the budget).
   Future<void> _menu() async {
-    await trayManager.setContextMenu(Menu(items: [
-      MenuItem(key: 'show', label: L("Flarmony'yi aç", 'Open Flarmony')),
-      MenuItem.separator(),
-      MenuItem(key: 'quit', label: L('Çık', 'Quit')),
-    ]));
+    final lines = menuLines(model);
+    final said = _said(lines);
+    if (said == _menuSaid) return;
+    _menuSaid = said;
+    await trayManager.setContextMenu(Menu(items: [for (final l in lines) _item(l)]));
+  }
+
+  static String _said(List<MenuLine> lines) => lines.map((l) => '${l.key}|${l.label}|${_said(l.children)}').join(';');
+
+  static MenuItem _item(MenuLine l) {
+    if (l.separator) return MenuItem.separator();
+    if (l.children.isNotEmpty) {
+      return MenuItem.submenu(key: l.key, label: l.label, submenu: Menu(items: [for (final c in l.children) _item(c)]));
+    }
+    return MenuItem(key: l.key.isEmpty ? null : l.key, label: l.label, disabled: l.key.isEmpty);
   }
 
   Future<void> _login() async {
+    if (mac) return; // the Swift app had no start at login (karar 5)
     try {
       if (model.prefs.startAtLogin) {
         await launchAtStartup.enable();
@@ -77,8 +105,13 @@ class Desktop with TrayListener, WindowListener {
   }
 
   /// A question that wants the owner (the morning reminder, a high-risk one): the window is shown without taking the
-  /// keyboard and without moving its page (3.0.63), and a notification when the settings say so.
+  /// keyboard and without moving its page (3.0.63); on macOS the Dock icon bounces, elsewhere a notification when the
+  /// settings say so (_changed).
   Future<void> _wantsOwner() async {
+    if (mac) {
+      await Mac.forQuestion();
+      return;
+    }
     if (!await windowManager.isVisible() || await windowManager.isMinimized()) {
       await windowManager.show(inactive: true);
       model.setPresence(Presence.window);
@@ -92,12 +125,16 @@ class Desktop with TrayListener, WindowListener {
       final tip = open == 0 ? 'Flarmony' : L('Flarmony · $open soru', 'Flarmony · $open questions');
       if (!Platform.isLinux) trayManager.setToolTip(tip); // Linux trays show no tooltip
     }
-    if (_english != Lang.english) {
-      _english = Lang.english;
-      _menu(); // the menu follows the language once the brief has said it
+    if (mac) {
+      final t = model.snap.menuTitle; // MenuBar.swift's MenuTitle: how many things need the owner, "!" unread
+      if (t != _title) {
+        _title = t;
+        trayManager.setTitle(t);
+      }
     }
+    _menu();
     final n = model.askNotice;
-    if (n != null && n != _noticed && model.prefs.notify) {
+    if (!mac && n != null && n != _noticed && model.prefs.notify) {
       final note = LocalNotification(title: 'Flarmony', body: _noticeText(n));
       note.onClick = show;
       note.show();
@@ -113,24 +150,55 @@ class Desktop with TrayListener, WindowListener {
   }
 
   Future<void> show() async {
+    if (mac) {
+      await Mac.showMain(); // AppKit says who sees it then
+      return;
+    }
     await windowManager.show();
     await windowManager.focus();
     model.setPresence(Presence.window); // read at once (3.0.108)
   }
 
+  /// The window's state changed: on macOS AppKit is asked (it knows the screens and the covered window too).
+  Future<void> _seen(Presence p) async {
+    if (!mac) {
+      model.setPresence(p);
+      return;
+    }
+    final q = await Mac.presence();
+    if (q != null) model.setPresence(q);
+  }
+
   @override
-  void onTrayIconMouseDown() => show();
+  void onTrayIconMouseDown() {
+    if (mac) {
+      trayManager.popUpContextMenu(); // a menu bar icon opens its menu (MenuBarExtra)
+    } else {
+      show();
+    }
+  }
 
   @override
   void onTrayIconRightMouseDown() => trayManager.popUpContextMenu();
 
   @override
   void onTrayMenuItemClick(MenuItem menuItem) {
-    switch (menuItem.key) {
+    final k = menuItem.key ?? '';
+    switch (k) {
       case 'show':
         show();
+      case 'settings':
+        model.tab = 5;
+        show();
+      case 'asks':
+        model.openAsks();
+        show();
+      case 'refresh':
+        model.refresh();
       case 'quit':
         windowManager.setPreventClose(false).then((_) => windowManager.destroy());
+      default:
+        if (k.startsWith('budget:')) model.setBudget(k.substring(7));
     }
   }
 
@@ -138,16 +206,16 @@ class Desktop with TrayListener, WindowListener {
   void onWindowClose() async {
     if (await windowManager.isPreventClose()) {
       await windowManager.hide();
-      model.setPresence(Presence.menuBar); // only the tray is seen (3.0.108)
+      await _seen(Presence.menuBar); // only the menu bar or the tray is seen (3.0.108)
     }
   }
 
   @override
-  void onWindowMinimize() => model.setPresence(Presence.menuBar);
+  void onWindowMinimize() => _seen(Presence.menuBar);
 
   @override
-  void onWindowRestore() => model.setPresence(Presence.window);
+  void onWindowRestore() => _seen(Presence.window);
 
   @override
-  void onWindowFocus() => model.setPresence(Presence.window);
+  void onWindowFocus() => _seen(Presence.window);
 }

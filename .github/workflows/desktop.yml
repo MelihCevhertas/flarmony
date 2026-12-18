@@ -79,12 +79,19 @@ jobs:
       # warnings do. The Mac's selftest, on its own Flutter, still counts infos too
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - name: The release the build carries
+        shell: bash
+        # the settings page's "Sürüm" (3.0.120): the tag's version and the commit, as desktop/build-macos.sh gives them
+        run: |
+          v=""; case "$GITHUB_REF" in refs/tags/v*) v="${GITHUB_REF#refs/tags/v}" ;; esac
+          echo "FLARMONY_DEFINES=--dart-define=FLARMONY_VERSION=$v --dart-define=FLARMONY_COMMIT=${GITHUB_SHA:0:10}" >> "$GITHUB_ENV"
       - name: Build (Windows)
         if: runner.os == 'Windows'
-        run: flutter build windows --release
+        shell: bash
+        run: flutter build windows --release $FLARMONY_DEFINES
       - name: Build (Linux)
         if: runner.os == 'Linux'
-        run: flutter build linux --release
+        run: flutter build linux --release $FLARMONY_DEFINES
       - name: The Windows app
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

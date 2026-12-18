@@ -287,6 +287,8 @@ EOF
                                          see: refused (the OS sandbox held) or written (red for the owner)
   app status                             the owner's Flarmony.app against the live release (the dispatch
                                          rebuilds it when a release changed it; APP_UPDATE=off: by hand)
+  app flutter                            the Flutter app beside it (macOS): the next dispatch builds Flarmony
+                                         Flutter.app into ~/Applications, then keeps it at the live release
   halt [--keep-running] | resume         stop everything at once | go on
   project set <p> cap N|hours H-H|dryrun on|off|executor claude|codex|agy|sandbox on|off
                                          a project's own limits; which motor runs its tasks (agent: the same;

@@ -110,6 +110,12 @@ mac_app_build() {  # mac_app_build <log>: macapp/build.sh (it stops a running Fl
 mac_app_runs() { ${FLARMONY_APP_RUNS:-pgrep -x Flarmony} > /dev/null 2>&1; }   # its process (install-app.sh's check)
 mac_app_open() { [ -d "$(mac_app)" ] && ${FLARMONY_APP_OPEN:-open} "$(mac_app)"; }
 mac_old_app() { printf '%s' "$HOME/Applications/CCSched.app"; }
+mac_fapp() { printf '%s' "$HOME/Applications/Flarmony Flutter.app"; }   # the Flutter app beside it (3.0.120, PLAN-FLUTTER D3)
+mac_plist_field() {  # mac_plist_field <Info.plist> <key>: a text value; PlistBuddy reads an XML and a binary one (Xcode's)
+  [ -f "$1" ] || return 0
+  if [ -x /usr/libexec/PlistBuddy ] && [ -z "${FLARMONY_NO_PLISTBUDDY:-}" ]; then /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; return 0; fi
+  sed -n "/<key>$2<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}" "$1" 2>/dev/null
+}
 mac_codex_apps() {  # Codex inside an app (the ChatGPT app carries its CLI)
   printf '%s\n' /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex \
     /Applications/Codex.app/Contents/Resources/codex

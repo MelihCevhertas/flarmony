@@ -107,3 +107,15 @@ every five minutes when nothing changed), every five minutes with only the menu 
 question still comes at once). What comes into view is read at once. The desktop app, which cannot stat WSL's files,
 reads every two minutes while it is hidden. Rejected: a resident watcher (no daemon), file-system events on the reports
 folders (large and noisy; a missed event needs the clock anyway).
+
+## 14. The Flutter app on macOS
+One Flutter app (`desktop/`) for macOS, Windows and Linux. On macOS, `desktop/macos` keeps only the files that are
+Flarmony's own: the app delegate (closing the window keeps the app, the Dock icon opens it again), the window and its
+`flarmony/mac` channel (who can see the app: screens asleep or locked, another session, the window covered; the Dock
+bounce for a question; the beep; the Swift app's settings, taken once), both entitlements files without the App Sandbox
+(the app runs `~/flarmony/bin/flarmony` and reads its state folder), its name and bundle id, its icon.
+`desktop/build-macos.sh` makes the rest of the project in a copy with `flutter create --platforms=macos`, which writes
+only what is missing, so the Xcode project is always the installed Flutter's own template; the build carries its
+release in its Info.plist and in the Dart code. Rejected: keeping the whole generated `macos/` folder (its project file
+follows the Flutter version), patching a generated one (fragile), a sandbox with exceptions (it cannot read the home
+folder Flarmony works in).

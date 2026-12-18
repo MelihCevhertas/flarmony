@@ -15,7 +15,9 @@ if [ "$RUNNING" = yes ]; then
   i=0; while runs && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   runs && pkill -9 -x "$NAME" 2>/dev/null
 fi
-OLD="$(dirname "$FINAL")/.Flarmony.app.previous"   # hidden: Finder and Spotlight show one Flarmony
+# hidden: Finder and Spotlight show one Flarmony (.Flarmony.app.previous; 3.0.120: the Flutter app beside it, PLAN-FLUTTER
+# D3, keeps its own: .Flarmony Flutter.app.previous)
+OLD="$(dirname "$FINAL")/.$(basename "$FINAL").previous"
 rm -rf "$OLD"
 OK=yes
 if [ -d "$FINAL" ]; then   # "moved aside" (3.0.47, r16): only an update that did this may put the old one back

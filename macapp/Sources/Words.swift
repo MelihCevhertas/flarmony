@@ -252,7 +252,7 @@ func clockText(_ epoch: Int) -> String {
     let date = Date(timeIntervalSince1970: TimeInterval(epoch))
     if localDay(date) == localDay() {
         f.dateFormat = "HH:mm"
-    } else if epoch - nowEpoch() < 6 * 86400 {
+    } else if abs(epoch - nowEpoch()) < 6 * 86400 {   // within six days, before or after (3.0.121: a past day always was)
         f.dateFormat = "EEE HH:mm"
     } else {
         f.dateFormat = "dd.MM HH:mm"

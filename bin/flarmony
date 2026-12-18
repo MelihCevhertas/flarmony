@@ -11,7 +11,7 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.119
+VERSION=3.0.121
 # Numbers and character ranges as in the C locale; text stays UTF-8. A Turkish locale writes 5,45 for 5.45 (the app
 # then reads no number) and leaves "i" out of [a-z] (project folders were then not found by their names).
 if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi
@@ -179,7 +179,7 @@ cmd="${1:-help}"
 # A mounted view (cloud reviewer, bin/flarmony-mnt) may read and write files, but never start or hold anything.
 if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
   case "$cmd" in
-    run|acquire|refresh|release|dispatch|stop|launchd|tick|task|_run-ended|_gate-ended|_ci-push|resident|project|mode|_session-start|_session-ended|_selftest-run|_preview-ended|_awake|scheduler|init|_audit-ended|_appraise-ended|_app-ended|_wsl-hold)
+    run|acquire|refresh|release|dispatch|stop|launchd|tick|task|_run-ended|_gate-ended|_ci-push|resident|project|mode|_session-start|_session-ended|_selftest-run|_preview-ended|_awake|scheduler|init|_audit-ended|_appraise-ended|_app-ended|_fapp-ended|_wsl-hold)
       die "'$cmd' is not allowed from a mounted view (use: brief, status, review, asks, progress, events, lock, report, usage, quota, timeline, tasks, digest, lessons, health, pilot, stats, drill status, selftest request|status)" ;;
     selftest) [ "${1:-}" = run ] && die "'selftest run' is not allowed from a mounted view (use: selftest request)" ;;
     sandbox-probe) [ "${1:-}" = _run ] && die "'sandbox-probe _run' is not allowed from a mounted view (use: sandbox-probe request)" ;;
@@ -269,6 +269,7 @@ case "$cmd" in
   _appraise-ended) cmd_appraise_ended ${1+"$@"} ;;
   app) cmd_app ${1+"$@"} ;;
   _app-ended) cmd_app_ended ${1+"$@"} ;;
+  _fapp-ended) cmd_fapp_ended ${1+"$@"} ;;
   _wsl-hold) cmd_wsl_hold ;;
   perms) cmd_perms ${1+"$@"} ;;
   version) version_line ;;

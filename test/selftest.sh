@@ -192,6 +192,16 @@ if [ -d desktop ]; then
       ( cd "$D" && FLARMONY_SHOTS="${shots:-}" FLARMONY_CONTRACT_OUT="$C" "$fl" --suppress-analytics test ) > "$P.fluttertests" 2>&1; rc=$?
       grep -E 'FAILED|Error:|Expected:|Actual:|error:' "$P.fluttertests" | head -n 40
       need flutter-tests "$rc" "$(tail -n 1 "$P.fluttertests" | cut -c1-200)"
+      # 3.0.120 (PLAN-FLUTTER D3): the macOS app beside the Swift one. desktop/build-macos.sh makes its project in a
+      # copy (flutter create keeps desktop/macos's own files) and builds it with Xcode and CocoaPods; macOS only
+      case "${FLARMONY_PLATFORM:-$(uname -s)}" in
+        macos|Darwin)
+          FLARMONY_FLUTTER="$fl" /bin/bash desktop/build-macos.sh --out "$P.macapp" > "$P.flutterbuild" 2>&1; rc=$?
+          grep -E '(^| )error( •|:)|Error:' "$P.flutterbuild" | head -n 40
+          if [ "$rc" = 0 ]; then need flutter-build-macos 0 "$(tail -n 1 "$P.flutterbuild" | cut -c1-200)"
+          else need flutter-build-macos "$rc" "$(grep -m 1 -E '(^| )error( •|:)|Error:' "$P.flutterbuild" | cut -c1-200)"; fi
+          rm -rf "$P.macapp" ;;
+      esac
     else
       tail -n 20 "$P.flutter"
       result flutter-tests "$rc" "pub get failed (no network?): $(tail -n 1 "$P.flutter" | cut -c1-160)"

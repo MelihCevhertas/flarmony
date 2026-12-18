@@ -6,4 +6,18 @@ build/
 pubspec.lock
 windows/
 linux/
-macos/
+# macos/ (3.0.120, ADR 0016): only the files that are ours are kept; flutter create adds the rest at build time
+# (desktop/build-macos.sh), and what it adds stays out
+macos/.gitignore
+macos/Flutter/
+macos/Pods/
+macos/Podfile
+macos/Podfile.lock
+macos/Runner.xcodeproj/
+macos/Runner.xcworkspace/
+macos/RunnerTests/
+macos/Runner/Base.lproj/
+macos/Runner/Info.plist
+macos/Runner/Configs/Debug.xcconfig
+macos/Runner/Configs/Release.xcconfig
+macos/Runner/Configs/Warnings.xcconfig
