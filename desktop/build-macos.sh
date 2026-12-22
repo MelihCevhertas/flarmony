@@ -6,6 +6,10 @@
 #   build-macos.sh --install DIR [--open]  builds it and puts it in DIR (the dispatch: ~/Applications) through
 #                                        macapp/install-app.sh: the old one moved aside, back when the new one cannot
 #                                        go in; opened again if it was running, or with --open when it is not
+#   --as main                            (3.0.122, PLAN-FLUTTER D4, MAC_APP=flutter) Flarmony.app itself: the Swift
+#                                        app's name, bundle id and process (Flarmony, com.letsworktr.flarmony), so it
+#                                        takes the Swift app's place; --as side (the default) is the one beside it
+# Without Flutter, --install --as main takes the app from the GitHub Release instead (fetch-macos.sh, 3.0.123)
 # The macOS project is made in a copy of desktop/ by `flutter create --platforms=macos`, which writes only the files
 # it misses: desktop/macos holds ours (the window and its channel, the app delegate, the entitlements without the App
 # Sandbox, the name and id, the icon). The build carries the release it is built from: CFBundleShortVersionString,
@@ -16,41 +20,63 @@ HERE="$(cd "$(dirname "$0")" && pwd -P)"
 R="$(cd "$HERE/.." && pwd -P)"
 NAME=FlarmonyFlutter
 SHOW="Flarmony Flutter"
-MODE=""; DIR=""; OPEN=no
-usage() { echo "usage: build-macos.sh --out DIR | --install DIR [--open]" >&2; exit 2; }
+BID=com.letsworktr.flarmony.flutter
+MODE=""; DIR=""; OPEN=no; AS=side
+usage() { echo "usage: build-macos.sh --out DIR | --install DIR [--open] [--as main|side]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --out|--install) MODE="${1#--}"; DIR="${2:-}"; [ $# -ge 2 ] && shift; shift ;;
     --open) OPEN=yes; shift ;;
+    --as) AS="${2:-}"; [ $# -ge 2 ] && shift; shift ;;
     *) usage ;;
   esac
 done
 [ -n "$MODE" ] && [ -n "$DIR" ] || usage
+case "$AS" in
+  side) ;;
+  main) NAME=Flarmony; SHOW=Flarmony; BID=com.letsworktr.flarmony ;;
+  *) usage ;;
+esac
 [ "${FLARMONY_BUILD_OS:-$(uname -s)}" = Darwin ] || { echo "error: the macOS app is built on macOS only" >&2; exit 2; }
 # CocoaPods comes from Homebrew or a gem; it stops without a UTF-8 locale. The dispatch's PATH is launchd's
 PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.gem/bin"
 LANG=en_US.UTF-8; LC_ALL=en_US.UTF-8
 export PATH LANG LC_ALL
 fl="${FLARMONY_FLUTTER:-$(command -v flutter 2>/dev/null)}"
-if [ -z "$fl" ]; then
+[ "$fl" = none ] && fl=""   # FLARMONY_FLUTTER=none: as on a Mac without it (tests)
+if [ -z "$fl" ] && [ "${FLARMONY_FLUTTER:-}" != none ]; then
   for c in "$HOME/development/flutter/bin/flutter" "$HOME/flutter/bin/flutter" "$HOME/fvm/default/bin/flutter" \
            "$HOME/sdk/flutter/bin/flutter" "$HOME/src/flutter/bin/flutter" /opt/homebrew/bin/flutter /usr/local/bin/flutter; do
     [ -x "$c" ] && { fl="$c"; break; }
   done
 fi
-[ -n "$fl" ] || { echo "error: flutter not found" >&2; exit 1; }
+if [ -z "$fl" ]; then
+  # 3.0.123 (PLAN-FLUTTER D4): a Mac without Flutter takes Flarmony.app from this release's GitHub Release, which the
+  # CI built with this script (the dispatch's update and init --app come here; the self-test's --out does not)
+  if [ "$AS" = main ] && [ "$MODE" = install ]; then
+    echo "flutter not found: the app from this release's GitHub Release instead (desktop/fetch-macos.sh)"
+    if [ "$OPEN" = yes ]; then exec /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR" --open; fi
+    exec /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR"
+  fi
+  echo "error: flutter not found" >&2; exit 1
+fi
 # the release: bin/flarmony's VERSION; the commit: the repository's HEAD, or a tested copy's .sha (.next has no git of
 # its own: git would answer for the repository around it), as macapp/build.sh
 VER="$(sed -n 's/^VERSION=//p' "$R/bin/flarmony" 2>/dev/null | head -n 1)"
 if [ "$(git -C "$R" rev-parse --show-toplevel 2>/dev/null)" = "$R" ]; then SHA="$(git -C "$R" rev-parse --short=10 HEAD 2>/dev/null || true)"
 else SHA="$(head -n 1 "$R/.sha" 2>/dev/null || true)"; fi
 VER="${VER:-0.0.0}"; SHA="${SHA:-unknown}"
-echo "flarmony $VER ($SHA); flutter: $fl; pod: $(command -v pod 2>/dev/null || echo none)"
+echo "flarmony $VER ($SHA) as $AS ($NAME.app, $BID); flutter: $fl; pod: $(command -v pod 2>/dev/null || echo none)"
 T="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-macos.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 cp -R "$HERE/." "$T/desktop" && rm -rf "$T/desktop/build" "$T/desktop/.dart_tool" || exit 1
 cd "$T/desktop" || exit 1
 fail() { echo "error: $*" >&2; exit 1; }
+# the name and the bundle id this build is made as (desktop/macos's AppInfo.xcconfig holds the side one's)
+X=macos/Runner/Configs/AppInfo.xcconfig
+{ sed -e "s/^PRODUCT_NAME = .*/PRODUCT_NAME = $NAME/" -e "s/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = $BID/" "$X" > "$X.new" \
+  && mv "$X.new" "$X"; } || fail "AppInfo.xcconfig"
+grep -qx "PRODUCT_BUNDLE_IDENTIFIER = $BID" "$X" || fail "AppInfo.xcconfig: no bundle id $BID"
 echo "== flutter create"
 "$fl" --suppress-analytics create --no-pub --platforms=macos --org com.letsworktr --project-name flarmony_desktop . || fail "flutter create"
 echo "== flutter pub get"
@@ -63,6 +89,10 @@ APP="$T/desktop/build/macos/Build/Products/Release/$NAME.app"
 PB=/usr/libexec/PlistBuddy
 "$PB" -c "Delete :FlarmonyCommit" "$APP/Contents/Info.plist" > /dev/null 2>&1
 "$PB" -c "Add :FlarmonyCommit string $SHA" "$APP/Contents/Info.plist" || fail "FlarmonyCommit"
+# FlarmonyUI (3.0.122): the core tells a Flutter Flarmony.app from the Swift one (MAC_APP); XML, so it reads it with sed
+"$PB" -c "Delete :FlarmonyUI" "$APP/Contents/Info.plist" > /dev/null 2>&1
+"$PB" -c "Add :FlarmonyUI string flutter" "$APP/Contents/Info.plist" || fail "FlarmonyUI"
+plutil -convert xml1 "$APP/Contents/Info.plist" || fail "Info.plist to XML"
 # the Info.plist changed after Xcode signed it: signed again, for this Mac (as Xcode's "Sign to Run Locally")
 codesign --force --deep --sign - "$APP" > /dev/null 2>&1 || echo "codesign failed (the app may still run)" >&2
 case "$MODE" in

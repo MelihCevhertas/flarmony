@@ -143,33 +143,6 @@ inside_real() {  # inside_real <path> <root>: the path as it really is, when a l
   if under "$ar" "$HOME"; then printf '%s' "$ar"; else printf '%s' "$1"; fi
 }
 
-guard_scripts() {  # guard_scripts <command> <cwd> <root>: "sh|<file>", "src|<file>" (sourced) or "code|<file>" for
-  # each script in the project the command runs (bash x.sh, ./x.sh, python3 tools/y.py; 3.0.20: bash s.sh with
-  # cat ~/qd/… in it)
-  local w want="" a k
-  set -f
-  for w in $(printf '%s\n' "$1" | tr ';|&()<>"`' '         ' | tr "'" ' '); do
-    if [ -n "$want" ]; then
-      case "$w" in -*) continue ;; esac
-      k="$want"; want=""
-    else
-      case "$w" in
-        bash|sh|zsh) want="sh"; continue ;;
-        source|.) want="src"; continue ;;
-        python|python3|node|ruby|perl) want="code"; continue ;;
-        ./*|../*) k=auto ;;
-        *) continue ;;
-      esac
-    fi
-    a="$(norm_path "$w" "$2")"
-    under "$a" "$3" && [ -f "$a" ] || continue
-    if [ "$k" = auto ]; then
-      case "$a" in *.py|*.js|*.mjs|*.rb|*.pl) k="code" ;; *) k="sh"; head -n 1 "$a" 2>/dev/null | grep -Eq 'python|node|ruby|perl' && k="code" ;; esac
-    fi
-    printf '%s|%s\n' "$k" "$a"
-  done
-  set +f
-}
 guard_decide() {  # guard_decide <project> <tool> <path or command> <cwd>: prints the reason when the call is blocked
   local p="$1" tool="$2" arg="$3" cwd="$4" root a o op rel pat line re un tmp why cw k oq plain words others ga ok wre ire scode sfiles txt txtc scr ab ak x rest sbx expd relf pats of ad inner abf askf cmd0
   root="$(proj_path "$p")"

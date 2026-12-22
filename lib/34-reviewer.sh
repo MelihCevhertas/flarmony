@@ -362,12 +362,16 @@ reviewer_fire() {  # reviewer_fire <project>: start the project's scheduled revi
   if reviewer_busy "$p"; then kv_set "$cf" pending 1; echo "PENDING|busy"; return 0; fi
   last="$(kv_get "$cf" fired)"
   if is_num "$last" && [ $(( n - last )) -lt 120 ]; then kv_set "$cf" pending 1; echo "PENDING|just-fired"; return 0; fi
-  if [ "$(reviewer_runner "$p")" = local ]; then   # the next dispatch (within 2 minutes) starts it on this Mac
+  if [ "$(reviewer_runner "$p")" = local ]; then
     mkdir -p "$STATE/reviewer"; [ -f "$(reviewer_local_file "$p")" ] || : > "$(reviewer_local_file "$p")"
     kv_set "$(reviewer_local_file "$p")" asap 1
     kv_set "$cf" fired "$n"; kv_set "$cf" pending ""
     log_ev REVIEWER-FIRED "project=$p runner=local"
-    echo "FIRED|local"; return 0
+    # 3.0.125 (the owner, 13 Dec: the app said "started now" and the reviewer began 100 s later, at the next dispatch):
+    # started here at once; "local-next" when something holds it (a limit, the network, a halt, its mode), and the
+    # dispatch starts it when that clears
+    if reviewer_local_now "$p"; then echo "FIRED|local"; else echo "FIRED|local-next"; fi
+    return 0
   fi
   url="$(kv_get "$cf" url)"; tok="$(head -n 1 "$(fire_token_file "$p")" | tr -d ' \t\r\n')"
   # the token goes through curl's config on stdin, never on a command line

@@ -61,12 +61,14 @@ installer's last lines say how to put `~/.local/bin` on your PATH. Details below
 It was built by one developer for his own projects and runs his work every day. It is published as it is:
 opinionated, macOS first, with honest limits (SECURITY.md).
 
-- **macOS 13+**: supported (the core, the app, the installer).
+- **macOS 13+**: supported (the core, the app, the installer). The app (`desktop/`, Flutter) is the same on every
+  system; on macOS it is Flarmony.app, from the GitHub Release or built on the Mac.
 - **Linux**: experimental: the core and its tests run (systemd user timer); the desktop app (`desktop/`, Flutter) has
   not been run on a real Linux desktop yet.
 - **Windows**: experimental: the core runs in WSL 2 (a Windows scheduled task starts it). A setup (`windows/`,
   `Flarmony-Setup.exe`) installs WSL 2, Ubuntu, the AI tools, Flarmony and the desktop app (`desktop/`, Flutter); it has
-  installed them on Windows 10. The desktop app has fewer screens than the Mac app.
+  installed them on Windows 10. The app has had the Mac app's screens since 3.0.119; CI builds them for Windows, and
+  they have not been tried on a real Windows yet.
 
 ## How it works
 
@@ -95,8 +97,8 @@ opinionated, macOS first, with honest limits (SECURITY.md).
 - macOS 13 or later, `git`, `/bin/bash` (the system's 3.2 is what it is written for)
 - [Claude Code](https://docs.claude.com/en/docs/claude-code), logged in once (`claude`): the executor and the
   reviewer, unless you let Codex do either (`flarmony motors` shows which tool does what)
-- Xcode Command Line Tools (`xcode-select --install`): git and the app's compiler come with them; install.sh stops
-  and asks for them when they are missing
+- Xcode Command Line Tools (`xcode-select --install`): git comes with them; install.sh stops and asks for them when
+  they are missing
 - Linux and WSL 2: `git`, `curl`, and for Claude Code's sandbox `bubblewrap` and `socat`
   (`sudo apt install git curl bubblewrap socat`); on Linux a systemd user session (on a server: `loginctl enable-linger`)
 - Optional: GitHub CLI `gh` (CI and backups); Codex (the ChatGPT app's `codex`, or the Codex CLI) or the Antigravity
@@ -117,16 +119,21 @@ bash ~/flarmony/install.sh --app
 
 `install.sh` clones the repository into `~/flarmony` and runs `flarmony init`: the state folder, the Claude Code check
 (installed and logged in), the dispatch job (and that it runs), the `flarmony` command in `~/.local/bin`,
-`doctor`, and with `--app` the app (built from source into `~/Applications` and opened; macOS only). Running it again
+`doctor`, and with `--app` the app (macOS only): `Flarmony-macos.zip` from the release's GitHub Release, built there by
+the CI from the same commit, checked against its SHA-256, put into `~/Applications` and opened. It is not signed by an
+Apple developer ID; downloaded with curl it carries no quarantine mark, so it opens without Gatekeeper's question. With
+Flutter, Xcode and CocoaPods on the Mac it is built there instead (`desktop/build-macos.sh`). Running it again
 changes nothing that is already right. Its last part, "left to do", says what still keeps the loop from running, with
 the command for each (for example the line that puts `~/.local/bin` on your PATH). Flarmony installs no Claude Code
 subagents or skills of its own into `~/.claude`: your executors use the ones you keep there.
 
 ### Windows (WSL 2, experimental)
 
-**The setup:** `Flarmony-Setup.exe`, built by CI for each release (Actions → the `desktop` run of a `v*` tag → the
-artifact `flarmony-setup-windows`; GitHub asks you to sign in to download an artifact). It is not signed: SmartScreen
-may warn. It asks your name and Claude Code, Codex or both, then installs WSL 2 (one administrator prompt, and a restart
+**The setup:** [`Flarmony-Setup.exe`](https://github.com/MelihCevhertas/flarmony/releases/latest/download/Flarmony-Setup.exe),
+built by CI for each release and put on its GitHub Release with its SHA-256 (no GitHub login to download). It is not
+signed: SmartScreen may warn ("More info" → "Run anyway"). Running a newer one later updates Flarmony and the app, and
+keeps your logins and projects; the app's Settings say when it is older than Flarmony. It asks your
+name and Claude Code, Codex or both, then installs WSL 2 (one administrator prompt, and a restart
 if Windows asks for one), Ubuntu, the tools and their logins (in its own window), Flarmony and the app. A GitHub login
 is optional. When Windows' component store is broken and WSL cannot be turned on, it offers Windows' own in-place
 repair. Its log is `%LOCALAPPDATA%\Flarmony\setup-log.txt`. To build it: `bash windows/build.sh --app <the folder of
@@ -284,9 +291,9 @@ have sent by your own scheduler; an answer given in a chat that can run commands
 |---|---|
 | `bin/flarmony`, `lib/` | the scheduler (bash 3.2) |
 | `bin/flarmony-mnt` | the same for a mounted view (a cloud reviewer, a chat) |
-| `macapp/` | the app (SwiftUI, built with `macapp/build.sh`) |
+| `macapp/` | the earlier Mac app (SwiftUI, `macapp/build.sh`; `MAC_APP=swift`), until it is retired |
 | `rollout/` | the reviewer's prompts, the guard's rules, the project ruler; `rollout/<project>/` is generated |
-| `desktop/` | the desktop app for Windows and Linux (Flutter; see desktop/README.md) |
+| `desktop/` | the app for macOS, Windows and Linux (Flutter; see desktop/README.md) |
 | `windows/` | the Windows setup (NSIS, PowerShell and the scripts it runs in WSL; `windows/build.sh`) |
 | `skills/` | the reviewer-executor skill (a description of the loop for a reviewer chat) |
 | `tools/` | releases: update, next, promote, rollback; the maintainer's lint, checks and coverage |

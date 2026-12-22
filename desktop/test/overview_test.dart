@@ -176,6 +176,27 @@ void main() {
     expect(find.byKey(const Key('messages')), findsNothing);
   });
 
+  uiTest("Reviewer'a yaz with a reviewer on this machine: it starts at once, no trigger to remove (3.0.125)", (tester) async {
+    final cli = FakeCli(snap(brief: ['msg|gamma|M1|12:00|answered|Where are we?|All good.', 'fire|gamma|1|0||0|local']));
+    cli.answers['msg'] = const CliResult(0, 'ADDED|M2\nFIRED|local\n');
+    await open(tester, cli);
+    await tapShown(tester, find.byKey(const Key('write-gamma')));
+    expect(find.text('The reviewer runs on this computer: it starts at once when you send a message.'), findsNothing, reason: 'macOS words');
+    expect(find.text('The reviewer runs on this Mac: it starts at once when you send a message.'), findsOneWidget);
+    expect(find.byKey(const Key('fire-remove')), findsNothing, reason: 'nothing to remove on this machine');
+    await tester.tap(find.byKey(const Key('msg-status')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reviewer-send')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sent. The reviewer started now; it answers here within a few minutes.'), findsOneWidget);
+    cli.answers['msg'] = const CliResult(0, 'ADDED|M3\nFIRED|local-next\n');
+    await tester.tap(find.byKey(const Key('msg-status')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reviewer-send')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sent. The reviewer could not start now (a limit, the network or a halt)'), findsOneWidget);
+  });
+
   uiTest('the heavy steps: who has the lock, who waits, what was left on, the waiting this week', (tester) async {
     await open(tester, FakeCli(two(brief: [
       'lock|HELD|gamma|G3|build|300|10|-',

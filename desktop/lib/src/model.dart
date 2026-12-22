@@ -560,6 +560,22 @@ class Model extends ChangeNotifier {
       return (L('$name: bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.', "$name: today's task cap is used up; the next tasks start tomorrow."), false);
     }
     if (out.contains('IDLE') && !out.contains('reason=')) {
+      // 3.0.125: the local reviewer had something to do (a message, a finished task): started, running, or held
+      final r = _field(out.trim(), 'reviewer'), m = _field(out.trim(), 'msg');
+      final about = m.isEmpty ? '' : ' ($m)';
+      if (r == 'started') {
+        return (L('$name: sırada görev yok; reviewer şimdi başladı$about, görevleri o yazacak.', '$name: no task queued; the reviewer started now$about and will write the tasks.'), false);
+      }
+      if (r == 'busy') {
+        return (L('$name: sırada görev yok; reviewer çalışıyor$about, görevleri o yazacak.', '$name: no task queued; the reviewer is running$about and will write the tasks.'), false);
+      }
+      if (r == 'next') {
+        return (
+          L('$name: sırada görev yok; reviewer şu an başlatılamadı (limit, ağ ya da durdurma), engel kalkınca başlar$about.',
+              '$name: no task queued; the reviewer could not start now (a limit, the network or a halt) and starts when that clears$about.'),
+          false
+        );
+      }
       return (L('$name: sırada iş yok; reviewer iş verince kendiliğinden başlar.', '$name: no work queued; it starts by itself when the reviewer gives work.'), false);
     }
     if (out.contains('already going')) return (L('$name: zaten bir çalışma sürüyor.', '$name: a run is already going.'), false);

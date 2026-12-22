@@ -17,7 +17,7 @@ cmd_project_args() {  # project args <name> [--set "<claude flags>"]: the flags 
 cmd_brief() {  # machine-readable status (menu-bar app): one record per line, fields separated by "|"
   local n l t m a flags eff since x prio task step state touched act pos=0 p f st tk fo lt iv pf pfs nt u ws ev
   local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq qf uc
-  local fp="" ag bx by bz bw fd gc   # 3.0.109: values read into variables, not "$( )" (the app reads the brief)
+  local fp="" ag bx by bz bw bv fd gc   # 3.0.109: values read into variables, not "$( )" (the app reads the brief)
   local NOW_HELD="${NOW_HELD:-}"; now_hold   # one moment: the clock is asked once (3.0.108)
   bar() { local _b_s; bar_v _b_s "${1:-}"; printf '%s' "$_b_s"; }   # tr '|\n' '/ ' (3.0.108)
   bar_v() { local _bv_s="${2:-}" _bv_p='|' _bv_sl=/ _bv_n=$'\n' _bv_sp=' '; _bv_s="${_bv_s//$_bv_p/$_bv_sl}"; printf -v "$1" '%s' "${_bv_s//$_bv_n/$_bv_sp}"; }   # into a variable (3.0.109)
@@ -112,7 +112,9 @@ QUEUE
     kv_get_v by "$u" pending; [ "$by" = 1 ] || by=0
     if kv_get_v bz "$u" fired; then [ -n "$bz" ] || bz=-; fi   # a fired= line with no value: "-"; none: empty
     if reviewer_busy "$p"; then bw=1; else bw=0; fi
-    echo "fire|$p|$bx|$by|$bz|$bw"
+    # 3.0.125: where its reviewer runs (local: started on this machine at once; cloud: its API trigger)
+    kv_get_v bv "$STATE/projset/$p" runner; [ "$bv" = local ] || bv=cloud
+    echo "fire|$p|$bx|$by|$bz|$bw|$bv"
     u="$(reports_dir "$p")/BACKLOG.md"
     echo "bl|$p|$(grep -c '^- \[ \]' "$u" 2>/dev/null || echo 0)|$(grep -c '^- \[~\]' "$u" 2>/dev/null || echo 0)"
     msgs_full "$p" | tail -n 8 | sed 's/^M|/msg|/'

@@ -211,6 +211,39 @@ EOF_SF
   ' | sort -u
 }
 
+guard_scripts() {  # guard_scripts <command> <cwd> <root>: "sh|<file>", "src|<file>" (sourced) or "code|<file>" for
+  # each script in the project the command runs (bash x.sh, ./x.sh, python3 tools/y.py; 3.0.20: bash s.sh with
+  # cat ~/qd/… in it). In lib/72-guard.sh until 3.0.125 (that file is at its 700 lines)
+  local w want="" a k heads
+  set -f
+  # the words a command starts with (3.0.125, the owner's choice): a word with a / there runs
+  # as a path, tool/x.sh as ./tool/x.sh (it was not read); past assignments and exec, time, nohup, env, !, then, do
+  heads=" $(printf '%s\n' "$1" | tr ';|&()`{}' '\n' | tr "'\"" ' ' | awk '{ for (i = 1; i <= NF; i++) {
+      w = $i; if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^(exec|time|nohup|env|!|then|do|else|elif|if|while|until)$/) continue
+      printf "%s ", w; break } }')"
+  for w in $(printf '%s\n' "$1" | tr ';|&()<>"`' '         ' | tr "'" ' '); do
+    if [ -n "$want" ]; then
+      case "$w" in -*) continue ;; esac
+      k="$want"; want=""
+    else
+      case "$w" in
+        bash|sh|zsh) want="sh"; continue ;;
+        source|.) want="src"; continue ;;
+        python|python3|node|ruby|perl) want="code"; continue ;;
+        ./*|../*) k=auto ;;
+        */*) case "$heads" in *" $w "*) k=auto ;; *) continue ;; esac ;;
+        *) continue ;;
+      esac
+    fi
+    a="$(norm_path "$w" "$2")"
+    under "$a" "$3" && [ -f "$a" ] || continue
+    if [ "$k" = auto ]; then
+      case "$a" in *.py|*.js|*.mjs|*.rb|*.pl) k="code" ;; *) k="sh"; head -n 1 "$a" 2>/dev/null | grep -Eq 'python|node|ruby|perl' && k="code" ;; esac
+    fi
+    printf '%s|%s\n' "$k" "$a"
+  done
+  set +f
+}
 script_names_why() {  # script_names_why <project> <shell text> <files an interpreter runs> <cwd> <root> <1: OS sandbox>:
   # why a script that writes files is blocked for a path it names, else nothing: a protected file (3.0.16: python3 -c
   # "open('db/migrations/…','w')"), Flarmony's own files (3.0.20: open('~/.flarmony-state/projset/gamma','a')

@@ -196,7 +196,14 @@ if [ -d desktop ]; then
       # copy (flutter create keeps desktop/macos's own files) and builds it with Xcode and CocoaPods; macOS only
       case "${FLARMONY_PLATFORM:-$(uname -s)}" in
         macos|Darwin)
-          FLARMONY_FLUTTER="$fl" /bin/bash desktop/build-macos.sh --out "$P.macapp" > "$P.flutterbuild" 2>&1; rc=$?
+          # 3.0.122 (D4): as Flarmony.app itself (--as main, MAC_APP=flutter), the one the dispatch builds for its owner;
+          # its Info.plist read as the core reads it (sed: XML, FlarmonyUI, the Swift app's bundle id)
+          FLARMONY_FLUTTER="$fl" /bin/bash desktop/build-macos.sh --out "$P.macapp" --as main > "$P.flutterbuild" 2>&1; rc=$?
+          ip="$P.macapp/Flarmony.app/Contents/Info.plist"
+          if [ "$rc" = 0 ] && { ! grep -q '<key>FlarmonyUI</key>' "$ip" 2>/dev/null \
+               || [ "$(sed -n '/<key>CFBundleIdentifier<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' "$ip")" != com.letsworktr.flarmony ]; }; then
+            echo "error: Flarmony.app's Info.plist: no FlarmonyUI or not com.letsworktr.flarmony (or not XML)" >> "$P.flutterbuild"; rc=1
+          fi
           grep -E '(^| )error( •|:)|Error:' "$P.flutterbuild" | head -n 40
           if [ "$rc" = 0 ]; then need flutter-build-macos 0 "$(tail -n 1 "$P.flutterbuild" | cut -c1-200)"
           else need flutter-build-macos "$rc" "$(grep -m 1 -E '(^| )error( •|:)|Error:' "$P.flutterbuild" | cut -c1-200)"; fi

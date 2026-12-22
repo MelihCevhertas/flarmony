@@ -525,6 +525,8 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
       *"reason=held "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p")"; out=1; } ;;
       # 3.0.107: a queue that waits for a task nobody will finish: the reviewer settles it (deps_stuck)
       *"reason=depends "*" stuck=1 "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p" deps)"; out=1; } ;;
+      # 3.0.125: nothing queued, but its local reviewer has something to do (a message, a finished task): it starts now
+      "IDLE interval="*) [ -n "$only" ] && { echo "$p: $d$(now_reviewer "$p")"; out=1; } ;;
       *) [ -n "$only" ] && { echo "$p: $d"; out=1; } ;;
     esac
   done

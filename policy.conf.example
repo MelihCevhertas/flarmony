@@ -29,3 +29,7 @@
 # The share of a project's accepted tasks its auditor rates, percent, unless the project sets its own
 # (flarmony project set <p> audit N). Which AI tool does each role is chosen per project, not here.
 #AUDIT_PCT=5
+
+# macOS: what Flarmony.app is: flutter (desktop/: built with Flutter, Xcode and CocoaPods where they are, else taken
+# from the GitHub Release) or swift (macapp/, the earlier app, built with the Command Line Tools).
+#MAC_APP=flutter

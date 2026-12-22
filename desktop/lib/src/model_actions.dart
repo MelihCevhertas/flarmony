@@ -114,7 +114,11 @@ extension ModelActions on Model {
       if (!const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(k)) continue;
       switch (k) {
         case 'FIRED':
-          msg = L('Gönderildi. Reviewer şimdi başladı; birkaç dakika içinde burada cevaplar.', 'Sent. The reviewer started now; it answers here within a few minutes.');
+          // 3.0.125: a local reviewer starts at once; "local-next" when a limit, the network or a halt holds it
+          msg = at(f, 1) == 'local-next'
+              ? L('Gönderildi. Reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca ilk kontrolde başlar ve burada cevaplar.',
+                  'Sent. The reviewer could not start now (a limit, the network or a halt); it starts at the first check after that clears and answers here.')
+              : L('Gönderildi. Reviewer şimdi başladı; birkaç dakika içinde burada cevaplar.', 'Sent. The reviewer started now; it answers here within a few minutes.');
         case 'PENDING':
           msg = at(f, 1) == 'busy'
               ? L('Gönderildi. Reviewer şu an çalışıyor; bitince mesajın için yeniden başlar.', 'Sent. The reviewer is running now; it starts again for your message when it ends.')

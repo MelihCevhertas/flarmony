@@ -158,11 +158,12 @@ class MessageItem {
 String multiline(String s) => s.replaceAll(r'\n', '\n');
 
 class FireInfo {
-  const FireInfo({this.ready = false, this.pending = false, this.fired, this.busy = false});
+  const FireInfo({this.ready = false, this.pending = false, this.fired, this.busy = false, this.local = false});
   final bool ready; // the scheduled task's API trigger is stored: a message starts the reviewer at once
   final bool pending; // a message came while the reviewer ran; dispatch starts it when that run ends
   final int? fired;
   final bool busy; // a reviewer run of this project is going
+  final bool local; // its reviewer runs on this machine (3.0.125): started at once, no trigger to remove
 }
 
 class BacklogInfo {
@@ -530,7 +531,8 @@ class Snapshot {
         case 'msg':
           (s.messages[at(f, 1)] ??= []).add(MessageItem(at(f, 2), at(f, 3), at(f, 4), multiline(at(f, 5)), multiline(at(f, 6))));
         case 'fire':
-          s.fire[at(f, 1)] = FireInfo(ready: at(f, 2) == '1', pending: at(f, 3) == '1', fired: intAt(f, 4), busy: at(f, 5) == '1');
+          s.fire[at(f, 1)] =
+              FireInfo(ready: at(f, 2) == '1', pending: at(f, 3) == '1', fired: intAt(f, 4), busy: at(f, 5) == '1', local: at(f, 6) == 'local');
         case 'bl':
           s.backlog[at(f, 1)] = BacklogInfo(open: intAt(f, 2) ?? 0, handed: intAt(f, 3) ?? 0);
         case 'st':

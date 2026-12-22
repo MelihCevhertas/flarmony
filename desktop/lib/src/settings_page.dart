@@ -108,6 +108,9 @@ class _SettingsPageState extends State<SettingsPage> {
       ]),
       Panel('Flarmony', children: [
         LabeledRow(label: L('Sürüm', 'Version'), value: appVersionText()),
+        if (!Platform.isMacOS && appBehindText(appBuildVersion, m.version, windows: Platform.isWindows) != null)
+          Text(appBehindText(appBuildVersion, m.version, windows: Platform.isWindows)!,
+              key: const Key('settings-app-behind'), style: TextStyle(fontSize: Fonts.callout, color: Look.orange(context))),
         LabeledRow(label: L('Klasör', 'Folder'), value: root.isEmpty ? '–' : root),
         Wrap(spacing: 8, runSpacing: 8, children: [
           MacButton(L('Kurulum rehberi', 'Setup guide'), key: const Key('settings-guide'), onPressed: () => m.showGuide = true),
@@ -187,4 +190,26 @@ const appBuildCommit = String.fromEnvironment('FLARMONY_COMMIT');
 String appVersionText([String version = appBuildVersion, String commit = appBuildCommit]) {
   final v = version.isEmpty ? '?' : version;
   return commit.isEmpty ? v : '$v ($commit)';
+}
+
+/// a < b as releases ("3.0.9" < "3.0.10"); a text that is not one is never older.
+bool versionOlder(String a, String b) {
+  final x = a.split('.').map(int.tryParse).toList(), y = b.split('.').map(int.tryParse).toList();
+  if (x.contains(null) || y.contains(null)) return false;
+  for (var i = 0; i < x.length || i < y.length; i++) {
+    final p = i < x.length ? x[i]! : 0, q = i < y.length ? y[i]! : 0;
+    if (p != q) return p < q;
+  }
+  return false;
+}
+
+/// Windows and Linux (3.0.124): this app is older than the Flarmony it shows (the core is updated in WSL, the app is
+/// not: on macOS the dispatch rebuilds it). On Windows a new Flarmony-Setup.exe brings both; null when it is not older.
+String? appBehindText(String app, String core, {required bool windows}) {
+  if (app.isEmpty || core.isEmpty || !versionOlder(app, core)) return null;
+  return windows
+      ? L("Bu uygulama $app, Flarmony $core. Yeni uygulama Flarmony-Setup.exe ile gelir: GitHub'daki sürümlerden (Releases; bağlantısı README'de) indir ve çalıştır; Flarmony'yi de günceller, girişler ve projeler yerinde kalır. Windows sorarsa: Ek bilgi → Yine de çalıştır.",
+          "This app is $app, Flarmony $core. The new app comes with Flarmony-Setup.exe: download it from the repository's GitHub Releases (the link is in the README) and run it; it updates Flarmony too, your logins and projects stay. If Windows asks: More info → Run anyway.")
+      : L("Bu uygulama $app, Flarmony $core: uygulamayı desktop/'tan yeniden derle (desktop/README.md).",
+          'This app is $app, Flarmony $core: build the app again from desktop/ (desktop/README.md).');
 }

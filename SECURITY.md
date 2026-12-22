@@ -81,6 +81,12 @@ without the details and ask for a private channel.
 - **The same tool may do and grade the work.** Each project chooses its auditor and second opinion; choosing another
   tool than the one that does the tasks gives an outside look (the app warns when they are the same). Objective gates
   (tests) stay; the owner's rating always wins.
+- **The Mac app comes as a binary from the GitHub Release** (`install.sh --app`, and the update on a Mac without
+  Flutter): built by this repository's CI from the tag's commit, checked against the SHA-256 beside it and against the
+  release and commit it must carry. Both files come from the same Release, so the check guards against a broken
+  download, not against someone who can change the Release. It is signed ad hoc, not with an Apple developer ID, and
+  not notarized; fetched with curl it carries no quarantine mark, so Gatekeeper does not look at it. Build it yourself
+  with `desktop/build-macos.sh` (Flutter, Xcode, CocoaPods) if you would rather.
 
 ## What Codex reads
 

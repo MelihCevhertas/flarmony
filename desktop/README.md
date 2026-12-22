@@ -1,9 +1,12 @@
 # Flarmony desktop (macOS, Windows and Linux)
 
-The Flutter app of Flarmony for Windows (the core runs in WSL 2) and Linux: the overview, the questions, the projects
-(each with its AI tools, audit, appraisal and limits), the events, the audit and the settings, with a tray icon and
-notifications. Experimental: its analysis and tests pass (on macOS); it has not been built or run on a real Windows or
-Linux machine yet (`.github/workflows/desktop.yml` builds it on both for each release tag). It reads everything with one call, `flarmony snapshot`, every 15 seconds: on Windows through
+The Flutter app of Flarmony for macOS, Windows (the core runs in WSL 2) and Linux: the overview, the timeline, the
+questions, the projects (each with its AI tools, audit, appraisal and limits), the events, the audit and the settings,
+with a menu bar or tray icon and notifications. On macOS it is Flarmony.app (since 3.0.122). On Windows it comes with
+`Flarmony-Setup.exe` (`windows/`); an earlier app (3.0.111's) has been run on Windows 10, today's screens not yet.
+Linux: built by CI, not yet run on a Linux desktop
+(`.github/workflows/desktop.yml` builds all three for each release tag). It reads everything with one call,
+`flarmony snapshot`, as often as someone sees it (the window, the tray, nobody): on Windows through
 `wsl.exe -e /bin/bash -c …`, elsewhere directly. It changes nothing by itself; an answer goes through
 `flarmony asks answer`.
 
@@ -21,7 +24,11 @@ On macOS (Flutter, Xcode and CocoaPods), `macos/` keeps only Flarmony's own file
 delegate, the entitlements without the App Sandbox, the name and bundle id, the icon. `build-macos.sh` makes the rest
 of the project in a copy with `flutter create --platforms=macos` and builds "Flarmony Flutter.app" beside the Swift
 app: `bash build-macos.sh --out DIR`, or `flarmony app flutter` (the dispatch builds it into `~/Applications` and keeps
-it at the live release).
+it at the live release). With `MAC_APP=flutter` in `policy.conf` it is Flarmony.app itself (`--as main`: the Swift
+app's name and bundle id); the dispatch replaces the Swift app with it, and `MAC_APP=swift` brings that one back.
+`MAC_APP=flutter` is the default since 3.0.123. The CI builds Flarmony.app on each release tag and puts it on the
+GitHub Release (`Flarmony-macos.zip` and its SHA-256); on a Mac without Flutter, `build-macos.sh --install … --as main`
+(install.sh `--app`, the dispatch's update) takes it from there with `fetch-macos.sh`.
 
 On Linux, before building: the generated `linux/CMakeLists.txt` turns every warning into an error, and a newer
 `libayatana-appindicator` (Ubuntu 26.04's) marks a call of the tray plugin deprecated. Keep those warnings:

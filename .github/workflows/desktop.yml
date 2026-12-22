@@ -1,5 +1,8 @@
 # The desktop app (desktop/, Flutter): analysis, tests and a build on Windows and Linux, on each release tag of the
 # public repository (and by hand). Not in a private copy (its name ends in -private): that one is a backup.
+# 3.0.123: the macOS build of a release tag (Flarmony.app, desktop/build-macos.sh --as main) goes on the tag's GitHub
+# Release as Flarmony-macos.zip with its SHA-256; install.sh --app and the update of a Mac without Flutter take it from
+# there (desktop/fetch-macos.sh). Unsigned (ad hoc).
 name: desktop
 on:
   workflow_dispatch:
@@ -120,3 +123,78 @@ jobs:
         with:
           name: flarmony-setup-windows
           path: ${{ runner.temp }}/out/Flarmony-Setup.exe
+  macos:
+    # Flarmony.app as desktop/build-macos.sh builds it on the owner's Mac (flutter create in a copy, CocoaPods, the
+    # release in its Info.plist), zipped by ditto (it keeps the bundle's links and its ad hoc signature)
+    if: ${{ !endsWith(github.repository, '-private') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Analysis, as on the other systems (a release carries no app that does not pass it)
+        working-directory: desktop
+        run: flutter pub get && flutter analyze --no-fatal-infos
+      - name: Flarmony.app
+        run: |
+          FLARMONY_FLUTTER="$(command -v flutter)" bash desktop/build-macos.sh --out "$RUNNER_TEMP/out" --as main
+          p="$RUNNER_TEMP/out/Flarmony.app/Contents/Info.plist"
+          plutil -p "$p" | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|FlarmonyCommit|FlarmonyUI'
+          grep -q '<key>FlarmonyUI</key>' "$p"
+      - name: Flarmony-macos.zip
+        run: |
+          cd "$RUNNER_TEMP/out"
+          ditto -c -k --keepParent Flarmony.app Flarmony-macos.zip
+          shasum -a 256 Flarmony-macos.zip > Flarmony-macos.zip.sha256
+          cat Flarmony-macos.zip.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flarmony-macos
+          path: |
+            ${{ runner.temp }}/out/Flarmony-macos.zip
+            ${{ runner.temp }}/out/Flarmony-macos.zip.sha256
+  release:
+    # the tag's GitHub Release (made here if it is not there; its notes: that release's CHANGELOG.md section), with the
+    # Mac app and (3.0.124) the Windows setup on it, each with its SHA-256: downloads without a GitHub login. Only for a
+    # tag; the files are replaced on a run again. One that was not built is said (the job fails), the other still goes up
+    needs: [macos, setup]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && !endsWith(github.repository, '-private') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: flarmony-macos
+          path: ${{ runner.temp }}/mac
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: flarmony-setup-windows
+          path: ${{ runner.temp }}/win
+      - name: The release
+        run: |
+          t="$GITHUB_REF_NAME"; v="${t#v}"
+          awk -v h="## $v " 'index($0, h) == 1 { on = 1; next } on && /^## / { exit } on { print }' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          [ -s "$RUNNER_TEMP/notes.md" ] || echo "Flarmony $v" > "$RUNNER_TEMP/notes.md"
+          files=(); missing=""
+          if [ -f "$RUNNER_TEMP/mac/Flarmony-macos.zip" ]; then files+=("$RUNNER_TEMP/mac/Flarmony-macos.zip" "$RUNNER_TEMP/mac/Flarmony-macos.zip.sha256")
+          else missing="$missing Flarmony-macos.zip"; fi
+          if [ -f "$RUNNER_TEMP/win/Flarmony-Setup.exe" ]; then
+            (cd "$RUNNER_TEMP/win" && sha256sum Flarmony-Setup.exe > Flarmony-Setup.exe.sha256)
+            files+=("$RUNNER_TEMP/win/Flarmony-Setup.exe" "$RUNNER_TEMP/win/Flarmony-Setup.exe.sha256")
+          else missing="$missing Flarmony-Setup.exe"; fi
+          if [ "${#files[@]}" -gt 0 ]; then
+            if ! gh release view "$t" > /dev/null 2>&1; then
+              gh release create "$t" --verify-tag --title "Flarmony $v" --notes-file "$RUNNER_TEMP/notes.md"
+            fi
+            gh release upload "$t" --clobber "${files[@]}"
+            gh release view "$t" --json assets --jq '.assets[].name'
+          fi
+          if [ -n "$missing" ]; then echo "::error::not built, not on the release:$missing"; exit 1; fi

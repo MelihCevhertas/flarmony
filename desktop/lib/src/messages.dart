@@ -144,14 +144,20 @@ class _MessagesSheetState extends State<MessagesSheet> {
               ]),
               const SizedBox(height: 10),
               Text(
-                  fire.ready
+                  fire.local
+                      // 3.0.125: a reviewer on this machine has no trigger to set up or remove; a message starts it
+                      ? (fire.busy
+                          ? L("Reviewer bu Mac'te çalışıyor; mesajın bu turda ya da hemen arkasından gelende işlenir.",
+                              'The reviewer is running on this Mac; your message is handled in this run or the one right after it.')
+                          : L("Reviewer bu Mac'te: mesaj gönderince hemen başlar.", 'The reviewer runs on this Mac: it starts at once when you send a message.'))
+                      : fire.ready
                       ? (fire.busy
                           ? L('Anında başlatma kurulu · reviewer şu an çalışıyor.', 'Instant start set up · the reviewer is running now.')
                           : L('Anında başlatma kurulu: mesaj gönderince reviewer hemen çalışır.', 'Instant start set up: the reviewer runs at once when you send a message.'))
                       : L("Mesajın reviewer'ın sıradaki turunda işlenir (gündüz en geç 1 saat, gece 2 saat). \"$taskName\" bu Mac'e bağlı bir görev; bu tür görevlerde API tetikleyicisi olmadığı için anında başlatma kurulamıyor.",
                           "Your message is handled in the reviewer's next run (within 1 hour by day, 2 hours at night). \"$taskName\" is a task tied to this Mac; such tasks have no API trigger, so instant start cannot be set up."),
                   style: caption),
-              if (fire.ready) ...[
+              if (fire.ready && !fire.local) ...[
                 const SizedBox(height: 10),
                 Align(
                   alignment: Alignment.centerLeft,

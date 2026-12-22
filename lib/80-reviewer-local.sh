@@ -12,8 +12,14 @@ REVIEWER_LOCAL_MAX_MIN=45
 reviewer_runner() { local rn; kv_get_v rn "$STATE/projset/$1" runner; case "$rn" in local) echo local ;; *) echo cloud ;; esac; }
 
 reviewer_minute() {  # the project's minute in the hour (its own, else one from its name, spread over the hour)
-  local m; m="$(projset_get "$1" runner_minute)"
+  # 3.0.126: never later than two dispatches before the hour ends (:55 with DISPATCH_SEC=120). A reviewer starts from
+  # its minute to the end of its hour; at :58 that left one dispatch's time, and dispatches at :57:30 and :00:30
+  # missed the hour; at night (every second hour) a reviewer at :58 was silent for 4 hours (19 and 20 Dec:
+  # "reviewersilent")
+  local m cap; m="$(projset_get "$1" runner_minute)"
   is_num "$m" || m=$(( $(printf '%s' "$1" | cksum | cut -d' ' -f1) % 60 ))
+  cap=$(( 59 - 2 * ((DISPATCH_SEC + 59) / 60) )); [ "$cap" -ge 0 ] || cap=0
+  [ "$m" -le "$cap" ] || m="$cap"
   echo "$m"
 }
 
@@ -90,10 +96,35 @@ EOF_RLP
 
 reviewer_local_file() { printf '%s/reviewer/%s.local' "$STATE" "$1"; }
 
-reviewer_local_tend() {  # dispatch: start a local reviewer when its minute has come; stop one that runs too long
-  local p f pid n lh slot cb sid args gs log st qk v ls_v ls_t
+reviewer_local_runs() {  # reviewer_local_runs <project>: its local reviewer runs now
+  local f pid
+  f="$(reviewer_local_file "$1")"; pid="$(kv_get "$f" pid 2>/dev/null)"
+  is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running 2>/dev/null)" = 1 ]
+}
+reviewer_local_now() {  # reviewer_local_now <project> (3.0.125): start its local reviewer now (asap is set); 0 when this
+  # started it (its start time changed; a quick run may already have ended) or one runs, 1 when something holds it
+  local f s0
+  f="$(reviewer_local_file "$1")"; s0="$(kv_get "$f" started 2>/dev/null)"
+  reviewer_local_tend "$1" > /dev/null 2>&1 || true
+  [ "$(kv_get "$f" started 2>/dev/null)" != "$s0" ] || reviewer_local_runs "$1"
+}
+now_reviewer() {  # now_reviewer <project>: " reviewer=started|busy|next[ msg=Mn,…]" for dispatch --now on an empty queue
+  # (3.0.125, the owner 13 Dec: "Şimdi başlat" said "no work queued" while the reviewer was about to answer his message):
+  # its local reviewer starts when something waits for it; nothing when nothing does or it runs in the cloud
+  local o lf
+  [ "$(reviewer_runner "$1")" = local ] || return 0
+  o="$(msgs_ids "$1" open)"; lf="$(reviewer_local_file "$1")"
+  if reviewer_local_runs "$1"; then printf ' reviewer=busy%s' "${o:+ msg=$o}"; return 0; fi
+  [ -n "$o" ] || [ "$(kv_get "$lf" asap 2>/dev/null)" = 1 ] || return 0
+  mkdir -p "$STATE/reviewer"; [ -f "$lf" ] || : > "$lf"; kv_set "$lf" asap 1
+  if reviewer_local_now "$1"; then printf ' reviewer=started%s' "${o:+ msg=$o}"; else printf ' reviewer=next%s' "${o:+ msg=$o}"; fi
+}
+reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every project), and reviewer_fire for one (3.0.125):
+  # start a local reviewer when its minute has come or something waits for it; stop one that runs too long
+  local p f pid n lh slot cb sid args gs log st qk v ls_v ls_t ps rl
   n="$(now)"; lh=$(( (n + TZ_OFFSET_SEC) % 86400 / 3600 ))
-  for p in $(proj_names); do
+  if [ -n "${1:-}" ]; then ps="$1"; else ps="$(proj_names)"; fi
+  for p in $ps; do
     [ "$(reviewer_runner "$p")" = local ] || continue
     f="$(reviewer_local_file "$p")"; pid="$(kv_get "$f" pid 2>/dev/null)"
     if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then
@@ -139,7 +170,13 @@ reviewer_local_tend() {  # dispatch: start a local reviewer when its minute has 
       fi
       continue
     fi
-    if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n"; continue; fi
+    # one start at a time (3.0.125: the app's message starts it while the dispatch may be at the same point): the
+    # one that holds the lock looks again whether it runs
+    rl="$STATE/reviewer/$p.starting"
+    mkdir_excl "$rl" || { lock_reclaim "$rl"; mkdir_excl "$rl"; } || continue
+    pid="$(kv_get "$f" pid 2>/dev/null)"
+    if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then rm -rf "$rl"; continue; fi
+    if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n"; rm -rf "$rl"; continue; fi
     reviewer_local_prompt "$p" > "$(runs_dir "$p")/reviewer.prompt"
     args="--permission-mode auto --permission-prompts none"; sid=""
     # the same model as the cloud tasks had (3.0.13, the owner: "if the limit spend stays the same"), so the spend stays the same
@@ -147,9 +184,9 @@ reviewer_local_tend() {  # dispatch: start a local reviewer when its minute has 
     claude_has_sid "$cb" && sid="$(gen_uuid)" && [ -n "$sid" ] && args="$args --session-id $sid"
     # never without the guard (3.0.53: the 3.0.52 check covered executors, not local reviewers)
     if [ "$GUARD" = on ]; then
-      if ! claude_has_settings "$cb"; then log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-unsupported"; continue; fi
+      if ! claude_has_settings "$cb"; then log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-unsupported"; rm -rf "$rl"; continue; fi
       gs="$(guard_settings "$p" "" reviewer)" || gs=""
-      [ -n "$gs" ] && [ -f "$gs" ] || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-setup"; continue; }
+      [ -n "$gs" ] && [ -f "$gs" ] || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-setup"; rm -rf "$rl"; continue; }
       args="$args --settings $gs"
     fi
     log="$(runs_dir "$p")/reviewer-$(date -u +%Y%m%dT%H%M%SZ).log"
@@ -160,6 +197,7 @@ reviewer_local_tend() {  # dispatch: start a local reviewer when its minute has 
         "$FL_BIN" -p "$(cat "$FL_PR")" $FL_ARGS < /dev/null; rc=$?
         "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
     printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=%s\nlog=%s\nasap=\n' "$!" "$slot" "$n" "$sid" "$log" > "$f"
+    rm -rf "$rl"
     log_ev REVIEWER-LOCAL-START "project=$p${sid:+ session=$sid}"
   done
 }

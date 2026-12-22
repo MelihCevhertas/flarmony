@@ -119,3 +119,11 @@ only what is missing, so the Xcode project is always the installed Flutter's own
 release in its Info.plist and in the Dart code. Rejected: keeping the whole generated `macos/` folder (its project file
 follows the Flutter version), patching a generated one (fragile), a sandbox with exceptions (it cannot read the home
 folder Flarmony works in).
+`MAC_APP=flutter` in `policy.conf` makes it Flarmony.app itself: `build-macos.sh --as main` gives the copy the Swift
+app's name, bundle id and process, marks its Info.plist `FlarmonyUI=flutter` and leaves it XML (the core reads it with
+sed). The dispatch's update then rebuilds Flarmony.app from `desktop/`, and an app built from the other one counts as
+behind, so the switch and the way back (`MAC_APP=swift`) are the ordinary update, with its swap and its way back.
+Since 3.0.123 it is the default, and a Mac without Flutter does not build it: the CI's macOS job builds it on each tag
+and puts it on the tag's GitHub Release, and `desktop/fetch-macos.sh` takes it from there (curl, the SHA-256, the
+release and commit in its Info.plist). Rejected: an Actions artifact (a download needs a GitHub login), a developer ID
+and notarization (paid, and a key to keep), building on every Mac (Xcode is 15 GB).

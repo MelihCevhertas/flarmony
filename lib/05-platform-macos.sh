@@ -102,8 +102,12 @@ mac_gh_paths() { printf '%s\n' /opt/homebrew/bin/gh /usr/local/bin/gh; }   # Hom
 mac_tmp_dirs() { printf '%s\n' /tmp /private/tmp /var/folders /private/var/folders; }   # $TMPDIR is under /var/folders
 mac_secrets_dir() { printf '%s' "$HOME/Library/Application Support/flarmony"; }
 mac_secrets_dir_old() { printf '%s' "$HOME/Library/Application Support/cc-sched"; }   # before 2.0.0 (migrate)
-mac_app() { printf '%s' "$HOME/Applications/Flarmony.app"; }   # the owner's own build (macapp/build.sh)
-mac_app_build() {  # mac_app_build <log>: macapp/build.sh (it stops a running Flarmony first, then opens the new one)
+mac_app() { printf '%s' "$HOME/Applications/Flarmony.app"; }   # the owner's own build (MAC_APP: desktop/ or macapp/)
+mac_app_build() {  # mac_app_build <log>: init --app. MAC_APP=flutter (3.0.123): desktop/build-macos.sh, which takes it
+  # from the GitHub Release on a Mac without Flutter; swift: macapp/build.sh (it stops a running Flarmony, opens the new)
+  if [ "$MAC_APP" = flutter ]; then
+    /bin/bash "$ROOT/desktop/build-macos.sh" --install "$(dirname "$(mac_app)")" --as main --open > "$1" 2>&1; return $?
+  fi
   command -v xcrun > /dev/null 2>&1 || { echo "no Xcode tools (xcode-select --install), then $ROOT/macapp/build.sh"; return 2; }
   /bin/bash "$ROOT/macapp/build.sh" > "$1" 2>&1
 }
@@ -111,10 +115,15 @@ mac_app_runs() { ${FLARMONY_APP_RUNS:-pgrep -x Flarmony} > /dev/null 2>&1; }   #
 mac_app_open() { [ -d "$(mac_app)" ] && ${FLARMONY_APP_OPEN:-open} "$(mac_app)"; }
 mac_old_app() { printf '%s' "$HOME/Applications/CCSched.app"; }
 mac_fapp() { printf '%s' "$HOME/Applications/Flarmony Flutter.app"; }   # the Flutter app beside it (3.0.120, PLAN-FLUTTER D3)
-mac_plist_field() {  # mac_plist_field <Info.plist> <key>: a text value; PlistBuddy reads an XML and a binary one (Xcode's)
+mac_plist_field() {  # mac_plist_field <Info.plist> <key>: a text value; an XML one by sed (no program started: the
+  # snapshot asks it), a binary one (Xcode's) by PlistBuddy. desktop/build-macos.sh leaves its Info.plist XML (3.0.122)
+  local v
   [ -f "$1" ] || return 0
-  if [ -x /usr/libexec/PlistBuddy ] && [ -z "${FLARMONY_NO_PLISTBUDDY:-}" ]; then /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null; return 0; fi
-  sed -n "/<key>$2<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}" "$1" 2>/dev/null
+  v="$(sed -n "/<key>$2<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}" "$1" 2>/dev/null)"
+  if [ -z "$v" ] && [ -x /usr/libexec/PlistBuddy ] && [ -z "${FLARMONY_NO_PLISTBUDDY:-}" ]; then
+    v="$(/usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null)"
+  fi
+  [ -z "$v" ] || printf '%s\n' "$v"
 }
 mac_codex_apps() {  # Codex inside an app (the ChatGPT app carries its CLI)
   printf '%s\n' /Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex \

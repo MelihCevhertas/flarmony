@@ -38,6 +38,7 @@ L="$FLARMONY_STATE_DIR/heavy.lock"
 LOGF="$FLARMONY_STATE_DIR/events.log"
 mkdir -p "$HOME" "$FLARMONY_CONF_DIR" "$HOME/lw/.flarmony-reports" "$HOME/qd/.flarmony-reports" "$HOME/gm/.flarmony-reports"
 cat > "$FLARMONY_CONF_DIR/policy.conf" <<'EOF'
+MAC_APP=swift
 STALE_MIN=20
 POLL_SEC=1
 WAIT_MIN=20
@@ -1705,7 +1706,7 @@ check "reviewer start (a run begins)"                       0 '^run_id\|GAMMA Re
 check "a message while it runs: PENDING busy"               0 '^PENDING\|busy$' sh -c "'$CS' msg add gamma 'one more' | tail -n 1"
 check "a second reviewer start while one runs: busy"        0 '^busy\|GAMMA Reviewer - [0-9]+ - [0-9.]+ started [0-9]+s ago' cs reviewer start gamma
 absent "… and no run_id"                                    '^run_id' cs reviewer start gamma
-check "brief: fire set, pending, reviewer busy"             0 '^fire\|gamma\|1\|1\|[0-9]+\|1$' cs brief
+check "brief: fire set, pending, reviewer busy"             0 '^fire\|gamma\|1\|1\|[0-9]+\|1\|cloud$' cs brief
 dump brief cs brief
 # W2 (3.0.78): what the app reads, in one call
 dump snapshot cs snapshot
@@ -4429,7 +4430,7 @@ check "… once an hour"                                     0 '^1$' sh -c "grep
 check "reviewer fire with a local reviewer: at once"       0 '^FIRED\|local$' at $(( DAY + 900 )) reviewer fire gamma
 check "… REVIEWER-FIRED runner=local"                      0 'REVIEWER-FIRED project=gamma runner=local' cat "$LOGF"
 at $(( DAY + 960 )) dispatch > /dev/null 2>&1; sleep 1
-check "… the next dispatch starts it, in the same hour"    0 '^2$' sh -c "grep -c 'REVIEWER-LOCAL-START project=gamma' '$LOGF'"
+check "… started by the fire itself (3.0.125), not again by the dispatch" 0 '^2$' sh -c "grep -c 'REVIEWER-LOCAL-START project=gamma' '$LOGF'"
 check "… brief: it can be started now (fire|…|1)"          0 '^fire\|gamma\|1\|' cs brief
 for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(grep -c 'REVIEWER-LOCAL-END project=gamma' "$LOGF")" -ge 2 ] && break; sleep 0.5; done
 at $(( DAY + 3600 )) dispatch > /dev/null 2>&1; sleep 1
@@ -4441,11 +4442,14 @@ sleep 300 & SP=$!
 printf 'pid=%s\nrunning=1\nslot=x\nstarted=%s\nsid=x\nlog=x\nasap=1\n' "$SP" "$(( $(date +%s) - 5 * 3600 ))" > "$FLARMONY_STATE_DIR/reviewer/gamma.local"
 cs dispatch > /dev/null 2>&1
 check "a local reviewer over its time, an asap just written: stopped (3.0.47)" 0 'REVIEWER-LOCAL-TIMEOUT project=gamma' cat "$LOGF"
-check "… marked not running"                               0 '^running=0$' grep '^running=' "$FLARMONY_STATE_DIR/reviewer/gamma.local"
+# 3.0.125: what waited for it (asap) starts a new one at once, in the same dispatch (the fire), not the hung one
+ok "… the hung one is gone, a new one started for what waited" '! kill -0 "$SP" 2>/dev/null && [ "$(sed -n "s/^pid=//p" "$FLARMONY_STATE_DIR/reviewer/gamma.local")" != "$SP" ] && awk "/REVIEWER-LOCAL-TIMEOUT project=gamma/ { t = NR } /REVIEWER-LOCAL-START project=gamma/ && t { s = 1 } END { exit !s }" "$LOGF"'
 kill "$SP" 2>/dev/null; wait "$SP" 2>/dev/null
+for i in 1 2 3 4 5 6 7 8 9 10; do grep -q '^running=0$' "$FLARMONY_STATE_DIR/reviewer/gamma.local" && break; sleep 0.5; done
+C125="$(grep -c 'REVIEWER-LOCAL-START project=gamma' "$LOGF")"
 cs reviewer runner gamma cloud > /dev/null
 at $(( DAY + 7200 )) dispatch > /dev/null 2>&1; sleep 1
-check "runner cloud: dispatch leaves it to the scheduled task" 0 '^3$' sh -c "grep -c 'REVIEWER-LOCAL-START project=gamma' '$LOGF'"
+check "runner cloud: dispatch leaves it to the scheduled task" 0 "^$C125\$" sh -c "grep -c 'REVIEWER-LOCAL-START project=gamma' '$LOGF'"
 # ---- M2 (3.0.83): the reviewer on Codex, where the owner set it (3.0.99: no machine-wide switch, CODEX_REVIEWER)
 cs reviewer runner gamma local --minute 0 > /dev/null
 check "… from a run: refused, whatever the motor"          2 'the reviewer of gamma is .*setting: a run of gamma never changes it' env FL_P=gamma "$CS" project set gamma reviewer claude
@@ -4704,7 +4708,7 @@ if command -v git > /dev/null 2>&1; then
   else   # the public repository holds no projects (3.0.75)
     check "… no project came with the repo: a new, empty projects.conf" 0 '^OK    projects: a new, empty ' cat "$T/inst.out"
   fi
-  check "… what is left: reviewers and the app"              0 '^- the app: .*/macapp/build\.sh$' NI bash "$IR/install.sh" --from "$IR"
+  check "… what is left: reviewers and the app (3.0.123: MAC_APP=flutter)" 0 '^- the app: .*/desktop/build-macos\.sh --install ~/Applications --as main$' NI bash "$IR/install.sh" --from "$IR"
   # 3.0.75: install.sh --app builds and opens the app (here a stand-in: build.sh stops a running Flarmony)
   printf '#!/bin/bash\necho built > "%s/app.built"\n' "$T" > "$T/fakebuild.sh"; chmod +x "$T/fakebuild.sh"
   check "install.sh --app: the app built"                    0 '^OK    app: built and opened' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
@@ -6802,6 +6806,24 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.121: what the owner found in the Flutter app: Flarmony's own events, the tasks' columns, a week (test/t121.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t121.sh"
+# 3.0.122: Flarmony.app built from the Flutter app (MAC_APP=flutter), and back (test/t122.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t122.sh"
+# 3.0.123: Flarmony.app from the GitHub Release (test/t123.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t123.sh"
+# 3.0.124: the Windows setup on the GitHub Release; the public tree's Flutter analysis (test/t124.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t124.sh"
+# 3.0.125: tool/x.sh read as ./tool/x.sh (test/t125.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t125.sh"
+# 3.0.125: the local reviewer starts at once (test/t126.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t126.sh"
+# 3.0.126: a local reviewer's minute is at most :55 (test/t127.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t127.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

@@ -435,6 +435,10 @@ void main() {
     expect(Model.runNowText('p', 'p: IDLE reason=held after=T1 interval=60 reviewer=busy').$1, contains('şu an çalışıyor'));
     expect(Model.runNowText('p', 'p: IDLE reason=held after=T1 interval=60 reviewer=none').$1, contains('bir sonraki turunda'));
     expect(Model.runNowText('p', 'p: IDLE interval=60').$1, contains('sırada iş yok'));
+    // 3.0.125: nothing queued, but the local reviewer had something to do
+    expect(Model.runNowText('p', 'p: IDLE interval=60 reviewer=started msg=M4').$1, 'p: sırada görev yok; reviewer şimdi başladı (M4), görevleri o yazacak.');
+    expect(Model.runNowText('p', 'p: IDLE interval=60 reviewer=busy').$1, 'p: sırada görev yok; reviewer çalışıyor, görevleri o yazacak.');
+    expect(Model.runNowText('p', 'p: IDLE interval=60 reviewer=next msg=M4,M5').$1, contains('engel kalkınca başlar (M4,M5)'));
     const hs = AttentionItem('orange', 'heldstuck', 'letswork', 'L84', '1700');
     expect(hs.text.contains('L84 yarım kaldı') && hs.text.contains('Şimdi başlat') && hs.short.contains('L84'), isTrue);
     final d = Model.runNowText('p', 'p: IDLE reason=depends on=T5 file=50_T6.md stuck=1 interval=15 reviewer=fired');

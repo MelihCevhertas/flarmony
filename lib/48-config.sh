@@ -39,6 +39,7 @@ config_errors() {  # config_errors [policy.conf] [projects.conf]
       k == "TZ_LABEL" && v != "" && v !~ /^[A-Za-z0-9_+-]+$/ { printf "ERROR policy.conf:%d TZ_LABEL must be one word, like Istanbul or New_York\n", FNR }
       k == "EXECUTOR_DEFAULT" && v != "claude" && v != "codex" && v != "agy" { printf "ERROR policy.conf:%d EXECUTOR_DEFAULT must be claude, codex or agy\n", FNR }
       k == "REVIEWER_DEFAULT" && v != "claude" && v != "codex" { printf "ERROR policy.conf:%d REVIEWER_DEFAULT must be claude or codex\n", FNR }
+      k == "MAC_APP" && v != "swift" && v != "flutter" { printf "ERROR policy.conf:%d MAC_APP must be swift or flutter\n", FNR }
       k == "AUDIT_PCT" && (v + 0 < 1 || v + 0 > 100) { printf "ERROR policy.conf:%d AUDIT_PCT must be 1 to 100 (percent)\n", FNR }
     ' "$pf"
   fi

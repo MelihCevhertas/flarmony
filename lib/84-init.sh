@@ -53,13 +53,15 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
     if ( cmd_agents install ) > /dev/null 2>&1; then echo "OK    subagents: in ${FLARMONY_AGENTS_DIR:-$HOME/.claude/agents}"
     else echo "WARN  subagents not copied: flarmony agents install"; fi
   fi
-  # the app (3.0.75, the public install: install.sh --app): built from source into ~/Applications and opened. Only when
-  # asked: build.sh stops a running Flarmony app first (the self-test's install runs without it)
+  # the app (3.0.75, the public install: install.sh --app): into ~/Applications and opened (3.0.123, MAC_APP=flutter:
+  # built with Flutter, or from the GitHub Release without it). Only when asked: it stops a running Flarmony app first
+  # (the self-test's install runs without it)
   if [ -n "$app" ]; then
     w="$(plat_app_build "$STATE/app-build.log")"; rc=$?
     if [ "$rc" = 0 ]; then echo "OK    app: built and opened"; app=built
     elif [ "$rc" = 2 ] && [ "$w" = "macOS only" ]; then echo "SKIP  app: macOS only"
     elif [ "$rc" = 2 ]; then echo "WARN  app not built: $w"
+    elif [ "$rc" = 3 ]; then echo "WARN  app: this release's GitHub Release has no app yet (its CI builds it in minutes)"
     else echo "ERROR app not built: $STATE/app-build.log"; fi
   fi
   log_ev INIT "version=$VERSION os=$(plat_os) took=$(( $(date +%s) - t0 ))"
@@ -77,7 +79,7 @@ EOF_LB
     *) echo "- flarmony on your PATH: echo 'export PATH=\"$bd:\$PATH\"' >> $(init_rc_file), then open a new terminal (until then: $bd/flarmony)" ;;
   esac
   [ "$n" -gt 0 ] || echo "- add each project: flarmony project add <name> --path <folder> (it sets itself up: its reviewer asks you in the app)"
-  [ "$(plat_os)" = macos ] && [ "$app" != built ] && echo "- the app: $ROOT/macapp/build.sh"
+  [ "$(plat_os)" = macos ] && [ "$app" != built ] && echo "- the app: $ROOT/$(app_builder)"
   echo "INIT DONE in $(( $(date +%s) - t0 ))s"
 }
 

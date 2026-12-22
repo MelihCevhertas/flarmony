@@ -3,6 +3,52 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.126 — 20 December 2026
+Plan: a local reviewer no longer misses its hour.
+- A local reviewer may start from its minute to the end of its hour. A minute of :58 left one dispatch's time (every
+  2 minutes), so two dispatches could step over it and the hour was missed: at night (every second hour) the reviewer
+  was silent for 4 hours. Its minute is now at most two dispatches before the hour ends (:55 with `DISPATCH_SEC=120`),
+  also when one was set by hand.
+
+## 3.0.125 — 19 December 2026
+Plan: a reviewer on this machine starts at once; the guard reads a script run by its path without "./".
+- A message (or anything that waits for it) starts a local reviewer at once, not at the next dispatch; when a limit,
+  the network or a halt holds it the app says so and the dispatch starts it later. One start at a time (a lock).
+- "Run now" on an empty queue starts the local reviewer when it has something to do, and says so.
+- The brief's `fire|` line names where the reviewer runs; the app offers no "remove instant start" for a local one.
+- A command whose first word holds a "/" runs that file (`tool/x.sh` as `./tool/x.sh`); the guard read such a script
+  only when it was written with "./" or after bash, sh or python. A file only named as an argument is not read as one.
+
+## 3.0.124 — 19 December 2026
+Plan: Windows: the setup on the GitHub Release, and the desktop CI green again.
+- The `desktop` workflow stopped at `flutter analyze` on every system since 3.0.119 (an import a test no longer used):
+  fixed, so the Windows app and its setup are built again.
+- `Flarmony-Setup.exe` goes on each release's GitHub Release beside the Mac app, with its SHA-256: no GitHub login to
+  download it. If one of the two was not built the other still goes up and the job says what is missing.
+- The Windows app's Settings say when it is older than Flarmony and that the newest setup brings both (it keeps the
+  logins and the projects; the link is in the README).
+
+## 3.0.123 — 19 December 2026
+Plan: the Mac app for every Mac from the GitHub Release.
+- The CI builds Flarmony.app on each release tag (a macOS job: `desktop/build-macos.sh --as main`) and puts it on the
+  tag's GitHub Release as `Flarmony-macos.zip` with its SHA-256.
+- `desktop/fetch-macos.sh` takes it from there: curl, the SHA-256, the release, commit and id in its Info.plist. A Mac
+  without Flutter gets the app this way (`install.sh --app`, the dispatch's update); with Flutter it is built there.
+  It is signed ad hoc, not notarized; downloaded with curl it carries no quarantine mark (SECURITY.md).
+- `MAC_APP=flutter` is the default. A release whose app is not on its Release yet is tried again 30 minutes later.
+- A test of the app swap ran the real `pgrep`/`pkill` and could quit a running Flutter app on the machine.
+
+## 3.0.122 — 19 December 2026
+Plan: Flarmony.app built from the Flutter app, on the owner's word.
+- `MAC_APP` in `policy.conf` (`swift` by default, or `flutter`): what Flarmony.app is built from. The dispatch's app
+  update follows it (`desktop/build-macos.sh --install ~/Applications --as main`, or `macapp/build.sh --update`), and
+  an app built from the other one counts as behind: switching and switching back are the ordinary update, with its
+  swap and its way back. A failed build is not tried again for the same release and the same `MAC_APP`.
+- `build-macos.sh --as main`: the Swift app's name, bundle id and process; its Info.plist says `FlarmonyUI=flutter` and
+  stays XML. `--as side` (the default) is "Flarmony Flutter.app", which `MAC_APP=flutter` no longer keeps current.
+- The app's Info.plist is read with sed first (no program started), PlistBuddy only for a binary one.
+- `config check`: `MAC_APP` is `swift` or `flutter`. The self-test builds the macOS app as Flarmony.app.
+
 ## 3.0.121 — 18 December 2026
 Plan: what the first use of the Flutter app on macOS showed.
 - Events: Flarmony's own events (a release, its tests, the backup, the apps, sleep, the limits) say "Flarmony" in the

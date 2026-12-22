@@ -75,7 +75,9 @@ rm -f "$FLARMONY_STATE_DIR/app/flutter.request"
 # the swap (macapp/install-app.sh) keeps each app's own old copy: .Flarmony Flutter.app.previous
 I20="$T/ia120"; rm -rf "$I20"; mkdir -p "$I20/new.app/Contents" "$I20/Applications/Flarmony Flutter.app/Contents"
 echo old > "$I20/Applications/Flarmony Flutter.app/Contents/x"; echo new > "$I20/new.app/Contents/x"
-check "install-app.sh for the Flutter app: the new one in"  0 '^updated: ' bash "$ROOT/macapp/install-app.sh" "$I20/new.app" "$I20/Applications/Flarmony Flutter.app" FlarmonyFlutter 3.0.120 abc
+# a stand-in pgrep and pkill (3.0.123): on the owner's Mac the real ones would quit their running app
+mkdir -p "$I20/bin"; printf '#!/bin/sh\nexit 1\n' > "$I20/bin/pgrep"; printf '#!/bin/sh\nexit 0\n' > "$I20/bin/pkill"; chmod +x "$I20/bin/pgrep" "$I20/bin/pkill"
+check "install-app.sh for the Flutter app: the new one in"  0 '^updated: ' env PATH="$I20/bin:$PATH" bash "$ROOT/macapp/install-app.sh" "$I20/new.app" "$I20/Applications/Flarmony Flutter.app" FlarmonyFlutter 3.0.120 abc
 ok "… the old one aside as .Flarmony Flutter.app.previous" 'grep -qx old "$I20/Applications/.Flarmony Flutter.app.previous/Contents/x" && grep -qx new "$I20/Applications/Flarmony Flutter.app/Contents/x"'
 # the sources (ADR 0016): desktop/macos holds only what is ours; flutter create adds the rest at build time
 DM="$ROOT/desktop/macos/Runner"

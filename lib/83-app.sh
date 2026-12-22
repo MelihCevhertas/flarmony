@@ -9,6 +9,15 @@
 # the owner installed is kept up to date (none is installed for them). A failed build is not tried again for the same
 # release (APP-UPDATE-FAILED; doctor warns). APP_UPDATE=off leaves it to them: ~/flarmony/macapp/build.sh.
 APP_UPDATE_MAX_MIN=15
+# 3.0.122 (PLAN-FLUTTER D4, on the owner's word): MAC_APP=flutter builds Flarmony.app from
+# desktop/ instead (desktop/build-macos.sh --install ~/Applications --as main: the same name, bundle id and process,
+# the same swap through macapp/install-app.sh), and an app built from the other one is behind too (its Info.plist's
+# FlarmonyUI). MAC_APP=swift goes back the same way. The Swift sources stay until the owner retires them (D5).
+
+app_want_ui() { if [ "$MAC_APP" = flutter ]; then echo flutter; else echo swift; fi; }
+app_builder() {  # the script that builds Flarmony.app for MAC_APP, and how the owner runs it by hand
+  if [ "$(app_want_ui)" = flutter ]; then echo "desktop/build-macos.sh --install ~/Applications --as main"; else echo "macapp/build.sh"; fi
+}
 
 app_dir() { printf '%s/app' "$STATE"; }
 
@@ -22,7 +31,8 @@ app_behind() {  # the app was built from another release than the live one: "<it
   local v c s
   v="$(plat_app_version)"; [ -n "$v" ] || return 1
   c="$(plat_app_commit)"; s="$(release_sha)"
-  if [ "$v" != "$VERSION" ] || { [ -n "$c" ] && [ -n "$s" ] && [ "$c" != "$s" ]; } || [ -z "$c" ]; then
+  if [ "$v" != "$VERSION" ] || { [ -n "$c" ] && [ -n "$s" ] && [ "$c" != "$s" ]; } || [ -z "$c" ] \
+     || [ "$(plat_app_ui)" != "$(app_want_ui)" ]; then
     printf '%s %s\n' "$v" "${c:--}"; return 0
   fi
   return 1
@@ -55,17 +65,22 @@ app_tend() {  # dispatch: rebuild the owner's app when the live release changed 
     else log_ev APP-UPDATE-FAILED "id=- rc=1 reason=the-old-app-could-not-be-put-back"; fi
     return 0
   fi
-  build="${FLARMONY_APP_BUILD:-$ROOT/macapp/build.sh}"
+  build="$ROOT/macapp/build.sh"; [ "$(app_want_ui)" = flutter ] && build="$ROOT/desktop/build-macos.sh"
+  build="${FLARMONY_APP_BUILD:-$build}"
   [ -f "$build" ] && [ -d "$(mac_app)" ] || return 0
   was="$(app_behind)" || return 0
-  want="$VERSION $(release_sha)"
+  want="$VERSION $(release_sha) $(app_want_ui)"
   [ "$(head -n 1 "$d/tried" 2>/dev/null)" = "$want" ] && return 0   # this release's build failed once: The owner's call
-  mkdir -p "$d"; printf '%s\n' "$want" > "$d/tried"
+  # 3.0.123: the release had no app yet (fetch-macos.sh, a Mac without Flutter: the CI builds it after the tag): again
+  # 30 minutes later, not every dispatch
+  [ -f "$d/wait" ] && [ "$(age "$d/wait")" -lt 1800 ] && return 0
+  mkdir -p "$d"; printf '%s\n' "$want" > "$d/tried"; rm -f "$d/wait"
   id="$(date -u +%Y%m%dT%H%M%SZ)-$(new_token)"
   # shellcheck disable=SC2016  # the inner script expands its own variables
-  FL_SH="$build" FL_SELF="$SELF" FL_ID="$id" \
-    nohup /bin/bash -c '/bin/bash "$FL_SH" --update; "$FL_SELF" _app-ended "$FL_ID" "$?"' > "$d/$id.log" 2>&1 < /dev/null &
-  printf 'pid=%s\nid=%s\nfrom=%s\n' "$!" "$id" "$was" > "$d/current"; printf '%s\n' "$id" > "$d/last"
+  FL_SH="$build" FL_SELF="$SELF" FL_ID="$id" FL_UI="$(app_want_ui)" FL_DIR="$(dirname "$(mac_app)")" \
+    nohup /bin/bash -c 'if [ "$FL_UI" = flutter ]; then /bin/bash "$FL_SH" --install "$FL_DIR" --as main; else /bin/bash "$FL_SH" --update; fi
+      "$FL_SELF" _app-ended "$FL_ID" "$?"' > "$d/$id.log" 2>&1 < /dev/null &
+  printf 'pid=%s\nid=%s\nfrom=%s\nui=%s\n' "$!" "$id" "$was" "$(app_want_ui)" > "$d/current"; printf '%s\n' "$id" > "$d/last"
   log_ev APP-UPDATE-START "id=$id version=$VERSION sha=$(release_sha) from=$(clean "${was% *}") from_sha=$(clean "${was#* }")"
 }
 
@@ -79,6 +94,8 @@ app_ended() {  # app_ended <id> <exit status|lost>: the log line first, then the
     # left it closed). The dispatch tries to open it again (app_reopen_tend); the build is not redone
     log_ev APP-UPDATE-FAILED "id=$id rc=0 reason=not-reopened version=$VERSION sha=$(release_sha)"
   elif [ "$rc" = 0 ] && ! app_behind > /dev/null; then log_ev APP-UPDATED "id=$id version=$VERSION sha=$(release_sha) reopen=$ro"; rm -f "$d/tried"
+  elif [ "$rc" = 3 ]; then   # fetch-macos.sh: not on the release yet (3.0.123): not a failure of this release, tried again
+    log_ev APP-UPDATE-FAILED "id=$id rc=3 reason=not-on-the-release-yet version=$VERSION"; rm -f "$d/tried"; : > "$d/wait"
   else log_ev APP-UPDATE-FAILED "id=$id rc=$(clean "$rc") reason=$(clean "$(grep -m 1 -E 'error:|not found' "$d/$id.log" 2>/dev/null | cut -c1-120)")"; fi
   [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ] && rm -f "$d/current"
   return 0
@@ -163,25 +180,31 @@ app_tag() {  # app_tag <version> <commit>: "tag v<version>" when that tag is thi
 app_status() {  # one line for doctor, health and `flarmony app`: where the owner's app stands against the live release
   # (3.0.43: the app's version is looked up as a tag too, and its commit compared with that tag's)
   local v c s l g
-  v="$(plat_app_version)"; [ -n "$v" ] || { echo "none: no Flarmony.app of $OWNER_NAME's (macapp/build.sh builds it)"; return 0; }
+  local ui=""
+  v="$(plat_app_version)"; [ -n "$v" ] || { echo "none: no Flarmony.app of $OWNER_NAME's ($(app_builder) builds it)"; return 0; }
+  [ "$(plat_app_ui)" = flutter ] && ui=", Flutter"
   c="$(plat_app_commit)"; s="$(release_sha)"; g="$(app_tag "$v" "$c")"
   if ! app_behind > /dev/null && app_left_closed > /dev/null && ! plat_app_runs; then
     echo "closed: $v ($c${g:+, $g}), the live release, but it did not open again after its update (open Flarmony from ~/Applications)"; return 0
   fi
-  if ! app_behind > /dev/null; then echo "current: $v ($c${g:+, $g}), the live release"; return 0; fi
+  if ! app_behind > /dev/null; then echo "current: $v ($c${g:+, $g}${ui}), the live release"; return 0; fi
   l="$(grep -E ' APP-UPDATE-(START|FAILED|TIMEOUT) | APP-UPDATED ' "$LOG" 2>/dev/null | tail -n 1)"
   if [ -f "$(app_dir)/current" ]; then echo "updating: $v → $VERSION (the dispatch is building it)"
-  elif [ "$APP_UPDATE" != on ]; then echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): APP_UPDATE=off, ~/flarmony/macapp/build.sh"
-  elif printf '%s' "$l" | grep -Eq ' APP-UPDATE-(FAILED|TIMEOUT) '; then echo "failed: $v, the live release is $VERSION ($s): the build failed (~/.flarmony-state/app/); ~/flarmony/macapp/build.sh"
+  elif [ -f "$(app_dir)/wait" ] && [ "$APP_UPDATE" = on ]; then
+    echo "waiting: $v, the live release is $VERSION ($s): its GitHub Release has no app yet (the CI builds it); tried again every 30 minutes"
+  elif [ "$APP_UPDATE" != on ]; then echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): APP_UPDATE=off, ~/flarmony/$(app_builder)"
+  elif printf '%s' "$l" | grep -Eq ' APP-UPDATE-(FAILED|TIMEOUT) ' \
+       && [ "$(head -n 1 "$(app_dir)/tried" 2>/dev/null)" = "$VERSION $s $(app_want_ui)" ]; then echo "failed: $v, the live release is $VERSION ($s): the build failed (~/.flarmony-state/app/); ~/flarmony/$(app_builder)"
   elif [ -n "$(awk -v f=$(( $(now) - 900 )) '$3 == "DEPLOY" { d = substr($2, 3) + 0 } END { if (d && d < f) print d }' "$LOG" 2>/dev/null)" ]; then
     # 3.0.36 (Codex): behind a release for over 15 minutes is no longer "the next dispatch": the dispatch is not running
-    echo "stale: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s) since over 15 minutes: is the dispatch running? ~/flarmony/macapp/build.sh"
+    echo "stale: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s) since over 15 minutes: is the dispatch running? ~/flarmony/$(app_builder)"
   else echo "behind: $v (${c:-no commit}${g:+, $g}), the live release is $VERSION ($s): the next dispatch builds it"; fi
 }
 cmd_app() {  # app [status] | app flutter
   case "${1:-status}" in
     status) printf 'APP %s\n' "$(app_status)"; printf 'FLUTTER-APP %s\n' "$(fapp_status)" ;;
     flutter)
+      [ "$(app_want_ui)" != flutter ] || { echo "MAC_APP=flutter: Flarmony.app itself is the Flutter app (flarmony app status)"; return 0; }
       mkdir -p "$(app_dir)"; : > "$(app_dir)/flutter.request"
       echo "REQUESTED (the next dispatch builds \"Flarmony Flutter\" beside Flarmony.app, in ~/Applications; flarmony app status)" ;;
     *) die "app: status | flutter (the dispatch keeps $OWNER_NAME's Flarmony.app at the live release, and Flarmony Flutter.app once asked for; APP_UPDATE=off: by hand)" ;;
@@ -213,6 +236,8 @@ fapp_tend() {  # dispatch: build the Flutter app when it was asked for, or when 
   [ "$(plat_os)" = macos ] || return 0
   [ "$APP_UPDATE" = on ] || return 0
   d="$(app_dir)"
+  # MAC_APP=flutter (3.0.122): Flarmony.app is the Flutter app; the one beside it is no longer kept (the owner removes it)
+  [ "$(app_want_ui)" = flutter ] && [ ! -f "$d/flutter.current" ] && { rm -f "$d/flutter.request"; return 0; }
   pid="$(kv_get "$d/flutter.current" pid 2>/dev/null)"; id="$(kv_get "$d/flutter.current" id 2>/dev/null)"
   if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
     if [ "$(age "$d/flutter.current")" -gt $(( FAPP_MAX_MIN * 60 )) ]; then
@@ -264,6 +289,9 @@ cmd_fapp_ended() {  # _fapp-ended <id> <exit status>
 fapp_status() {  # one line for `flarmony app status`: the Flutter app against the live release
   local v c
   v="$(plat_fapp_field CFBundleShortVersionString)"
+  if [ "$(app_want_ui)" = flutter ] && [ ! -f "$(app_dir)/flutter.current" ]; then
+    echo "not kept: Flarmony.app itself is the Flutter app (MAC_APP=flutter)${v:+; Flarmony Flutter.app $v stays as it is until you remove it}"; return 0
+  fi
   if [ -f "$(app_dir)/flutter.current" ]; then echo "building: Flarmony Flutter ${v:+$v → }$VERSION (the dispatch is building it)"; return 0; fi
   if [ -z "$v" ]; then
     if [ -f "$(app_dir)/flutter.request" ]; then echo "asked: the next dispatch builds Flarmony Flutter"

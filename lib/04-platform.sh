@@ -128,7 +128,7 @@ plat_app_open() {  # open the Flarmony app (macOS)
   case "$(plat_os)" in macos) mac_app_open ;; *) return 1 ;; esac
 }
 plat_app_version() {  # the release the Flarmony app was built from (its Info.plist, 3.0.10), else nothing
-  case "$(plat_os)" in macos) sed -n '/<key>CFBundleShortVersionString<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' "$(mac_app)/Contents/Info.plist" 2>/dev/null ;; esac
+  case "$(plat_os)" in macos) mac_plist_field "$(mac_app)/Contents/Info.plist" CFBundleShortVersionString ;; esac
 }
 plat_zsh() { printf '%s' /bin/zsh; }   # the login shell headless runs, gates and sessions start in (macOS's default)
 plat_run_shell() {  # the shell headless runs and gates start in: FLARMONY_RUN_SHELL, else zsh where there is one (the
@@ -145,7 +145,11 @@ fold_case() {  # fold_case <text>: in lower case on such a disk, else as it is (
   if fs_nocase; then printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; else printf '%s' "$1"; fi
 }
 plat_app_commit() {  # the commit the app was built from (its Info.plist's FlarmonyCommit, 3.0.35), else nothing
-  case "$(plat_os)" in macos) sed -n '/<key>FlarmonyCommit<\/key>/{n;s/.*<string>\([^<]*\)<\/string>.*/\1/p;}' "$(mac_app)/Contents/Info.plist" 2>/dev/null ;; esac
+  case "$(plat_os)" in macos) mac_plist_field "$(mac_app)/Contents/Info.plist" FlarmonyCommit ;; esac
+}
+plat_app_ui() {  # what the Flarmony app was built from (its Info.plist's FlarmonyUI, 3.0.122): flutter, else swift
+  [ "$(plat_os)" = macos ] || return 0
+  if [ "$(mac_plist_field "$(mac_app)/Contents/Info.plist" FlarmonyUI)" = flutter ]; then echo flutter; else echo swift; fi
 }
 plat_fapp() { case "$(plat_os)" in macos) mac_fapp ;; esac; }   # the Flutter app's place (3.0.120), else nothing
 plat_fapp_field() {  # plat_fapp_field <Info.plist key>: the Flutter app's (CFBundleShortVersionString, FlarmonyCommit)

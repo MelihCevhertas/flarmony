@@ -94,4 +94,16 @@ void main() {
     expect(appVersionText('3.0.120', ''), '3.0.120');
     expect(appVersionText('', ''), '?');
   });
+
+  test('Windows and Linux: an app older than its Flarmony says how the new one comes (3.0.124)', () {
+    Lang.pick = 'en';
+    addTearDown(() => Lang.pick = null);
+    expect([versionOlder('3.0.9', '3.0.10'), versionOlder('3.0.124', '3.0.124'), versionOlder('3.1.0', '3.0.200')], [true, false, false]);
+    expect(versionOlder('?', '3.0.1'), isFalse, reason: 'a build without its stamp says nothing');
+    expect(appBehindText('3.0.124', '3.0.124', windows: true), isNull);
+    expect(appBehindText('', '3.0.124', windows: true), isNull);
+    expect(appBehindText('3.0.125', '3.0.124', windows: true), isNull, reason: 'a newer app is not behind');
+    expect(appBehindText('3.0.113', '3.0.124', windows: true), startsWith('This app is 3.0.113, Flarmony 3.0.124. The new app comes with Flarmony-Setup.exe'));
+    expect(appBehindText('3.0.113', '3.0.124', windows: false), contains('build the app again from desktop/'));
+  });
 }

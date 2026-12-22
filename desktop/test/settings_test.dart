@@ -2,7 +2,6 @@
 // PLAN-FLUTTER D2b): the app's language and look, the AI tools, the pilot, the machine's check and the questions'
 // hours, Flarmony itself; the owner's own panel only on the owner's install.
 import 'package:flarmony_desktop/src/app.dart';
-import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flutter/material.dart';
