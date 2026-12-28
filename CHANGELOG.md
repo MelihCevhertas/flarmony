@@ -3,6 +3,17 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.128 — 28 December 2026
+Plan: the login's earliest end; limits that cannot be read only because nothing ran are no alert.
+- Claude Code names two days a login may end between and asks for a new one before the first. Flarmony read the last
+  (`loginExpiresAt`); its warnings now count from the first (`claude auth status --text`, Claude Code 2.1.318 or
+  later). That a login has ended is still said only after the last day.
+- The token that reads the limits lives about 8 hours and Claude Code renews it whenever it runs. When nothing ran for
+  that long it was shown as something the owner must do; now only when a Claude Code run did not renew it.
+- "Not read for 2 hours" counts only the time the machine was awake, and says why.
+- A new login is seen at the next reading of the limits, not up to an hour later; with `QUOTA=off`, within 10 minutes.
+- The app no longer calls the old token an expired login.
+
 ## 3.0.127 — 28 December 2026
 Plan: a project's alerts are written out on its page; "reviewer silent" counts only the time it could have run.
 - The overview only counted a project's alerts ("1 alert") and the project's page never showed them. They are now

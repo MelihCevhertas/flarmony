@@ -328,7 +328,7 @@ resident_tend() {  # something left running 10 minutes past its time, registered
 # ---- health: the outside things Flarmony depends on
 
 cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to health every HEALTH_SEC; brief shows the fails)
-  local n p a e dir runs d ld m
+  local n p a e dir runs d ld lf m
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ] || [ "${1:-}" = --cached ]; then cat "$STATE/health" 2>/dev/null; return 0; fi
   n="$(now)"
   # Claude Code where a role needs it or it is there (M1: a machine on Codex alone has no claude fail)
@@ -360,9 +360,12 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
       if ! is_num "$e"; then echo "H|login|ok|"
       elif [ "$e" -le "$n" ]; then echo "H|login|fail|$(tl "Claude girişi bitti: claude auth login" "the Claude login has ended: claude auth login")"
       else
-        ld="$(login_days_left "$e")"
-        if [ "$ld" -lt 7 ]; then echo "H|login|fail|$(tl "Claude girişi $ld gün sonra bitiyor ($(fmt_day "$e")): ondan önce claude auth login" "the Claude login ends in $ld day(s) ($(fmt_day "$e")): claude auth login before then")"
-        else echo "H|login|ok|ends $(fmt_day "$e")"; fi
+        # from its earliest day (login_from, 3.0.128)
+        lf="$(login_from claude "$e")"; ld="$(login_days_left "$lf")"
+        if [ "$ld" -ge 7 ]; then echo "H|login|ok|ends $(fmt_day "$lf")"
+        elif [ "$lf" = "$e" ]; then echo "H|login|fail|$(tl "Claude girişi $ld gün sonra bitiyor ($(fmt_day "$e")): ondan önce claude auth login" "the Claude login ends in $ld day(s) ($(fmt_day "$e")): claude auth login before then")"
+        elif [ "$ld" -lt 1 ]; then echo "H|login|fail|$(tl "Claude girişi her an bitebilir (en geç $(fmt_day "$e")): şimdi claude auth login" "the Claude login may end any time now ($(fmt_day "$e") at the latest): claude auth login now")"
+        else echo "H|login|fail|$(tl "Claude girişi $ld gün sonra bitebilir ($(fmt_day "$lf"), en geç $(fmt_day "$e")): ondan önce claude auth login" "the Claude login may end in $ld day(s) ($(fmt_day "$lf"), $(fmt_day "$e") at the latest): claude auth login before then")"; fi
       fi ;;
   esac
   if [ "$a" != - ]; then
@@ -378,12 +381,7 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
   fi
   a="$(config_errors | head -n 1)"
   if [ -n "$a" ]; then echo "H|config|fail|$(printf '%s' "${a#ERROR }" | tr '|' '/')"; else echo "H|config|ok|"; fi
-  if [ "$QUOTA" = on ]; then
-    a="$(sed -n 's/^Q|\([0-9]*\)|.*/\1/p' "$(quota_now)" 2>/dev/null | head -n 1)"
-    e="$(sed -n 's/^Q|[0-9]*|[0-9]*|\([^|]*\)|.*/\1/p' "$(quota_now)" 2>/dev/null | head -n 1)"
-    if is_num "$a" && [ $(( n - a )) -lt 7200 ]; then echo "H|quota|ok|$(( (n - a) / 60 )) min"
-    else echo "H|quota|fail|${e:-never}"; fi
-  fi
+  [ "$QUOTA" = on ] && quota_health "$n"
   # a project whose headless runs ended today must have token data from today: else Claude Code's file format changed.
   # Only Claude Code's runs of a minute or more: Codex keeps no Claude transcript, a run that fails at once writes none
   runs="$(awk -v from=$(( n - 86400 )) '
@@ -410,9 +408,15 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
   if is_num "$a" && [ "$a" -lt "$HEALTH_DISK_GB" ]; then echo "H|disk|fail|$a GB free"; elif is_num "$a"; then echo "H|disk|ok|$a GB free"; fi
   return 0
 }
+health_due() { mkdir -p "$STATE" 2> /dev/null && : > "$STATE/health.due"; }   # what a check said has changed: the next dispatch asks again
 health_tend() {  # (also: events.log rotation, at most hourly)
-  local h="$STATE/health"
-  [ -f "$h" ] && [ "$(age "$h")" -lt "$HEALTH_SEC" ] && return 0
+  local h="$STATE/health" s="$HEALTH_SEC"
+  # 3.0.128 (28 Dec: after a new login its alert stood for up to an hour): at once when health_due was asked (a new
+  # Claude login or token, quota_fetch); with QUOTA=off nothing here sees a new login, so while the login's alert
+  # stands it is asked every 10 minutes
+  if [ "$QUOTA" != on ] && [ "$s" -gt 600 ] && grep -q '^H|login|fail|' "$h" 2> /dev/null; then s=600; fi
+  [ -f "$h" ] && [ ! -f "$STATE/health.due" ] && [ "$(age "$h")" -lt "$s" ] && return 0
+  rm -f "$STATE/health.due"
   log_rotate
   # what a doctor in a mounted view could not remove (3.0.32: .doctor.9 and .doctor.out.9, left by a VM that
   # may not delete): on the Mac, an hour later

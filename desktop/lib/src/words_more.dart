@@ -67,7 +67,9 @@ extension MessageWords on MessageItem {
 String quotaErrorText(String e) => switch (e) {
       'no-login' => L('Claude Code\'un girişi bulunamadı (Anahtar Zinciri: "Claude Code-credentials"). Terminal\'de bir kez claude ile giriş yap.',
           'Claude Code\'s login was not found (Keychain: "Claude Code-credentials"). Log in once with claude in Terminal.'),
-      'login-expired' => L("Claude Code'un girişinin süresi dolmuş; Claude Code bir sonraki çalışmasında yeniler.", "Claude Code's login has expired; Claude Code renews it on its next run."),
+      // 3.0.128 (the owner, 28 Dec: "the session is open"): not the login; the token Claude Code renews by itself
+      'login-expired' => L('Limiti okuyan kısa süreli anahtar eskimiş. Girişin açık olduğu sürece Claude Code bir sonraki çalışmasında kendisi yeniler.',
+          'The short-lived token that reads the limits is old. As long as you are logged in, Claude Code renews it by itself on its next run.'),
       'keychain-denied' => L('Anahtar Zinciri izni reddedildi. Terminal\'de ~/flarmony/bin/flarmony quota --refresh çalıştır, "Her Zaman İzin Ver"i seç.',
           'Keychain access was denied. Run ~/flarmony/bin/flarmony quota --refresh in Terminal and choose "Always Allow".'),
       'keychain-locked' => L('Anahtar Zinciri kilitli (Mac kilitli); 10 dakika sonra yeniden denenir.', 'The Keychain is locked (the Mac is locked); tried again in 10 minutes.'),

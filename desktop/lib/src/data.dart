@@ -364,6 +364,10 @@ class QuotaInfo {
   /// The estimate shown in place of a stale reading, if there is one.
   double? estimate(String key) => stale ? estimates[key] : null;
   bool get failed => error.isNotEmpty && error != '-';
+
+  /// The last read failed only because the token that reads the limits is old: Claude Code renews it when it next runs
+  /// (3.0.128).
+  bool get tokenRests => error == 'login-expired';
   bool get hasNumbers => okAt != null && windows.isNotEmpty;
   QuotaShare? share(String project, String key) {
     for (final s in shares[key] ?? const <QuotaShare>[]) {

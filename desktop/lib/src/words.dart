@@ -458,7 +458,8 @@ String healthText(String check, String detail) {
   }
   return switch (check) {
     'claude' => L('Claude Code bulunamadı; arka plan görevleri başlamaz.', 'Claude Code was not found; background tasks do not start.'),
-    'quota' => L('Claude limitleri 2 saattir okunamadı; pilot limitleri göremiyor.', 'The Claude limits have not been read for 2 hours; the pilot cannot see them.'),
+    // 3.0.128: why, too; the hours the machine slept are not counted (lib/42-quota.sh quota_health)
+    'quota' => L('Claude limitleri 2 saattir okunamadı. ', 'The Claude limits have not been read for 2 hours. ') + quotaErrorText(detail),
     'disk' => L("Diskte az yer kaldı ($detail). Emülatör ve build'ler düşebilir.", 'Little disk space left ($detail). Emulators and builds may fall over.'),
     'guard' => L('Koruma (guard) çalışmıyor: $detail. Arka plan görevleri korumasız çalışıyor.', 'The guard is not working: $detail. Background tasks run unguarded.'),
     'config' => L('Ayar dosyasında hata: $detail. O satır yok sayılıyor; flarmony config check ile bak.',

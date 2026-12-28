@@ -170,7 +170,7 @@ motor_login_text() {  # motor_login_text <motor>: its login in a few words, for 
   case "$a" in
     in\ -) echo "logged in" ;;
     in\ *) e="${a#in }"
-      if is_num "$e" && [ "$e" -le "$(now)" ]; then echo "the login has ended"; else echo "logged in (the login ends $(fmt_day "$e"))"; fi ;;
+      if is_num "$e" && [ "$e" -le "$(now)" ]; then echo "the login has ended"; else echo "logged in (the login ends $(fmt_day "$(login_from "$1" "$e")"))"; fi ;;
     out) echo "not logged in" ;;
     missing) echo "not found" ;;
     *) echo "its login could not be read" ;;
@@ -187,7 +187,7 @@ cmd_motors() {  # motors [--records]: each motor here (command, login, guard, wh
     #   |second opinion (off|<AI>, 3.0.99)|audit share (percent, 3.0.99)
     for m in $MOTOR_NAMES; do
       b="$(motor_bin "$m")" || b=-; a="$(motor_login "$m")"; e=-
-      case "$a" in in\ *) e="${a#in }"; a=in ;; esac
+      case "$a" in in\ *) e="${a#in }"; a=in; is_num "$e" && e="$(login_from "$m" "$e")" ;; esac   # 3.0.128: the earliest day
       motor_guarded "$m" && g=yes || g=no
       motor_in_use "$m" && r=yes || r=no
       printf 'M|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$m" "$(motor_label "$m")" "$b" "$a" "$e" "$g" "$(motor_roles "$m")" "$r" "$(motor_uses "$m" "$rt")"

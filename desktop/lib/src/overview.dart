@@ -407,7 +407,7 @@ class LimitsCard extends StatelessWidget {
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: Fonts.caption, color: q.failed ? Look.orange(context) : Look.secondary(context))),
+                style: TextStyle(fontSize: Fonts.caption, color: q.failed && !q.tokenRests ? Look.orange(context) : Look.secondary(context))),
           ),
           const SizedBox(width: 8),
           MacButton('',
@@ -529,6 +529,8 @@ class LimitColumn extends StatelessWidget {
     final q = model.quota;
     final w = q.windows[keyName];
     final est = q.estimate(keyName);
+    // 3.0.128: only an old token, which Claude Code renews when it next runs: said calmly, nothing is broken
+    final rests = q.tokenRests;
     final used = est ?? q.openUsed(keyName);
     final pct = est == null ? L('%${pctText(used)}', '${pctText(used)}%') : L('≈%${pctText(used)}', '≈${pctText(used)}%');
     return Column(key: Key('limit-$keyName'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -542,8 +544,13 @@ class LimitColumn extends StatelessWidget {
                 color: used >= 90 ? Look.red(context) : (used >= 75 ? Look.orange(context) : Look.text(context)))),
         const SizedBox(width: 10),
         Flexible(
-          child: Text(est == null ? resetText(w) : L('yerel tahmin · limit okunamıyor', 'local estimate · the limit cannot be read'),
-              style: TextStyle(fontSize: Fonts.caption, color: est == null ? Look.secondary(context) : Look.orange(context))),
+          child: Text(
+              est == null
+                  ? resetText(w)
+                  : rests
+                      ? L('yerel tahmin · sıradaki Claude Code turunda okunur', 'local estimate · read at the next Claude Code run')
+                      : L('yerel tahmin · limit okunamıyor', 'local estimate · the limit cannot be read'),
+              style: TextStyle(fontSize: Fonts.caption, color: est == null || rests ? Look.secondary(context) : Look.orange(context))),
         ),
       ]),
       const SizedBox(height: 6),

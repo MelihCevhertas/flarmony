@@ -573,6 +573,13 @@ void main() {
     expect(HumanEvent.from(const EventItem(0, '', 'REVIEWER-LOCAL-START project=p session=abc')).text, isNot(contains('kaçırdığı')));
   });
 
+  test('3.0.128: an old token is not an expired login; the limits\' alert says why', () {
+    expect(quotaErrorText('login-expired'), contains('kısa süreli anahtar'));
+    expect(quotaErrorText('login-expired'), isNot(contains('girişinin süresi')));
+    const a = AttentionItem('orange', 'health', '', 'quota', 'network');
+    expect(a.text, 'Claude limitleri 2 saattir okunamadı. api.anthropic.com cevap vermedi.');
+  });
+
   test('Model.ordered: the owner\'s order first, a project not placed yet keeps its place after them', () {
     ProjectItem p(String n) => ProjectItem.parse('P|$n|2|/x/$n|r|-|-|-|-|-\n').single;
     final items = [p('a'), p('b'), p('c'), p('d')];

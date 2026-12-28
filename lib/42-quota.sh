@@ -90,6 +90,9 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
     esac
   fi
   tok=""
+  # 3.0.128: another token than at the last read (a new login, or Claude Code renewed its own): the hourly check looks
+  # again now. Kept: when it runs out (not a secret), never the token
+  if is_num "$exp" && [ "$exp" != "$(head -n 1 "$STATE/quota.ends" 2> /dev/null)" ]; then echo "$exp" > "$STATE/quota.ends"; health_due; fi
   okt="$(sed -n 's/^Q|\([0-9]*\)|.*/\1/p' "$qf" 2>/dev/null | head -n 1)"
   olderr="$(sed -n 's/^Q|[0-9]*|[0-9]*|\([^|]*\)|.*/\1/p' "$qf" 2>/dev/null | head -n 1)"
   oldplan="$(sed -n 's/^Q|[0-9]*|[0-9]*|[^|]*|\(.*\)$/\1/p' "$qf" 2>/dev/null | head -n 1)"
@@ -102,7 +105,7 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
     if [ $(( $(wc -l < "$(quota_log)") )) -gt 4000 ]; then
       tail -n 3000 "$(quota_log)" > "$(quota_log).tmp.$$" && mv "$(quota_log).tmp.$$" "$(quota_log)"
     fi
-    [ "$olderr" = - ] || [ -z "$olderr" ] || log_ev QUOTA-OK ""
+    [ "$olderr" = - ] || [ -z "$olderr" ] || { log_ev QUOTA-OK ""; health_due; }
     nx=$(( n + QUOTA_SEC ))
     echo "OK"
   else
@@ -239,10 +242,34 @@ quota_report() {  # Q|ok epoch|tried epoch|error or -|plan, W|window|%|reset, K|
   return 0
 }
 
+quota_health() {  # quota_health <now>: the hourly check's H|quota line (cmd_health): a fail when the limits were not read
+  # for 2 hours in which this machine was awake (3.0.128; before, the hours it slept counted too)
+  local n="$1" a e z=0
+  a="$(sed -n 's/^Q|\([0-9]*\)|.*/\1/p' "$(quota_now)" 2>/dev/null | head -n 1)"
+  e="$(sed -n 's/^Q|[0-9]*|[0-9]*|\([^|]*\)|.*/\1/p' "$(quota_now)" 2>/dev/null | head -n 1)"
+  is_num "$a" || a=0
+  [ "$a" -gt 0 ] && asleep_since_v z "$a" "$n"
+  if [ $(( n - a - z )) -lt 7200 ]; then echo "H|quota|ok|$(( (n - a) / 60 )) min"
+  elif [ "$e" = login-expired ] && quota_token_rests "$n"; then echo "H|quota|ok|token-rests"
+  else echo "H|quota|fail|${e:-never}"; fi
+}
+quota_token_rests() {  # quota_token_rests <now>: the token that reads the limits (it lives about 8 hours, Claude Code renews
+  # it when it runs) is old only because Claude Code has not run since: nothing for the owner to do, and nothing here
+  # spends the limits meanwhile (3.0.128; the owner, 28 Dec: "the session is open", under an alert that said the login had
+  # expired). 1 when a Claude Code session started after it was found old and 30 minutes awake did not renew it
+  local s z
+  s="$(awk '$3 == "QUOTA-FAILED" { f = ($4 == "reason=login-expired"); s = ""; next }
+    f && s == "" && ($3 == "RUN-START" || $3 == "REVIEWER-LOCAL-START") && !/ (agent|motor)=(codex|agy)( |$)/ { s = $2; sub(/^t=/, "", s) }
+    END { print s }' "$LOG" 2> /dev/null)"
+  is_num "$s" || return 0
+  asleep_since_v z "$s" "$1"
+  [ $(( $1 - s - z )) -lt 1800 ]
+}
+
 quota_err_text() {
   case "$1" in
     no-login) echo "Claude Code's login was not found (Keychain item \"$QUOTA_KEYCHAIN\"): log in with claude once" ;;
-    login-expired) echo "Claude Code's login has expired; it renews the next time Claude Code runs" ;;
+    login-expired) echo "the short-lived token that reads them is old; as long as you are logged in, Claude Code renews it the next time it runs" ;;
     keychain-denied) echo "the Keychain prompt was denied; run flarmony quota --refresh in Terminal and choose Always Allow" ;;
     keychain-locked) echo "the Keychain is locked (the Mac is locked); the next read is in 10 minutes" ;;
     http-401|http-403) echo "the login was refused ($1); it renews the next time Claude Code runs" ;;

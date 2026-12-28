@@ -3,6 +3,7 @@
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
+import 'package:flarmony_desktop/src/look.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/overview.dart';
 import 'package:flutter/gestures.dart';
@@ -111,6 +112,31 @@ void main() {
     await tester.tap(find.byKey(const Key('pilot-week')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'pilot').single, ['pilot', 'week', 'off']);
+  });
+
+  uiTest('the limits with an old token: an estimate, said calmly; another failure still in orange (3.0.128)', (tester) async {
+    CliResult quota(String error) => CliResult(0, [
+          'Q|${now - 30000}|${now - 100}|$error|max',
+          'W|five_hour|0|${now - 3600}',
+          'W|seven_day|1|${now + 86400}',
+          'E|five_hour|15.9|rolling|$now',
+          'E|seven_day|1.1|since-reading|$now',
+        ].join('\n'));
+    final cli = FakeCli(snap());
+    cli.answers['quota'] = quota('login-expired');
+    final m = await open(tester, cli);
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    final calm = find.text('local estimate · read at the next Claude Code run');
+    expect(calm, findsNWidgets(2));
+    expect(tester.widget<Text>(calm.first).style!.color, Look.secondary(tester.element(calm.first)));
+    expect(find.text('local estimate · the limit cannot be read'), findsNothing);
+    cli.answers['quota'] = quota('network');
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    final broken = find.text('local estimate · the limit cannot be read');
+    expect(broken, findsNWidgets(2));
+    expect(tester.widget<Text>(broken.first).style!.color, Look.orange(tester.element(broken.first)));
   });
 
   uiTest('the limits before a reading: what it says instead of numbers', (tester) async {

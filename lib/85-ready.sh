@@ -9,8 +9,9 @@
 
 claude_auth_file() { printf '%s/claude_auth' "$STATE"; }
 claude_auth_refresh() {  # `claude auth status` (JSON): logged in, and when the login ends. Kept in $STATE/claude_auth:
-  # state=in|out|missing|unknown (unknown: a Claude Code without the command), ends=<epoch or empty>, checked=<epoch>
-  local cb o st=unknown ends="" e f
+  # state=in|out|missing|unknown (unknown: a Claude Code without the command), ends=<epoch or empty>, from=<the
+  # earliest it may end, epoch or empty>, checked=<epoch>
+  local cb o st=unknown ends="" from="" e f
   f="$(claude_auth_file)"; mkdir -p "$STATE"
   if ! cb="$(claude_bin)"; then st=missing
   elif claude_has_auth "$cb"; then
@@ -22,8 +23,21 @@ claude_auth_refresh() {  # `claude auth status` (JSON): logged in, and when the 
       *[!0-9]*) ends="$(plat_epoch_of "$e")" ;;
       *) if [ "${#e}" -ge 13 ]; then ends=$(( e / 1000 )); else ends="$e"; fi ;;   # milliseconds or seconds
     esac
+    # 3.0.128 (28 Dec: the app said 4 January, Claude Code's own warning "between 2027-01-01 and 2027-01-04"): the JSON
+    # has only the latest day it may end; the earliest is in --text (Claude Code 2.1.318), on its "Sign-in" line
+    if [ "$st" = in ] && is_num "$ends"; then
+      o="$("$cb" auth status --text 2> /dev/null | grep -m 1 '^[^A-Za-z]*Sign-in ')"
+      case "$o" in
+        *"any day now"*|*"may have ended"*) from="$(now)" ;;
+        *)
+          e="$(printf '%s\n' "$o" | sed -n 's/^[^0-9]*\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\).*/\1/p')"
+          e="$(plat_epoch_of "${e}T00:00:00Z")" && is_num "$e" && from=$(( e - TZ_OFFSET_SEC )) ;;   # that day begins, here
+      esac
+      # the same day, or later than the last one: one date is enough
+      is_num "$from" && { [ "$from" -ge "$ends" ] || [ "$(fmt_day "$from")" = "$(fmt_day "$ends")" ]; } && from=""
+    fi
   fi
-  printf 'state=%s\nends=%s\nchecked=%s\n' "$st" "$ends" "$(now)" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
+  printf 'state=%s\nends=%s\nfrom=%s\nchecked=%s\n' "$st" "$ends" "$from" "$(now)" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
   rm -f "$f.tmp.$$"
 }
 claude_auth() {  # claude_auth: "in <ends or ->", "out", "missing" or "unknown"; asked each time on the machine (a new
@@ -40,6 +54,13 @@ claude_auth() {  # claude_auth: "in <ends or ->", "out", "missing" or "unknown";
 }
 login_days_left() {  # login_days_left <ends epoch>: whole days, rounded down
   echo $(( ($1 - $(now)) / 86400 ))
+}
+login_from() {  # login_from <motor> <its login's end>: the earliest it may end (3.0.128: Claude Code names two days and
+  # asks for a new login before the first), as claude_auth_refresh kept it; else that end. Warnings count from it; that
+  # a login has ended is said only after the last day
+  local f=""
+  [ "$1" = claude ] && f="$(kv_get "$(claude_auth_file)" from 2> /dev/null)"
+  if is_num "$f" && [ "$f" -lt "$2" ]; then echo "$f"; else echo "$2"; fi
 }
 
 loop_blockers() {  # what keeps the loop from running here, one "what|how" a line (nothing: it can run)
@@ -108,7 +129,7 @@ fail_why() {  # fail_why <log>: why a run ended at once, in a word, else nothing
 }
 
 doctor_loop() {  # doctor's part: the loop can run here (ok/bad/wrn are cmd_doctor's)
-  local a e d l p m
+  local a e b d l p m
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then inf "loop: claude, its login and the dispatch job are checked by the machine's own doctor"; return 0; fi
   # WSL (W1): which, and the projects on WSL's own disk (/mnt/c is slow, and git's file modes break there)
   if plat_wsl; then
@@ -125,10 +146,12 @@ doctor_loop() {  # doctor's part: the loop can run here (ok/bad/wrn are cmd_doct
       in\ *)
         e="${a#in }"
         if is_num "$e"; then
-          d="$(login_days_left "$e")"
+          b="$(login_from "$m" "$e")"; d="$(login_days_left "$b")"
           if [ "$e" -le "$(now)" ]; then :   # loop_blockers says it
-          elif [ "$d" -lt 7 ]; then wrn "$m: logged in, but the login ends in $d day(s) ($(fmt_day "$e")): $(motor_login_hint "$m") before then"
-          else ok "$m: logged in (the login ends $(fmt_day "$e"))"; fi
+          elif [ "$d" -ge 7 ]; then ok "$m: logged in (the login ends $(fmt_day "$b"))"
+          elif [ "$b" = "$e" ]; then wrn "$m: logged in, but the login ends in $d day(s) ($(fmt_day "$e")): $(motor_login_hint "$m") before then"
+          elif [ "$d" -lt 1 ]; then wrn "$m: logged in, but the login may end any time now ($(fmt_day "$e") at the latest): $(motor_login_hint "$m")"
+          else wrn "$m: logged in, but the login may end in $d day(s) ($(fmt_day "$b"), $(fmt_day "$e") at the latest): $(motor_login_hint "$m") before then"; fi
         else ok "$m: logged in"; fi ;;
       unknown)
         case "$m" in

@@ -6830,6 +6830,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # on its page (test/t128.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t128.sh"
+# 3.0.128: the login's earliest end; the limits' old token is no alert of the owner's; a new login seen at once (test/t129.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t129.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \
