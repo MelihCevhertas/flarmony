@@ -53,6 +53,65 @@ void main() {
     expect(find.text('Last 24 hours'), findsOneWidget);
   });
 
+  uiTest("the project's alerts are written out on its page, each with its buttons (3.0.127; the owner, 28 Dec)", (tester) async {
+    // as wide as the events page's own tests: "Olaylara git" opens it
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cli = FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'att|amber|reviewersilent|gamma|5|local']));
+    cli.answers['reviewer'] = const CliResult(0, 'FIRED|local\n');
+    final m = await page(tester, cli);
+    expect(find.byKey(const Key('project-alerts')), findsOneWidget);
+    expect(find.textContaining('has not run for 5 hours although'), findsOneWidget, reason: 'what the alert is, in words');
+    expect(find.byKey(const Key('alert-reviewersilent-claude')), findsNothing, reason: 'on this machine: Flarmony starts it, not the Claude app');
+    await tester.tap(find.byKey(const Key('alert-reviewersilent-fire')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'reviewer', 'fire').single, ['reviewer', 'fire', 'gamma']);
+    expect(m.message, 'gamma: the reviewer started now.');
+    await tester.tap(find.byKey(const Key('alert-reviewersilent-events')));
+    await tester.pumpAndSettle();
+    expect(m.tab, 3);
+  });
+
+  uiTest("a silent reviewer in Claude's cloud: its scheduled task is in the Claude app", (tester) async {
+    await page(tester, FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'att|amber|reviewersilent|gamma|4|cloud'])));
+    expect(find.textContaining('look at its scheduled task in the Claude app'), findsOneWidget);
+    expect(find.byKey(const Key('alert-reviewersilent-claude')), findsOneWidget);
+    expect(find.byKey(const Key('alert-reviewersilent-fire')), findsNothing);
+  });
+
+  uiTest('the alerts on the page: not what its header says, not its questions, at most three written out (3.0.110)', (tester) async {
+    final cli = FakeCli(snap(brief: [
+      'st|gamma|failing|3||',
+      'run|gamma|ended|rc=1|60|/x/run.log',
+      'm|gamma|headless',
+      'att|red|failing|gamma|3',
+      'att|orange|asks|gamma|1',
+      'att|orange|tasksfail|gamma|3|0',
+      'att|amber|reviewersilent|gamma|4|cloud',
+      'att|info|idle|gamma|9',
+      'att|info|dryrun|gamma',
+    ]));
+    final m = await page(tester, cli);
+    expect(find.byKey(const Key('alert-failing')), findsNothing, reason: 'the header says it, with its buttons');
+    expect(find.byKey(const Key('do-gamma-retry')), findsOneWidget);
+    expect(find.byKey(const Key('alert-asks')), findsNothing, reason: 'the questions have their own tab');
+    expect(find.byKey(const Key('alert-tasksfail')), findsOneWidget);
+    expect(find.byKey(const Key('alert-reviewersilent')), findsOneWidget);
+    expect(find.byKey(const Key('alert-idle')), findsOneWidget);
+    expect(find.byKey(const Key('alert-dryrun')), findsNothing, reason: 'the fourth is counted, not written out');
+    expect(find.text('and 1 more (hover)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('alert-tasksfail-work')));
+    await tester.pumpAndSettle();
+    expect(m.prefs.projectSection, 'work');
+  });
+
+  uiTest('no alert: nothing above the tabs', (tester) async {
+    await page(tester, FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'att|orange|health|-|login|x'])));
+    expect(find.byKey(const Key('project-alerts')), findsNothing, reason: "what belongs to no project is the overview's");
+  });
+
   uiTest('no project picked: the Mac\'s empty page with "Proje ekle"', (tester) async {
     final m = fakeModel(FakeCli(snap()));
     await tester.pumpWidget(FlarmonyApp(model: m, autoStart: false));

@@ -3,6 +3,23 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.127 — 28 December 2026
+Plan: a project's alerts are written out on its page; "reviewer silent" counts only the time it could have run.
+- The overview only counted a project's alerts ("1 alert") and the project's page never showed them. They are now
+  written out under the page's header, each in words and with its buttons (at most three, two lines each, the rest
+  counted in one line: the header does not scroll). What the header's state already says is not repeated. On the
+  overview, a project's pill says its alerts on hover.
+- "Reviewer silent" counted the hours the machine slept: a machine that sleeps most of the day raised it again and
+  again for nothing. The dispatch now keeps the sleeps it sees (`<state>/sleeps`) and they are not counted; nor is
+  the time since the dispatch last looked when that is over 10 minutes. For a reviewer on this machine the alert is
+  not raised while Flarmony itself holds it (a usage limit, the network, a halt) and counts from the hold's end.
+- The brief's line names where the reviewer runs (`att|amber|reviewersilent|<project>|<hours>|local` or `cloud`). For
+  one on this machine the app no longer points at a scheduled task in the Claude app: its buttons are "Start the
+  reviewer" (`flarmony reviewer fire`) and "Go to Events".
+- A local reviewer that missed its last reviewer hour (the machine slept, something held it) starts without waiting
+  for its minute; it is that hour's turn, so it has no second one at its minute. At most one such start that needs a
+  session per dispatch; a turn with nothing to do is not counted. `REVIEWER-LOCAL-START … late=1`.
+
 ## 3.0.126 — 20 December 2026
 Plan: a local reviewer no longer misses its hour.
 - A local reviewer may start from its minute to the end of its hour. A minute of :58 left one dispatch's time (every

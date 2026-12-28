@@ -1,8 +1,8 @@
 // A project's own page as the Mac app draws it (macapp/Sources/ProjectScreen.swift; PLAN-FLUTTER D1c): its name, state
-// and what to do, then five tabs kept across projects (3.0.31): Genel (how it runs, its usage, its newest report), İşler
-// (tasks.dart), Sorular (its open, coming and answered questions), Reviewer ve testler (the reviewer's runs and word,
-// the test gate) and Ayarlar (project_settings.dart). A change that ends something running, a stop, a revert and taking
-// it out ask first.
+// and what to do, its alerts written out (3.0.127, project_alerts.dart), then five tabs kept across projects (3.0.31):
+// Genel (how it runs, its usage, its newest report), İşler (tasks.dart), Sorular (its open, coming and answered
+// questions), Reviewer ve testler (the reviewer's runs and word, the test gate) and Ayarlar (project_settings.dart). A
+// change that ends something running, a stop, a revert and taking it out ask first.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -13,6 +13,7 @@ import 'look.dart';
 import 'messages.dart';
 import 'model.dart';
 import 'overview_projects.dart';
+import 'project_alerts.dart';
 import 'project_settings.dart';
 import 'questions.dart';
 import 'records.dart';
@@ -146,6 +147,9 @@ class _ProjectPageState extends State<ProjectPage> {
           Text(st.detail, key: const Key('project-detail'), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(color: Look.secondary(context))),
           const SizedBox(height: 8),
           Align(alignment: Alignment.centerLeft, child: PrimaryActions(model: model, project: project, state: st)),
+          // 3.0.127 (the owner, 28 Dec: the overview counted "1 uyarı" and no page said what it was): what waits on the
+          // owner here, in words and with its buttons; its height has a ceiling (project_alerts.dart)
+          ProjectAlerts(model: model, project: name, onSection: (v) => setState(() => model.prefs.projectSection = v)),
         ]),
       );
 

@@ -260,14 +260,53 @@ lost_tend() {  # lost_tend <project>: a run whose claude and wrapper are both go
 sleep_tend() {  # dispatch: a gap since the last dispatch over 10 minutes is the Mac asleep (SLEPT); every run going
   # gets it as "slept" so its RUN_MAX_MIN counts only time awake
   local last="$1" n gap p u s
+  [ -f "$STATE/sleeps" ] || sleeps_seed
   n="$(now)"; is_num "$last" || return 0
   gap=$(( n - last )); [ "$gap" -gt 600 ] || return 0
   log_ev SLEPT "for=$gap"
+  sleeps_add "$n" "$gap"
   for p in $(proj_names); do
     u="$(runs_dir "$p")/current"; [ -f "$u" ] || continue
     s="$(kv_get "$u" slept)"; is_num "$s" || s=0
     kv_set "$u" slept $(( s + gap ))
   done
+}
+
+# 3.0.127 (the owner, 28 Dec: "reviewer silent" was raised 61 times in a week in which the machine slept 18-24 hours a
+# day, each time for nothing): the sleeps as a list (<state>/sleeps: "<epoch it woke> <seconds asleep>" a line, the
+# last few hundred), so that a silence is counted in the time this machine was awake
+sleeps_add() {  # sleeps_add <woke> <seconds asleep>
+  local f="$STATE/sleeps" c
+  printf '%s %s\n' "$1" "$2" >> "$f" || return 0
+  c="$(wc -l < "$f" 2>/dev/null | tr -d ' ')"
+  if is_num "$c" && [ "$c" -gt 400 ]; then tail -n 200 "$f" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"; fi
+  return 0
+}
+sleeps_seed() {  # the list's first lines, once: the sleeps the events log has (a release from before 3.0.127 kept none)
+  mkdir -p "$STATE" 2> /dev/null || return 0
+  awk '$3 == "SLEPT" { t = $2; sub(/^t=/, "", t); g = $4; sub(/^for=/, "", g); if (t ~ /^[0-9]+$/ && g ~ /^[0-9]+$/) print t, g }' "$LOG" 2> /dev/null \
+    | tail -n 200 > "$STATE/sleeps.tmp.$$" && mv "$STATE/sleeps.tmp.$$" "$STATE/sleeps"
+  return 0
+}
+asleep_since_v() {  # asleep_since_v <var> <since> <now>: the seconds of [since, now] this machine was asleep, into a
+  # variable (no subshell: the brief asks): the sleeps the dispatch saw (sleeps_add), and the time since its last look
+  # when that is over 10 minutes (asleep now, or just woken and the dispatch has not looked yet)
+  local _as_w _as_g _as_lo _as_t=0 _as_d=""
+  if [ -f "$STATE/sleeps" ]; then
+    while read -r _as_w _as_g; do
+      if ! is_num "$_as_w" || ! is_num "$_as_g"; then continue; fi
+      [ "$_as_w" -gt "$2" ] || continue
+      _as_lo=$(( _as_w - _as_g )); [ "$_as_lo" -ge "$2" ] || _as_lo="$2"
+      [ "$_as_w" -le "$3" ] || _as_w="$3"
+      [ "$_as_w" -gt "$_as_lo" ] && _as_t=$(( _as_t + _as_w - _as_lo ))
+    done 2> /dev/null < "$STATE/sleeps"
+  fi
+  [ -f "$STATE/dispatch.last" ] && read -r _as_d 2> /dev/null < "$STATE/dispatch.last"
+  if is_num "$_as_d" && [ $(( $3 - _as_d )) -gt 600 ]; then
+    _as_lo="$_as_d"; [ "$_as_lo" -ge "$2" ] || _as_lo="$2"
+    [ "$3" -gt "$_as_lo" ] && _as_t=$(( _as_t + $3 - _as_lo ))
+  fi
+  printf -v "$1" '%s' "$_as_t"
 }
 
 resident_tend() {  # something left running 10 minutes past its time, registered with --stop, is stopped with it

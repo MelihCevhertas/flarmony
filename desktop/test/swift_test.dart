@@ -553,6 +553,26 @@ void main() {
     expect(TimelineFilter({'p:alpha', 'p:beta', 'p:gamma'}).lanes(lanes), lanes, reason: 'never no lane');
   });
 
+  test('3.0.127: reviewer fire in words; a silent reviewer by where it runs; a late turn says so', () {
+    expect(reviewerFireText('p', 'FIRED|local'), ('p: reviewer şimdi başladı.', false));
+    expect(reviewerFireText('p', 'FIRED|local-next').$1, contains('engel kalkınca'));
+    expect(reviewerFireText('p', 'PENDING|busy').$1, contains('şu an çalışıyor'));
+    expect(reviewerFireText('p', 'PENDING|just-fired').$1, contains('az önce'));
+    expect(reviewerFireText('p', 'NOT-SET').$1, contains('kurulu değil'));
+    expect(reviewerFireText('p', 'FIRE-FAILED|500|x'), ('p: reviewer başlatılamadı (HTTP 500).', true));
+    expect(reviewerFireText('p', 'flarmony: no such project: p'), ('no such project: p', true));
+    expect(reviewerFireText('p', ''), ('p: reviewer başlatılamadı.', true));
+    const local = AttentionItem('amber', 'reviewersilent', 'p', '4', 'local');
+    const cloud = AttentionItem('amber', 'reviewersilent', 'p', '4', 'cloud');
+    expect(local.text, contains("\"Reviewer'ı başlat\""));
+    expect(local.text, isNot(contains('zamanlanmış görev')), reason: 'no scheduled task in the Claude app for one on this machine');
+    expect(cloud.text, contains('zamanlanmış görevine bak'));
+    expect(cloud.text, isNot(contains('uyuduysa')), reason: 'the hours asleep are not counted any more');
+    final missed = HumanEvent.from(const EventItem(0, '', 'REVIEWER-LOCAL-START project=p session=abc late=1'));
+    expect(missed.text, contains('kaçırdığı saatin turu'));
+    expect(HumanEvent.from(const EventItem(0, '', 'REVIEWER-LOCAL-START project=p session=abc')).text, isNot(contains('kaçırdığı')));
+  });
+
   test('Model.ordered: the owner\'s order first, a project not placed yet keeps its place after them', () {
     ProjectItem p(String n) => ProjectItem.parse('P|$n|2|/x/$n|r|-|-|-|-|-\n').single;
     final items = [p('a'), p('b'), p('c'), p('d')];

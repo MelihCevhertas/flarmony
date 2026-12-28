@@ -3,6 +3,39 @@
 // Part of model.dart (no source file over 700 lines).
 part of 'model.dart';
 
+/// `reviewer fire`'s answer in words: the toast, and whether it is an error (a pure function, as runNowText).
+(String, bool) reviewerFireText(String name, String out) {
+  final hits = [for (final f in records(out)) if (const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(at(f, 0))) f];
+  if (hits.isEmpty) {
+    final t = out.trim().replaceAll('flarmony: ', '');
+    return (t.isEmpty ? L('$name: reviewer başlatılamadı.', '$name: the reviewer could not be started.') : t, true);
+  }
+  final v = at(hits.first, 1);
+  switch (at(hits.first, 0)) {
+    case 'FIRED':
+      return v == 'local-next'
+          ? (
+              L('$name: reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca ilk kontrolde başlar.',
+                  '$name: the reviewer could not start now (a limit, the network or a halt); it starts at the first check after that clears.'),
+              false
+            )
+          : (L('$name: reviewer şimdi başladı.', '$name: the reviewer started now.'), false);
+    case 'PENDING':
+      return (
+        v == 'busy' ? L('$name: reviewer şu an çalışıyor.', '$name: the reviewer is running now.') : L('$name: reviewer az önce başlatıldı.', '$name: the reviewer was just started.'),
+        false
+      );
+    case 'NOT-SET':
+      return (
+        L("$name: reviewer'ı Claude'un bulutunda ve anında başlatma kurulu değil; sıradaki saatinde çalışır.",
+            "$name: its reviewer runs in Claude's cloud and instant start is not set up; it runs at its next hour."),
+        false
+      );
+    default:
+      return (L('$name: reviewer başlatılamadı (HTTP $v).', '$name: the reviewer could not be started (HTTP $v).'), true);
+  }
+}
+
 extension ModelActions on Model {
   /// What needs the owner: bin/flarmony's list, then the limit warnings, most urgent first (a stable order).
   List<AttentionItem> get allAttention {
@@ -135,6 +168,14 @@ extension ModelActions on Model {
     }
     await refresh();
     return (added, msg);
+  }
+
+  /// "Reviewer'ı başlat" on a reviewer that is silent (3.0.127): `flarmony reviewer fire <project>`, its answer in words.
+  Future<void> fireReviewer(String project) async {
+    final r = await cli.run(['reviewer', 'fire', project]);
+    final (msg, failed) = reviewerFireText(project, r.out);
+    notify(msg, error: failed);
+    await refresh();
   }
 
   Future<void> removeFire(String project) =>

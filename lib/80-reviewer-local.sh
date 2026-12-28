@@ -119,9 +119,44 @@ now_reviewer() {  # now_reviewer <project>: " reviewer=started|busy|next[ msg=Mn
   mkdir -p "$STATE/reviewer"; [ -f "$lf" ] || : > "$lf"; kv_set "$lf" asap 1
   if reviewer_local_now "$1"; then printf ' reviewer=started%s' "${o:+ msg=$o}"; else printf ' reviewer=next%s' "${o:+ msg=$o}"; fi
 }
+reviewer_missed() {  # reviewer_missed <the slot of its last turn (YYYYMMDDHH)> <now>: it had no turn in the reviewer
+  # hour before this one, nor since (3.0.127). Never without a turn on record: a new project starts by asap
+  local ls="$1" n="$2" k=1 t h ps
+  case "$ls" in [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;; *) return 1 ;; esac
+  while [ "$k" -le 24 ]; do
+    t=$(( n - k * 3600 )); h=$(( (t + TZ_OFFSET_SEC) % 86400 / 3600 )); k=$(( k + 1 ))
+    in_reviewer_hours "$h" || continue
+    ps="$(plat_date $(( t + TZ_OFFSET_SEC )) +%Y%m%d%H)"
+    is_num "$ps" && [ "$ls" -lt "$ps" ]
+    return $?
+  done
+  return 1
+}
+reviewer_silent_v() {  # reviewer_silent_v <var> <project> <its reviewer's last start> <now>: the seconds since then in
+  # which its reviewer could have run, into a variable (3.0.127; the brief's "reviewersilent"; no subshell: the app
+  # reads the brief). Not the time this machine slept (asleep_since_v). A reviewer on this machine is Flarmony's own
+  # to start: 0 while Flarmony holds it (a halt, the network, its motor's limit: halted, net_held, motor_held), and
+  # counted from the end of such a hold; one in Claude's cloud runs by Claude's schedule, whatever is held here
+  local _rs_s="$3" _rs_r _rs_u _rs_a _rs_f _rs_m
+  kv_get_v _rs_r "$STATE/projset/$2" runner
+  if [ "$_rs_r" = local ]; then
+    if [ -f "$STATE/halt" ]; then printf -v "$1" '%s' 0; return 0; fi
+    kv_get_v _rs_m "$STATE/projset/$2" reviewer   # reviewer_motor, and its motor_hold_file
+    case "$_rs_m" in codex) _rs_m="$STATE/usage_hold.codex" ;; *) _rs_m="$STATE/usage_hold" ;; esac
+    for _rs_f in "$_rs_m" "$STATE/net_hold"; do
+      kv_get_v _rs_u "$_rs_f" until
+      is_num "$_rs_u" || continue
+      if [ "$4" -lt "$_rs_u" ]; then printf -v "$1" '%s' 0; return 0; fi
+      [ "$_rs_u" -gt "$_rs_s" ] && _rs_s="$_rs_u"
+    done
+  fi
+  asleep_since_v _rs_a "$_rs_s" "$4"
+  _rs_a=$(( $4 - _rs_s - _rs_a )); [ "$_rs_a" -ge 0 ] || _rs_a=0
+  printf -v "$1" '%s' "$_rs_a"
+}
 reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every project), and reviewer_fire for one (3.0.125):
   # start a local reviewer when its minute has come or something waits for it; stop one that runs too long
-  local p f pid n lh slot cb sid args gs log st qk v ls_v ls_t ps rl
+  local p f pid n lh slot cb sid args gs log st qk v ls_v ls_t ps rl late lc=0 ls_s
   n="$(now)"; lh=$(( (n + TZ_OFFSET_SEC) % 86400 / 3600 ))
   if [ -n "${1:-}" ]; then ps="$1"; else ps="$(proj_names)"; fi
   for p in $ps; do
@@ -142,11 +177,19 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
     net_held && continue
     slot="$(plat_date $(( n + TZ_OFFSET_SEC )) +%Y%m%d%H)"
     # started at once when something waits for it (reviewer_fire: a finished task, a failed gate, a message);
-    # otherwise at its minute of every reviewer hour, once
+    # otherwise at its minute of every reviewer hour, once. 3.0.127 (the owner, 28 Dec: after 20 hours of sleep the
+    # reviewers with a late minute, :47 and :55, were still silent when he looked): one that missed its last hour (the
+    # machine slept, a limit or the network held it) does not wait for its minute; its turn is this hour's, so it has
+    # no second one at its minute
+    late=""
     if [ "$(kv_get "$f" asap 2>/dev/null)" != 1 ]; then
       in_reviewer_hours "$lh" || continue
-      [ $(( (n + TZ_OFFSET_SEC) % 3600 / 60 )) -ge "$(reviewer_minute "$p")" ] || continue
-      [ "$(kv_get "$f" slot 2>/dev/null)" = "$slot" ] && continue
+      ls_s="$(kv_get "$f" slot 2>/dev/null)"
+      [ "$ls_s" = "$slot" ] && continue
+      if [ $(( (n + TZ_OFFSET_SEC) % 3600 / 60 )) -lt "$(reviewer_minute "$p")" ]; then
+        reviewer_missed "$ls_s" "$n" || continue
+        late=1
+      fi
     fi
     # its motor (M2): Claude Code, or Codex where the owner set it (reviewer_motor)
     if [ "$(reviewer_motor "$p")" = codex ]; then
@@ -170,13 +213,16 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
       fi
       continue
     fi
+    # a late turn that needs a session: one a tend, the next at the next dispatch (their minutes are apart so that
+    # they do not all start together; a turn with nothing to do, above, costs nothing and is not counted)
+    if [ -n "$late" ]; then [ "$lc" -lt 1 ] || continue; lc=1; fi
     # one start at a time (3.0.125: the app's message starts it while the dispatch may be at the same point): the
     # one that holds the lock looks again whether it runs
     rl="$STATE/reviewer/$p.starting"
     mkdir_excl "$rl" || { lock_reclaim "$rl"; mkdir_excl "$rl"; } || continue
     pid="$(kv_get "$f" pid 2>/dev/null)"
     if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then rm -rf "$rl"; continue; fi
-    if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n"; rm -rf "$rl"; continue; fi
+    if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n" "$late"; rm -rf "$rl"; continue; fi
     reviewer_local_prompt "$p" > "$(runs_dir "$p")/reviewer.prompt"
     args="--permission-mode auto --permission-prompts none"; sid=""
     # the same model as the cloud tasks had (3.0.13, the owner: "if the limit spend stays the same"), so the spend stays the same
@@ -198,7 +244,7 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
         "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
     printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=%s\nlog=%s\nasap=\n' "$!" "$slot" "$n" "$sid" "$log" > "$f"
     rm -rf "$rl"
-    log_ev REVIEWER-LOCAL-START "project=$p${sid:+ session=$sid}"
+    log_ev REVIEWER-LOCAL-START "project=$p${sid:+ session=$sid}${late:+ late=1}"
   done
 }
 
@@ -213,8 +259,8 @@ You are Codex, running as this project's reviewer in place of Claude Code. Where
 
 EOF_CODEX_REVIEWER
 }
-reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <slot> <now>: the reviewer's turn on Codex
-  local p="$1" f="$2" slot="$3" n="$4" cx wm cargs="" log
+reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <slot> <now> [late]: the reviewer's turn on Codex
+  local p="$1" f="$2" slot="$3" n="$4" late="${5:-}" cx wm cargs="" log
   cx="$(codex_bin 2>/dev/null)" || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=codex-not-found motor=codex"; return 0; }
   wm="$(codex_write_mode)"
   if [ "${wm%% *}" != profile ] && [ "${CODEX_WRITE_SCOPE:-required}" != off ]; then
@@ -236,7 +282,7 @@ reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <sl
       "$FL_BIN" exec --cd "$FL_DIR" "$@" "$(cat "$FL_PR")" < /dev/null; rc=$?
       "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
   printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=\nlog=%s\nasap=\nmotor=codex\n' "$!" "$slot" "$n" "$log" > "$f"
-  log_ev REVIEWER-LOCAL-START "project=$p motor=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)"
+  log_ev REVIEWER-LOCAL-START "project=$p motor=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)${late:+ late=1}"
 }
 
 cmd_reviewer_local_ended() {  # _reviewer-local-ended <project> <exit status>

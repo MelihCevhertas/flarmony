@@ -62,6 +62,13 @@ void main() {
     expect(m.tab, 1, reason: 'an alert waits there: its page');
   });
 
+  uiTest("a project's pill says its alerts on hover (3.0.127; the owner, 28 Dec: \"1 uyarı\" and no word of what)", (tester) async {
+    await open(tester, FakeCli(snap(brief: ['att|amber|reviewersilent|gamma|5|local'])));
+    expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('1 alert')), findsOneWidget);
+    final tip = tester.widget<Tooltip>(find.byKey(const Key('wait-tip-gamma')));
+    expect(tip.message, startsWith("Open gamma's page\n• Its reviewer has not run for 5 hours although"));
+  });
+
   uiTest('only questions wait in a project: its line opens its questions', (tester) async {
     final m = await open(tester, FakeCli(snap(brief: ['att|orange|asks|gamma|2'], asks: [askLine('Q1'), askLine('Q2')])));
     expect(find.descendant(of: find.byKey(const Key('wait-gamma')), matching: find.text('2 questions')), findsOneWidget);

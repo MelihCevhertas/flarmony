@@ -204,6 +204,7 @@ class AttentionCard extends StatelessWidget {
     for (final i in items.where((i) => i.project.isNotEmpty && !askCodes.contains(i.code))) {
       final p = w[i.project] ??= ProjectWait(i.project);
       p.alerts += 1;
+      p.texts.add(i.text);
       if (i.rank < p.rank) p.rank = i.rank;
     }
     final out = w.values.where((p) => p.asks + p.alerts + p.later > 0).toList();
@@ -224,6 +225,10 @@ class ProjectWait {
   int asks = 0, alerts = 0, later = 0;
   int rank = 3;
 
+  /// Its alerts in words (3.0.127, the owner 28 Dec: "1 uyarı" and no word of what): the pill shows them on hover, its
+  /// page writes them out with their buttons (project_alerts.dart).
+  final List<String> texts = [];
+
   String get label {
     final parts = <String>[];
     if (asks > 0) parts.add(asks == 1 ? L('1 soru', '1 question') : L('$asks soru', '$asks questions'));
@@ -234,7 +239,7 @@ class ProjectWait {
 }
 
 /// One line: each project and what waits there; a click opens that project's page (its questions when only questions
-/// wait there).
+/// wait there), where its alerts are written out; on hover the pill says them too.
 class ProjectWaitLine extends StatelessWidget {
   const ProjectWaitLine({super.key, required this.model, required this.per});
 
@@ -245,7 +250,8 @@ class ProjectWaitLine extends StatelessWidget {
   Widget build(BuildContext context) => Wrap(key: const Key('wait-lines'), spacing: 8, runSpacing: 8, children: [
         for (final w in per)
           Tooltip(
-            message: L('${w.project} sayfasını aç', "Open ${w.project}'s page"),
+            key: Key('wait-tip-${w.project}'),
+            message: [L('${w.project} sayfasını aç', "Open ${w.project}'s page"), for (final t in w.texts) '• $t'].join('\n'),
             child: InkWell(
               key: Key('wait-${w.project}'),
               borderRadius: kPillRadius,
@@ -350,8 +356,9 @@ class AttentionActions extends StatelessWidget {
       case 'idle':
         return [b(L("Reviewer'a yaz", 'Write to the reviewer'), () => model.openProject(p)), b(L('Kapat', 'Close'), () => model.setMode(p, 'off'))];
       case 'offreviewer':
-      case 'reviewersilent':
         return [b(L("Claude'u aç", 'Open Claude'), model.openClaude)];
+      case 'reviewersilent':   // 3.0.127: one on this machine is Flarmony's own to start
+        return [item.b == 'local' ? b(L("Reviewer'ı başlat", 'Start the reviewer'), () => model.fireReviewer(p)) : b(L("Claude'u aç", 'Open Claude'), model.openClaude)];
       case 'tasksfail':
         return [b(L('Projeyi aç', 'Open the project'), () => model.openProject(p))];
       case 'stuck':

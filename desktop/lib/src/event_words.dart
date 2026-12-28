@@ -217,7 +217,9 @@ class HumanEvent {
       case 'REVIEWER-LOCAL-START':
         return (
           'sparkles',
-          v('motor') == 'codex' ? L("reviewer turu bu Mac'te Codex'le başladı", 'reviewer run started on this Mac, on Codex') : L("reviewer turu bu Mac'te başladı", 'reviewer run started on this Mac'),
+          (v('motor') == 'codex' ? L("reviewer turu bu Mac'te Codex'le başladı", 'reviewer run started on this Mac, on Codex') : L("reviewer turu bu Mac'te başladı", 'reviewer run started on this Mac')) +
+              // 3.0.127: the turn of an hour it missed (the machine slept, something held it), not waited out to its minute
+              (v('late') == '1' ? L(' (kaçırdığı saatin turu; dakikasını beklemedi)', ' (the turn of an hour it missed; it did not wait for its minute)') : ''),
           Tone.calm
         );
       case 'REVIEWER-LOCAL-END':

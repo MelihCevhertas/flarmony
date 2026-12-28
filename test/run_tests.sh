@@ -3484,7 +3484,7 @@ for i in 1 2 3; do echo "x t=$(( NA + 3800 + i * 100 )) TASK-DONE project=gamma 
 check "blocked tasks with only task-less questions near them: counted (3.0.64)" 0 '^att\|orange\|tasksfail\|gamma\|3\|3$' cs brief
 echo "x t=$(( NA + 4000 )) TASK-DONE project=gamma task=G99 status=done took=5" >> "$LOGF"
 mkdir -p "$FLARMONY_STATE_DIR/reviewer"; printf 'started=%s\nended=%s\n' $(( NA - 4 * 3600 )) $(( NA - 4 * 3600 + 60 )) > "$FLARMONY_STATE_DIR/reviewer/gamma"
-check "a reviewer silent for 4 hours: reviewersilent"       0 '^att\|amber\|reviewersilent\|gamma\|4$' cs brief
+check "a reviewer silent for 4 hours: reviewersilent"       0 '^att\|amber\|reviewersilent\|gamma\|4\|cloud$' cs brief
 cs mode gamma off > /dev/null
 absent "… not for a project that is off"                     'reviewersilent\|gamma' cs brief
 cs mode gamma headless > /dev/null
@@ -5369,7 +5369,9 @@ app.dart|6 => AuditPage\(model: model\)|the weekly audit has its own page in the
 app.dart|AskNoticeView\(model: model\)|a question that comes in shows a notice over the page (2 Dec 22:05)
 questions.dart|Key\(.questions-header.\)|the questions page keeps its title and project tabs while the questions scroll (3 Dec 10:17)
 timeline.dart|LegendToggle\(model: model, entry: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)
-events.dart|^ *LessonsBox\(model: model\),$|the lessons box stays on the events page, mended (12 Dec 19:06)'
+events.dart|^ *LessonsBox\(model: model\),$|the lessons box stays on the events page, mended (12 Dec 19:06)
+project_page.dart|^ *ProjectAlerts\(model: model, project: name,|the alerts of a project are written out on its page, each with its buttons (28 Dec 15:42)
+overview.dart|for \(final t in w\.texts\)|the pill of a project on the overview says its alerts on hover (28 Dec 15:42)'
 DLOST=""
 while IFS='|' read -r f re why; do
   grep -qE "$re" "$ROOT/desktop/lib/src/$f" || DLOST="$DLOST; $why"
@@ -6824,6 +6826,10 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.126: a local reviewer's minute is at most :55 (test/t127.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t127.sh"
+# 3.0.127: a reviewer is silent only in time it could have run; a missed hour is not waited out; the project's alerts
+# on its page (test/t128.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t128.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

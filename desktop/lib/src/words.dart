@@ -600,8 +600,12 @@ extension AttentionWords on AttentionItem {
             '$a yarım kaldı; sıra $m önce durdu ve o zamandan beri bir reviewer turu bitti ama sıra açılmadı. "Şimdi başlat" reviewer\'ı yeniden çağırır; açılmazsa Flarmony sohbetinde "$project sırası neden duruyor" de.',
             '$a was left unfinished; the queue stopped $m ago and a reviewer run has ended since, yet it did not open. "Start now" calls the reviewer again; if it does not open, say "why does the $project queue stop" in the Flarmony chat.');
       case 'reviewersilent':
-        return L("Reviewer'ı $a saattir çalışmadı (en geç 2 saatte bir çalışır). Mac uyuduysa ya da Claude uygulaması kapandıysa normal; değilse Claude uygulamasında zamanlanmış görevine bak.",
-            'Its reviewer has not run for $a hours (it runs at least every 2 hours). That is normal if the Mac slept or the Claude app was closed; otherwise look at its scheduled task in the Claude app.');
+        // 3.0.127: a counts only the hours it could have run (the machine awake, nothing holding it); b: where it runs
+        return b == 'local'
+            ? L("Reviewer'ı, Mac açıkken ve onu tutan bir şey yokken $a saattir çalışmadı (en geç 2 saatte bir çalışır). Flarmony her kontrolde yeniden dener; \"Reviewer'ı başlat\" ile şimdi dene, yine başlamazsa nedeni Olaylar'da yazar.",
+                'Its reviewer has not run for $a hours although the Mac was awake and nothing held it (it runs at least every 2 hours). Flarmony tries again at every check; try now with "Start the reviewer", and if it still does not start, Events says why.')
+            : L("Reviewer'ı, Mac açıkken $a saattir çalışmadı (en geç 2 saatte bir çalışır). Claude uygulaması kapandıysa normal; değilse Claude uygulamasında zamanlanmış görevine bak.",
+                'Its reviewer has not run for $a hours while the Mac was awake (it runs at least every 2 hours). That is normal if the Claude app was closed; otherwise look at its scheduled task in the Claude app.');
       case 'halt':
         final t = int.tryParse(a);
         final c = t == null ? '' : clockText(t);

@@ -209,7 +209,8 @@ EOF_UNTR
       is_num "$la" && [ "$la" -gt "$u" ] && [ $(( n - la )) -lt 10800 ] && atn="${atn}att|info|offreviewer|$p"$'\n'
     fi
     # anomalies (2.5.1): the last 3 tasks did not finish; a ready prompt has not started for 2 hours although nothing
-    # holds it; the reviewer of a project that is on has not run for 3 hours (it runs at least every 2)
+    # holds it; the reviewer of a project that is on has not run for 3 hours in which it could have (it runs at least
+    # every 2)
     if [ "$mo" != off ]; then
       # a task that said blocked and then waited on the owner (a question or a permission asked from 10 min before its end
       # to 30 min after) did not fall over: it is theirs to answer, and the questions say so (3.0.53, the owner 30 Nov:
@@ -233,7 +234,16 @@ EOF_UNTR
           print k "|" b }' "$LOG" 2>/dev/null)"
       is_num "${tf%|*}" && [ "${tf%|*}" -ge 3 ] && atn="${atn}att|orange|tasksfail|$p|$tf"$'\n'
       rl="$(kv_get "$STATE/reviewer/$p" started 2>/dev/null)"
-      is_num "$rl" && [ $(( n - rl )) -ge 10800 ] && atn="${atn}att|amber|reviewersilent|$p|$(( (n - rl) / 3600 ))"$'\n'
+      # 3.0.127 (the owner, 28 Dec: three of the six things "waiting on him" were this, after a week of a sleeping
+      # Mac): 3 hours in which it could have run (reviewer_silent_v): not the time this machine slept, and for a
+      # reviewer on this machine not the time Flarmony itself held it; b says where it runs (the app's words differ)
+      if is_num "$rl" && [ $(( n - rl )) -ge 10800 ]; then
+        reviewer_silent_v bx "$p" "$rl" "$n"
+        if [ "$bx" -ge 10800 ]; then
+          kv_get_v by "$STATE/projset/$p" runner; [ "$by" = local ] || by=cloud
+          atn="${atn}att|amber|reviewersilent|$p|$(( bx / 3600 ))|$by"$'\n'
+        fi
+      fi
       if [ "$mo" = headless ] && [ "$ra" != 1 ] && [ "$pfs" = waiting ] && [ "${sc##*|}" = next ] \
          && [ "$(age "$(prompt_file "$p")")" -ge 7200 ]; then
         atn="${atn}att|orange|stuck|$p|$(( $(age "$(prompt_file "$p")") / 60 ))"$'\n'
