@@ -6841,6 +6841,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.129: a release's CI needs no macOS machine of GitHub's (test/t130.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t130.sh"
+# 3.0.130: the README's picture; the app's note as high as its words (test/t131.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t131.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

@@ -326,7 +326,8 @@ class ToastView extends StatelessWidget {
                 size: 16, color: model.messageError ? Look.orange(context) : Look.green(context)),
           ),
           const SizedBox(width: 10),
-          Flexible(child: SelectableText(model.message, maxLines: 5, style: TextStyle(color: Look.text(context)))),
+          // minLines: without it a SelectableText is always maxLines high (the owner, 29 Dec 2026: a one-line note was a big empty box)
+          Flexible(child: SelectableText(model.message, minLines: 1, maxLines: 5, style: TextStyle(color: Look.text(context)))),
           const SizedBox(width: 6),
           Tooltip(
             message: L('Kapat', 'Close'),

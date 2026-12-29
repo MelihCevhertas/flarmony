@@ -3,7 +3,9 @@
 [![tests](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml/badge.svg)](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Your AI coding agents work the night shift. You make the calls in the morning.**
+**Runs your AI coding agents on all your projects at once. Free and open source.**
+
+![Flarmony in 40 seconds, with sample data: it runs several projects at the same time; plans the work, then does it task by task; tests every task and sends failures back; stops a risky step before it runs; asks you when a decision is needed; shows everything on one screen.](docs/flarmony.webp)
 
 Flarmony runs Claude Code (and, if you choose, Codex or the Antigravity CLI) on all of your projects at once,
 unattended, on your own machine. For each project an AI **reviewer** plans the work and writes the task prompts, an

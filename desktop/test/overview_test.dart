@@ -253,6 +253,27 @@ void main() {
     expect(find.text('Could not read Flarmony: flarmony: broken'), findsOneWidget);
   });
 
+  uiTest('the note at the bottom is as high as its words, at most five lines (3.0.130)', (tester) async {
+    final m = await open(tester, FakeCli(snap()));
+    Future<double> high(String text) async {
+      m.notify(text, error: true); // an error stays until closed
+      await tester.pumpAndSettle();
+      return tester.getSize(find.byKey(const Key('message'))).height;
+    }
+
+    final one = await high('short');
+    final two = await high('one\ntwo');
+    final five = await high('1\n2\n3\n4\n5');
+    final line = two - one;
+    expect(line, greaterThan(10));
+    expect(line, lessThan(30));
+    expect(five, moreOrLessEquals(one + 4 * line, epsilon: 1));
+    expect(await high('1\n2\n3\n4\n5\n6\n7\n8'), five);
+    m.clearMessage();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('message')), findsNothing);
+  });
+
   test("capitalized: Swift's", () {
     expect(capitalized('max'), 'Max');
     expect(capitalized('PRO plan'), 'Pro Plan');

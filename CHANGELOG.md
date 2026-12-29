@@ -3,6 +3,12 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.130 — 29 December 2026
+Plan: the README shows what Flarmony does; the app's note is as high as its words.
+- A 40-second picture at the top of the README, with sample data, and a first line that says what Flarmony is.
+- The note at the bottom of the app ("the rating is saved") was always five lines high, mostly empty: Flutter takes a
+  text's highest number of lines as its lowest when none is given. It is as high as its words again, five lines at most.
+
 ## 3.0.129 — 28 December 2026
 Plan: a release's CI no longer waits for a macOS machine.
 - GitHub often had no macOS machine for this repository's jobs: they were cancelled after 15 minutes with nothing run,
