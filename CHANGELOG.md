@@ -3,6 +3,16 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.129 — 28 December 2026
+Plan: a release's CI no longer waits for a macOS machine.
+- GitHub often had no macOS machine for this repository's jobs: they were cancelled after 15 minutes with nothing run,
+  which made the run fail, and v3.0.127 and v3.0.128 have no Mac app on their release for that reason. A tag's runs now
+  use Linux and Windows only; the macOS jobs can still be started by hand ("Run workflow").
+- `Flarmony-macos.zip` is built on the maintainer's Mac from the tag's tree, put on the release with its SHA-256, taken
+  down again and checked. A Mac without Flutter installs and updates as before.
+- Two tests waited for a result but not for its log line, and failed now and then on a busy machine.
+- The workflows' artifact actions are the Node 24 ones.
+
 ## 3.0.128 — 28 December 2026
 Plan: the login's earliest end; limits that cannot be read only because nothing ran are no alert.
 - Claude Code names two days a login may end between and asks for a new one before the first. Flarmony read the last

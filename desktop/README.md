@@ -5,7 +5,8 @@ questions, the projects (each with its AI tools, audit, appraisal and limits), t
 with a menu bar or tray icon and notifications. On macOS it is Flarmony.app (since 3.0.122). On Windows it comes with
 `Flarmony-Setup.exe` (`windows/`); an earlier app (3.0.111's) has been run on Windows 10, today's screens not yet.
 Linux: built by CI, not yet run on a Linux desktop
-(`.github/workflows/desktop.yml` builds all three for each release tag). It reads everything with one call,
+(`.github/workflows/desktop.yml` builds the Windows and Linux apps for each release tag, the macOS one when started by
+hand). It reads everything with one call,
 `flarmony snapshot`, as often as someone sees it (the window, the tray, nobody): on Windows through
 `wsl.exe -e /bin/bash -c …`, elsewhere directly. It changes nothing by itself; an answer goes through
 `flarmony asks answer`.
@@ -26,7 +27,7 @@ of the project in a copy with `flutter create --platforms=macos` and builds "Fla
 app: `bash build-macos.sh --out DIR`, or `flarmony app flutter` (the dispatch builds it into `~/Applications` and keeps
 it at the live release). With `MAC_APP=flutter` in `policy.conf` it is Flarmony.app itself (`--as main`: the Swift
 app's name and bundle id); the dispatch replaces the Swift app with it, and `MAC_APP=swift` brings that one back.
-`MAC_APP=flutter` is the default since 3.0.123. The CI builds Flarmony.app on each release tag and puts it on the
+`MAC_APP=flutter` is the default since 3.0.123. Each release's Flarmony.app is built on the maintainer's Mac and put on the
 GitHub Release (`Flarmony-macos.zip` and its SHA-256); on a Mac without Flutter, `build-macos.sh --install … --as main`
 (install.sh `--app`, the dispatch's update) takes it from there with `fetch-macos.sh`.
 

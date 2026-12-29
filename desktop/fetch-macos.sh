@@ -1,14 +1,14 @@
 #!/bin/bash
 # desktop/fetch-macos.sh: Flarmony.app for macOS from the GitHub Release of this release (3.0.123, PLAN-FLUTTER D4): the
-# CI's macOS job builds it on each tag (desktop/build-macos.sh --as main) and puts it on the Release as
-# Flarmony-macos.zip with its SHA-256. For a Mac without Flutter and Xcode; build-macos.sh comes here when it finds no
+# maintainer's Mac builds it from the tag's tree (desktop/build-macos.sh --as main; until 3.0.129 a macOS job of the CI)
+# and puts it on the Release as Flarmony-macos.zip with its SHA-256. For a Mac without Flutter and Xcode; build-macos.sh comes here when it finds no
 # Flutter. Unsigned (ad hoc): curl marks no download for Gatekeeper's quarantine, so it opens without "Open Anyway".
 #   fetch-macos.sh --out DIR               DIR/Flarmony.app (the self-test's probe)
 #   fetch-macos.sh --install DIR [--open]  put in DIR through macapp/install-app.sh, as build-macos.sh --install
 # The release is bin/flarmony's VERSION; its commit must be this tree's (a public install is at the tag's commit). The
 # repository: origin's github.com/OWNER/REPO, or FLARMONY_RELEASE_URL (the folder that holds v<version>/; tests).
-# Exit 0 done, 1 failed, 2 usage or not here (no macOS, no GitHub origin), 3 the release has no app yet (its CI builds
-# it within minutes of the tag).
+# Exit 0 done, 1 failed, 2 usage or not here (no macOS, no GitHub origin), 3 the release has no app yet (it is put
+# there within minutes of the tag).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 R="$(cd "$HERE/.." && pwd -P)"
@@ -44,7 +44,7 @@ trap 'rm -rf "$T"' EXIT
 get() { curl -fsSL --retry 2 --connect-timeout 20 --max-time 600 -o "$2" "$1" 2> "$T/curl.err"; }
 if ! get "$url" "$T/a.zip"; then
   if grep -q -E 'error: 404|open file' "$T/curl.err" 2>/dev/null; then   # GitHub's 404; file:// in the tests
-    echo "not yet: v$VER has no Flarmony-macos.zip on its release (the CI builds it after the tag; tried again later)" >&2; exit 3
+    echo "not yet: v$VER has no Flarmony-macos.zip on its release (it is put there after the tag; tried again later)" >&2; exit 3
   fi
   fail "download: $(tail -n 1 "$T/curl.err")"
 fi

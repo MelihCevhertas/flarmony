@@ -52,7 +52,7 @@ if [ -z "$fl" ] && [ "${FLARMONY_FLUTTER:-}" != none ]; then
 fi
 if [ -z "$fl" ]; then
   # 3.0.123 (PLAN-FLUTTER D4): a Mac without Flutter takes Flarmony.app from this release's GitHub Release, which the
-  # CI built with this script (the dispatch's update and init --app come here; the self-test's --out does not)
+  # maintainer's Mac built with this script (the dispatch's update and init --app come here; the self-test's --out does not)
   if [ "$AS" = main ] && [ "$MODE" = install ]; then
     echo "flutter not found: the app from this release's GitHub Release instead (desktop/fetch-macos.sh)"
     if [ "$OPEN" = yes ]; then exec /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR" --open; fi

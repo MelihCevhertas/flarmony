@@ -82,7 +82,7 @@ check "init --app: MAC_APP=flutter goes through build-macos.sh (with Flutter, or
 check "… the left-to-do line names that builder"            0 'echo "- the app: \$ROOT/\$\(app_builder\)"' cat "$ROOT/lib/84-init.sh"
 # shellcheck disable=SC2034  # read by the ok() conditions
 W23="$ROOT/.github/workflows/desktop.yml"
-ok "CI: a macOS job builds Flarmony.app itself"            'grep -q "runs-on: macos-latest" "$W23" && grep -q "desktop/build-macos.sh --out \"\$RUNNER_TEMP/out\" --as main" "$W23"'
+ok "CI: the macOS job, started by hand (3.0.129), builds Flarmony.app itself" 'grep -q "if: \${{ github.event_name == .workflow_dispatch. &&" "$W23" && grep -q "runs-on: macos-latest" "$W23" && grep -q "desktop/build-macos.sh --out \"\$RUNNER_TEMP/out\" --as main" "$W23"'
 ok "… zipped by ditto, with its SHA-256"                   'grep -q "ditto -c -k --keepParent Flarmony.app Flarmony-macos.zip" "$W23" && grep -q "shasum -a 256 Flarmony-macos.zip > Flarmony-macos.zip.sha256" "$W23"'
 ok "… on the tag's GitHub Release, only for a tag, write access only there" 'grep -q "gh release upload \"\$t\" --clobber" "$W23" && grep -q "startsWith(github.ref, .refs/tags/v.)" "$W23" && [ "$(grep -c "contents: write" "$W23")" = 1 ]'
 ok "… not in a private copy"                               '[ "$(grep -c "endsWith(github.repository, .-private.)" "$W23")" = 4 ]'

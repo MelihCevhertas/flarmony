@@ -1,5 +1,8 @@
-# The core's tests (test/run_tests.sh, about 20 minutes) on two Linuxes and on macOS's own /bin/bash 3.2, on each release tag
-# of the public repository (and by hand). Not in a private copy (its name ends in -private): that one is a backup.
+# The core's tests (test/run_tests.sh, about 20 minutes) on two Linuxes, on each release tag of the public repository;
+# by hand ("Run workflow") on macOS's own /bin/bash 3.2 too. Not in a private copy (its name ends in -private): that one
+# is a backup. macOS is not in a tag's run since 3.0.129: every release passes the same suite on the maintainer's Mac
+# before it is published, and GitHub often had no macOS machine for the job (cancelled after 15 minutes, no step run),
+# which made the run fail with nothing tested.
 # The suite wants a tagged release (doctor compares the install with its tag), so it runs on tags, not on every push.
 name: tests
 on:
@@ -16,7 +19,7 @@ jobs:
       matrix:
         # ubuntu-latest (26.04): uutils' coreutils, whose mkdir before 0.11.0 says "made" to two racers (3.0.103);
         # ubuntu-24.04: GNU's
-        os: [ubuntu-latest, ubuntu-24.04, macos-latest]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "ubuntu-24.04", "macos-latest"]' || '["ubuntu-latest", "ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

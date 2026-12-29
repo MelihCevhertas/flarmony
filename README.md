@@ -119,8 +119,8 @@ bash ~/flarmony/install.sh --app
 
 `install.sh` clones the repository into `~/flarmony` and runs `flarmony init`: the state folder, the Claude Code check
 (installed and logged in), the dispatch job (and that it runs), the `flarmony` command in `~/.local/bin`,
-`doctor`, and with `--app` the app (macOS only): `Flarmony-macos.zip` from the release's GitHub Release, built there by
-the CI from the same commit, checked against its SHA-256, put into `~/Applications` and opened. It is not signed by an
+`doctor`, and with `--app` the app (macOS only): `Flarmony-macos.zip` from the release's GitHub Release, built on
+the maintainer's Mac from the same commit, checked against its SHA-256, put into `~/Applications` and opened. It is not signed by an
 Apple developer ID; downloaded with curl it carries no quarantine mark, so it opens without Gatekeeper's question. With
 Flutter, Xcode and CocoaPods on the Mac it is built there instead (`desktop/build-macos.sh`). Running it again
 changes nothing that is already right. Its last part, "left to do", says what still keeps the loop from running, with

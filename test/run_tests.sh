@@ -2073,13 +2073,16 @@ cs project gate gamma --set "true" > /dev/null
 at $(( DAY + 120 )) task start gamma G91 > /dev/null; at $(( DAY + 180 )) task done gamma G91 > /dev/null
 rm -f "$GP"
 at $(( DAY + 190 )) dispatch > /dev/null 2>&1
-ok "a passing gate"                                        'wait_gate && grep -q "GATE-PASS project=gamma task=G91" "$LOGF"'
+# 3.0.129: the gate's result is written before its event (cmd_gate_ended), in a process of its own: the event is waited
+# for too (on GitHub's ubuntu-latest the line was not there yet, v3.0.117)
+wait_line() { local i=0; while [ "$i" -lt 60 ]; do grep -q -- "$1" "$LOGF" 2>/dev/null && return 0; sleep 0.5; i=$((i + 1)); done; return 1; }
+ok "a passing gate"                                        'wait_gate && wait_line "GATE-PASS project=gamma task=G91"'
 ok "… GATE_FAILED.md is gone"                              '[ ! -f "$GR/GATE_FAILED.md" ]'
 cs project gate gamma --set "no-such-gate-command-xyz" > /dev/null
 at $(( DAY + 200 )) task start gamma G92 > /dev/null; at $(( DAY + 260 )) task done gamma G92 > /dev/null
 at $(( DAY + 270 )) dispatch > /dev/null 2>&1
 wait_gate2() { local i=0; while [ "$i" -lt 60 ]; do grep -q "^gate_result=\(broken\|fail\|pass\)$" "$FLARMONY_STATE_DIR/executors/gamma" && return 0; sleep 0.5; i=$((i + 1)); done; return 1; }
-ok "a gate command that is not found: broken"              'wait_gate2 && grep -q "GATE-BROKEN project=gamma task=G92 rc=127" "$LOGF"'
+ok "a gate command that is not found: broken"              'wait_gate2 && wait_line "GATE-BROKEN project=gamma task=G92 rc=127"'
 check "… it holds nothing"                                  1 '' sh -c "grep -q '^gate_result=broken\$' '$FLARMONY_STATE_DIR/executors/gamma' && FLARMONY_NOW=$(( DAY + 280 )) '$CS' tick gamma | grep -q 'reason=gate'"
 check "… Deniz sees it"                                     0 '^att\|orange\|gatebroken\|gamma\|G92\|broken$' at $(( DAY + 280 )) brief
 cs project gate gamma --set "sleep 31" > /dev/null
@@ -5310,7 +5313,8 @@ fi
 absent "… no plugin left at any version (3.0.103)"         ': any$' cat "$ROOT/desktop/pubspec.yaml"
 check "… the tray at the API the app is written against"  0 '^  tray_manager: \^0\.5\.3$' cat "$ROOT/desktop/pubspec.yaml"
 check "… not in a private backup copy"                     0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/desktop.yml"
-check "CI runs the core's tests on Linux and macOS (3.0.102)" 0 'os: \[ubuntu-latest, ubuntu-24\.04, macos-latest\]' cat "$ROOT/.github/workflows/tests.yml"
+check "CI runs the core's tests on both Ubuntus on a tag (3.0.102)" 0 "\\|\\| '\\[\"ubuntu-latest\", \"ubuntu-24\.04\"\\]'\\) \\}\\}\$" cat "$ROOT/.github/workflows/tests.yml"
+check "… on macOS only when started by hand (3.0.129: GitHub often has no Mac)" 0 "event_name == 'workflow_dispatch' && '\\[\"ubuntu-latest\", \"ubuntu-24\.04\", \"macos-latest\"\\]'" cat "$ROOT/.github/workflows/tests.yml"
 check "… with /bin/bash, on release tags"                  0 'run: /bin/bash test/run_tests\.sh' cat "$ROOT/.github/workflows/tests.yml"
 check "… not in a private copy"                           0 "endsWith\(github\.repository, '-private'\)" cat "$ROOT/.github/workflows/tests.yml"
 # 3.0.81 (W4): the other pages and the owner's decisions of the Mac app (the UIDEC list), each with its widget test
@@ -6550,7 +6554,8 @@ GHEOF
   check "… the remote still has the last good one"           0 "^$C2\$" git -C "$T/remote/gamma.git" rev-parse main
   check "… Deniz is asked, high risk"                        0 "Gece push'u yapılmadı" cat "$GR/ASK_DENIZ.md"
   at $(( N4 + 86400 )) dispatch > /dev/null 2>&1
-  ok "… held again the next night"                           '[ "$(events CI-PUSH-HELD)" = 2 ]'
+  # 3.0.129: the push runs in a process of its own (v3.0.113 and v3.0.117 on GitHub's ubuntu-latest: not logged yet)
+  ok "… held again the next night"                           'wait_ev "t=$(( N4 + 86400 )) CI-PUSH-HELD project=gamma" && [ "$(events CI-PUSH-HELD)" = 2 ]'
   check "… but asked once"                                   0 '^1$' grep -c "Gece push'u yapılmadı" "$GR/ASK_DENIZ.md"
   check "--allow: a false alarm up to that commit"           0 "^CI\\|gamma\\|" cs project ci gamma --allow "$C4S"
   check "… CI-ALLOW"                                         0 "CI-ALLOW project=gamma sha=$C4S" cat "$LOGF"
@@ -6833,6 +6838,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.128: the login's earliest end; the limits' old token is no alert of the owner's; a new login seen at once (test/t129.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t129.sh"
+# 3.0.129: a release's CI needs no macOS machine of GitHub's (test/t130.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t130.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \
