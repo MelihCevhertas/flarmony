@@ -151,6 +151,22 @@ else
 fi
 rm -rf "$X"
 
+echo "== a new user's Mac (informational): the README's command, no login, the app too, in a scratch HOME"
+# 3.0.137: the public repository as install.sh names it, over the network, as someone who has never seen Flarmony gets it.
+# pgrep, pkill, open and launchctl are stand-ins: this Mac's own app and dispatch job are never touched
+X="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-newuser.XXXXXX")"; mkdir -p "$X/home" "$X/bin"; s=$(date +%s)
+printf '#!/bin/sh\n[ -f "%s/opened" ]\n' "$X" > "$X/bin/pgrep"; printf '#!/bin/sh\nexit 0\n' > "$X/bin/pkill"
+printf '#!/bin/sh\necho "$*" > "%s/opened"\n' "$X" > "$X/bin/open"; chmod +x "$X/bin/"*
+pa="$(sed -n 's#^from="https://github.com/\(.*\)\.git".*#\1#p' install.sh | head -n 1)"
+if curl -fsSL --max-time 60 "https://raw.githubusercontent.com/$pa/main/install.sh" -o "$X/install.sh" 2> "$P.newuser"; then
+  env -u FLARMONY_STATE_DIR -u FLARMONY_CONF_DIR -u GH_TOKEN -u GITHUB_TOKEN HOME="$X/home" PATH="$X/bin:$PATH" GIT_TERMINAL_PROMPT=0 \
+    FLARMONY_LAUNCHCTL=true FLARMONY_LAUNCH_AGENTS="$X/home/Library/LaunchAgents" /bin/bash "$X/install.sh" --app >> "$P.newuser" 2>&1; rc=$?
+  A="$X/home/Applications/Flarmony.app"; app=no
+  if [ -d "$A" ] && codesign --verify --deep "$A" 2>> "$P.newuser" && [ -f "$X/opened" ]; then app=yes; else rc=1; fi
+  result install-public "$rc" "$(sed -n 's/^OK    repo: .*(\(.*\))$/\1/p' "$P.newuser" | head -n 1) in $(( $(date +%s) - s ))s, app $app: $(grep -E '^(OK|WARN|ERROR) +app' "$P.newuser" | head -n 1 | cut -c1-160)"
+else result install-public 1 "install.sh could not be downloaded: $(tail -n 1 "$P.newuser" | cut -c1-120)"; fi
+rm -rf "$X"
+
 echo "== swift"
 if command -v xcrun > /dev/null 2>&1; then
   src="macapp/Flarmony.swift"; [ -d macapp/Sources ] && src="$(printf '%s ' macapp/Sources/*.swift)"

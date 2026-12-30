@@ -54,16 +54,26 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
     if ( cmd_agents install ) > /dev/null 2>&1; then echo "OK    subagents: in ${FLARMONY_AGENTS_DIR:-$HOME/.claude/agents}"
     else echo "WARN  subagents not copied: flarmony agents install"; fi
   fi
-  # the app (3.0.75, the public install: install.sh --app): into ~/Applications and opened (3.0.123, MAC_APP=flutter:
-  # built with Flutter, or from the GitHub Release without it). Only when asked: it stops a running Flarmony app first
+  # the app (3.0.75, the public install: install.sh --app): into ~/Applications and opened (MAC_APP=flutter: the release's
+  # ready app; built here only where it cannot be had, 3.0.137). Only when asked: it stops a running Flarmony app first
   # (the self-test's install runs without it)
   if [ -n "$app" ]; then
     w="$(plat_app_build "$STATE/app-build.log")"; rc=$?
-    if [ "$rc" = 0 ]; then echo "OK    app: built and opened"; app=built
+    l="$STATE/app-build.log"
+    if [ "$rc" = 0 ]; then
+      rm -f "$(app_dir)/wanted"; app=built
+      w="built here"; grep -q '^fetched: ' "$l" 2> /dev/null && w="the release's ready app"
+      if grep -qE '^not (re)?opened: ' "$l" 2> /dev/null; then echo "OK    app: $w, in ~/Applications; it did not open by itself: open it from there"
+      else echo "OK    app: $w, in ~/Applications and opened"; fi
     elif [ "$rc" = 2 ] && [ "$w" = "macOS only" ]; then echo "SKIP  app: macOS only"
     elif [ "$rc" = 2 ]; then echo "WARN  app not built: $w"
-    elif [ "$rc" = 3 ]; then echo "WARN  app: this release's GitHub Release has no app yet (its CI builds it in minutes)"
-    else echo "ERROR app not built: $STATE/app-build.log"; fi
+    elif [ "$rc" = 3 ]; then   # not to be had now: the dispatch brings it (app_tend), or the same command again
+      w="$(sed -nE 's/^not (yet|now): //p' "$l" 2> /dev/null | tail -n 1)"
+      if [ -n "$sched" ] && sched_active; then
+        mkdir -p "$(app_dir)" && : > "$(app_dir)/wanted"; app=built
+        echo "WARN  app: ${w:-not to be had now}. Flarmony's background job tries again and opens it when it is here"
+      else echo "WARN  app: ${w:-not to be had now}. Run the same command again in a few minutes"; fi
+    else echo "ERROR app not built: $l"; fi
   fi
   log_ev INIT "version=$VERSION os=$(plat_os) took=$(( $(date +%s) - t0 ))"
   echo "--- doctor"

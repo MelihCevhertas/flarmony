@@ -48,6 +48,16 @@ void main() {
     Lang.pick = null;
   });
 
+  test("the app's own update: installed for the first time, not to be had yet, failed (3.0.137)", () {
+    expect(word('APP-UPDATE-START id=x version=3.0.137 sha=a from=- from_sha=-').text, 'the app is being installed: 3.0.137');
+    expect(word('APP-UPDATE-START id=x version=3.0.137 sha=a from=3.0.136 from_sha=b').text, 'the app is being updated to 3.0.137 (it was 3.0.136)');
+    final later = word('APP-UPDATE-FAILED id=x rc=3 reason=not-on-the-release-yet version=3.0.137');
+    expect(later.text, 'the app at 3.0.137 could not be downloaded yet; tried again in half an hour');
+    expect(later.tone, Tone.calm);
+    final failed = word('APP-UPDATE-FAILED id=x rc=1 reason=error:');
+    expect(failed.text.contains('flarmony app') && failed.tone == Tone.warn, isTrue);
+  });
+
   test('a line in words, its project, its icon and its tone', () {
     final r = word('RUN-END project=qrdump run=x rc=0 took=749');
     expect(r.text, 'run ended fine (12 min)');

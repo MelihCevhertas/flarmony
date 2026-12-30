@@ -99,8 +99,8 @@ opinionated, macOS first, with honest limits (SECURITY.md).
 - macOS 13 or later, `git`, `/bin/bash` (the system's 3.2 is what it is written for)
 - [Claude Code](https://docs.claude.com/en/docs/claude-code), logged in once (`claude`): the executor and the
   reviewer, unless you let Codex do either (`flarmony motors` shows which tool does what)
-- Xcode Command Line Tools (`xcode-select --install`): git comes with them; install.sh stops and asks for them when
-  they are missing
+- Apple's Command Line Tools: git comes with them; when they are missing, install.sh opens Apple's window for them, waits
+  and goes on. Xcode and Flutter are not needed
 - Linux and WSL 2: `git`, `curl`, and for Claude Code's sandbox `bubblewrap` and `socat`
   (`sudo apt install git curl bubblewrap socat`); on Linux a systemd user session (on a server: `loginctl enable-linger`)
 - Optional: GitHub CLI `gh` (CI and backups); Codex (the ChatGPT app's `codex`, or the Codex CLI) or the Antigravity
@@ -123,9 +123,11 @@ bash ~/flarmony/install.sh --app
 (installed and logged in), the dispatch job (and that it runs), the `flarmony` command in `~/.local/bin`,
 `doctor`, and with `--app` the app (macOS only): `Flarmony-macos.zip` from the release's GitHub Release, built on
 the maintainer's Mac from the same commit, checked against its SHA-256, put into `~/Applications` and opened. It is not signed by an
-Apple developer ID; downloaded with curl it carries no quarantine mark, so it opens without Gatekeeper's question. With
-Flutter, Xcode and CocoaPods on the Mac it is built there instead (`desktop/build-macos.sh`). Running it again
-changes nothing that is already right. Its last part, "left to do", says what still keeps the loop from running, with
+Apple developer ID; downloaded with curl it carries no quarantine mark, so it opens without Gatekeeper's question. It is
+the same on every Mac, with Flutter or without; if it cannot be downloaded just then, the dispatch job brings it later
+and opens it. To build it yourself: `bash ~/flarmony/desktop/build-macos.sh --install ~/Applications --as main --build`
+(Flutter, Xcode, CocoaPods). Running install.sh again
+updates Flarmony and changes nothing that is already right. Its last part, "left to do", says what still keeps the loop from running, with
 the command for each (for example the line that puts `~/.local/bin` on your PATH). Flarmony installs no Claude Code
 subagents or skills of its own into `~/.claude`: your executors use the ones you keep there.
 

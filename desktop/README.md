@@ -28,8 +28,9 @@ app: `bash build-macos.sh --out DIR`, or `flarmony app flutter` (the dispatch bu
 it at the live release). With `MAC_APP=flutter` in `policy.conf` it is Flarmony.app itself (`--as main`: the Swift
 app's name and bundle id); the dispatch replaces the Swift app with it, and `MAC_APP=swift` brings that one back.
 `MAC_APP=flutter` is the default since 3.0.123. Each release's Flarmony.app is built on the maintainer's Mac and put on the
-GitHub Release (`Flarmony-macos.zip` and its SHA-256); on a Mac without Flutter, `build-macos.sh --install … --as main`
-(install.sh `--app`, the dispatch's update) takes it from there with `fetch-macos.sh`.
+GitHub Release (`Flarmony-macos.zip` and its SHA-256); `build-macos.sh --install … --as main` (install.sh `--app`, the
+dispatch's update) takes it from there with `fetch-macos.sh`, on a Mac with Flutter too (3.0.137), and builds it only
+where it cannot be had. `--build` builds it in any case.
 
 On Linux, before building: the generated `linux/CMakeLists.txt` turns every warning into an error, and a newer
 `libayatana-appindicator` (Ubuntu 26.04's) marks a call of the tray plugin deprecated. Keep those warnings:

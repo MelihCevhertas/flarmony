@@ -4714,7 +4714,7 @@ if command -v git > /dev/null 2>&1; then
   check "… what is left: reviewers and the app (3.0.123: MAC_APP=flutter)" 0 '^- the app: .*/desktop/build-macos\.sh --install ~/Applications --as main$' NI bash "$IR/install.sh" --from "$IR"
   # 3.0.75: install.sh --app builds and opens the app (here a stand-in: build.sh stops a running Flarmony)
   printf '#!/bin/bash\necho built > "%s/app.built"\n' "$T" > "$T/fakebuild.sh"; chmod +x "$T/fakebuild.sh"
-  check "install.sh --app: the app built"                    0 '^OK    app: built and opened' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
+  check "install.sh --app: the app built"                    0 '^OK    app: built here, in ~/Applications and opened$' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
   check "… by its build script"                              0 '^built$' cat "$T/app.built"
   absent "… then not left to do"                             '^- the app:' NI env FLARMONY_APP_BUILD="$T/fakebuild.sh" bash "$IR/install.sh" --from "$IR" --app
   check "… a build that fails: said, with its log"           0 '^ERROR app not built: .*app-build\.log$' NI env FLARMONY_APP_BUILD=/nonexistent bash "$IR/install.sh" --from "$IR" --app
@@ -6215,6 +6215,9 @@ absent "… an app update of another commit is not this release's (3.0.64)" "DEP
 echo "x t=$(( DN - 4 )) APP-UPDATED id=f64 version=$VER sha=1111111111 reopen=yes" >> "$LOGF"; MA dispatch > /dev/null 2>&1
 check "… its own commit's is"                              0 "DEPLOY-VERIFIED deploy=$(( DN - 8 )) .* app=yes " cat "$LOGF"
 # 3.0.65 (a run that ends incomplete writes RUN-END before its TASK-DONE, and the check finished in between)
+# the runs written above go first (3.0.137): their times hang on DN, and on a busy Mac, 10 to 35 seconds later, R64 was
+# still "going" at this release too (running=2)
+grep -vE ' (run=R57|run=R64|session=s64)( |$)' "$LOGF" > "$T/log65" && cat "$T/log65" > "$LOGF"
 DV="$(date +%s)"
 printf '%s\n' "x t=$(( DV - 60 )) RUN-START project=gamma run=R65 session=s65" "x t=$(( DV - 55 )) TASK-START project=gamma task=G65 prio=2 session=s65" \
   "x t=$(( DV - 50 )) DEPLOY sha=2222222222 from=0000000000 version=$VER selftest=v bash=3.2.57" "x t=$(( DV - 45 )) APP-UPDATED id=g65 version=$VER sha=2222222222 reopen=yes" \
@@ -6861,6 +6864,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.136: the models to choose from, Claude's versions too (test/t136.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t136.sh"
+# 3.0.137: a new Mac's first step: the ready app, on every Mac (test/t137.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t137.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \
@@ -6878,7 +6884,8 @@ NOPLAN="$({ cat "$ROOT/CHANGELOG.md"; for f in "$ROOT"/docs/CHANGELOG-3.*.md; do
   /^Plan:/ { p = 1 } END { if (v != "" && !p) print v }' | tr '\n' ' ')"
 ok "every 3.x release in the changelog has a Plan: line (missing: ${NOPLAN:-none})" '[ -z "$NOPLAN" ]'
 long_files() {
-  find "$ROOT" \( -name .git -o -name .build -o -name .next -o -name .xfer \) -prune -o -type f -print | grep -v '/test/run_tests\.sh$' |
+  # "$ROOT/.": a tested copy is itself named .next, and pruned whole it hid its long files (3.0.137)
+  find "$ROOT/." \( -name .git -o -name .build -o -name .next -o -name .xfer \) -prune -o -type f -print | grep -v '/test/run_tests\.sh$' |
     while IFS= read -r f; do
       grep -Iq . "$f" 2> /dev/null || continue   # text only (the icon's pictures are not lines)
       n="$(wc -l < "$f" | tr -d ' ')"; [ "$n" -gt 700 ] && echo "$f $n"

@@ -30,6 +30,6 @@
 # (flarmony project set <p> audit N). Which AI tool does each role is chosen per project, not here.
 #AUDIT_PCT=5
 
-# macOS: what Flarmony.app is: flutter (desktop/: built with Flutter, Xcode and CocoaPods where they are, else taken
-# from the GitHub Release) or swift (macapp/, the earlier app, built with the Command Line Tools).
+# macOS: what Flarmony.app is: flutter (desktop/: the ready one from the GitHub Release, built here only where that
+# cannot be had) or swift (macapp/, the earlier app, built with the Command Line Tools).
 #MAC_APP=flutter

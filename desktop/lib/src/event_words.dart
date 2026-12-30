@@ -361,6 +361,8 @@ class HumanEvent {
       case 'APPRAISE-END' when project:
         final hi = v('high').isEmpty ? '' : L(', ${v('high')}/9 kriter 85+', ', ${v('high')}/9 criteria at 85+');
         return ('text.magnifyingglass', L('Codex ${v('project')} projesine ${v('score')}/100 verdi', 'Codex gave ${v('project')} ${v('score')}/100') + hi, Tone.good);
+      case 'APP-UPDATE-START' when v('from') == '-': // 3.0.137: no app yet, the install could not get it
+        return ('arrow.triangle.2.circlepath', L('uygulama kuruluyor: ${v('version')}', 'the app is being installed: ${v('version')}'), Tone.calm);
       case 'APP-UPDATE-START':
         return ('arrow.triangle.2.circlepath', L('uygulama ${v('version')} sürümüne güncelleniyor (${v('from')} idi)', 'the app is being updated to ${v('version')} (it was ${v('from')})'), Tone.calm);
       case 'SANDBOX-DENIES-CUT':
@@ -431,8 +433,14 @@ class HumanEvent {
       case 'APP-REOPEN':
         if (v('result') == 'yes') return ('checkmark.app', L('uygulama yeniden açık', 'the app is open again'), Tone.good);
         return ('exclamationmark.triangle', L('uygulama hâlâ kapalı (deneme ${v('try')}/3)', 'the app is still closed (try ${v('try')}/3)'), Tone.warn);
+      case 'APP-UPDATE-FAILED' when v('rc') == '3': // 3.0.137: not on the release yet, or the download broke off
+        return (
+          'clock',
+          L('uygulamanın ${v('version')} sürümü henüz indirilemedi; yarım saat sonra yeniden denenecek', 'the app at ${v('version')} could not be downloaded yet; tried again in half an hour'),
+          Tone.calm
+        );
       case 'APP-UPDATE-FAILED' || 'APP-UPDATE-TIMEOUT':
-        return ('exclamationmark.triangle', L('uygulama güncellenemedi; eski hali çalışıyor (~/flarmony/macapp/build.sh)', 'the app could not be updated; the old one runs (~/flarmony/macapp/build.sh)'), Tone.warn);
+        return ('exclamationmark.triangle', L('uygulama güncellenemedi; eski hali çalışıyor (nedeni: flarmony app)', 'the app could not be updated; the old one runs (why: flarmony app)'), Tone.warn);
       case 'FLUTTER-APP-START': // 3.0.120 (PLAN-FLUTTER D3): the Flutter app beside the Swift one
         return ('hammer', L('Flutter uygulaması ${v('version')} sürümüyle derleniyor (Flarmony Flutter)', 'the Flutter app is being built at ${v('version')} (Flarmony Flutter)'), Tone.calm);
       case 'FLUTTER-APP-UPDATED':

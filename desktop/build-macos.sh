@@ -9,7 +9,11 @@
 #   --as main                            (3.0.122, PLAN-FLUTTER D4, MAC_APP=flutter) Flarmony.app itself: the Swift
 #                                        app's name, bundle id and process (Flarmony, com.letsworktr.flarmony), so it
 #                                        takes the Swift app's place; --as side (the default) is the one beside it
-# Without Flutter, --install --as main takes the app from the GitHub Release instead (fetch-macos.sh, 3.0.123)
+#   --build                              with --install --as main: builds it here even when the release has it ready
+# --install --as main (install.sh --app, the dispatch's update) takes the release's ready app from its GitHub Release
+# (fetch-macos.sh) and builds one only where that cannot be had and Flutter, Xcode and CocoaPods are all here (3.0.137;
+# the owner, 30 Dec 2026: "let it not fail at the very first step". Until then any Flutter on the Mac meant a build, and
+# a Mac with Flutter but no Xcode or CocoaPods was left without the app)
 # The macOS project is made in a copy of desktop/ by `flutter create --platforms=macos`, which writes only the files
 # it misses: desktop/macos holds ours (the window and its channel, the app delegate, the entitlements without the App
 # Sandbox, the name and id, the icon). The build carries the release it is built from: CFBundleShortVersionString,
@@ -21,12 +25,13 @@ R="$(cd "$HERE/.." && pwd -P)"
 NAME=FlarmonyFlutter
 SHOW="Flarmony Flutter"
 BID=com.letsworktr.flarmony.flutter
-MODE=""; DIR=""; OPEN=no; AS=side
-usage() { echo "usage: build-macos.sh --out DIR | --install DIR [--open] [--as main|side]" >&2; exit 2; }
+MODE=""; DIR=""; OPEN=no; AS=side; BUILD=no
+usage() { echo "usage: build-macos.sh --out DIR | --install DIR [--open] [--as main|side] [--build]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --out|--install) MODE="${1#--}"; DIR="${2:-}"; [ $# -ge 2 ] && shift; shift ;;
     --open) OPEN=yes; shift ;;
+    --build) BUILD=yes; shift ;;
     --as) AS="${2:-}"; [ $# -ge 2 ] && shift; shift ;;
     *) usage ;;
   esac
@@ -50,16 +55,27 @@ if [ -z "$fl" ] && [ "${FLARMONY_FLUTTER:-}" != none ]; then
     [ -x "$c" ] && { fl="$c"; break; }
   done
 fi
-if [ -z "$fl" ]; then
-  # 3.0.123 (PLAN-FLUTTER D4): a Mac without Flutter takes Flarmony.app from this release's GitHub Release, which the
-  # maintainer's Mac built with this script (the dispatch's update and init --app come here; the self-test's --out does not)
-  if [ "$AS" = main ] && [ "$MODE" = install ]; then
-    echo "flutter not found: the app from this release's GitHub Release instead (desktop/fetch-macos.sh)"
-    if [ "$OPEN" = yes ]; then exec /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR" --open; fi
-    exec /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR"
+FAILRC=1   # what a build that fails ends with
+if [ "$AS" = main ] && [ "$MODE" = install ] && [ "$BUILD" = no ]; then
+  # 3.0.123 (PLAN-FLUTTER D4), first on every Mac since 3.0.137: this release's ready app, which the maintainer's Mac
+  # built with this script (the dispatch's update and init --app come here; the self-test's --out does not)
+  if [ "$OPEN" = yes ]; then /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR" --open; rc=$?
+  else /bin/bash "${FLARMONY_FETCH:-$HERE/fetch-macos.sh}" --install "$DIR"; rc=$?; fi
+  [ "$rc" = 0 ] && exit 0
+  [ "$rc" = 4 ] && exit 1   # it came, but could not be put in place: neither could one built here
+  # a build needs all three. Asked for here, not found out by one that fails after minutes
+  miss=""
+  [ -n "$fl" ] || miss="Flutter"
+  "${FLARMONY_XCODEBUILD:-xcodebuild}" -version > /dev/null 2>&1 || miss="${miss:+$miss, }Xcode"
+  command -v "${FLARMONY_POD:-pod}" > /dev/null 2>&1 || miss="${miss:+$miss, }CocoaPods"
+  if [ -n "$miss" ]; then
+    [ "$rc" = 3 ] && exit 3   # the release's app comes later: tried again
+    echo "error: no ready app (above), and none can be built here without $miss" >&2; exit 1
   fi
-  echo "error: flutter not found" >&2; exit 1
+  [ "$rc" = 3 ] && FAILRC=3
+  echo "no ready app (above): built here"
 fi
+[ -n "$fl" ] || { echo "error: flutter not found" >&2; exit 1; }
 # the release: bin/flarmony's VERSION; the commit: the repository's HEAD, or a tested copy's .sha (.next has no git of
 # its own: git would answer for the repository around it), as macapp/build.sh
 VER="$(sed -n 's/^VERSION=//p' "$R/bin/flarmony" 2>/dev/null | head -n 1)"
@@ -71,7 +87,7 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-macos.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 cp -R "$HERE/." "$T/desktop" && rm -rf "$T/desktop/build" "$T/desktop/.dart_tool" || exit 1
 cd "$T/desktop" || exit 1
-fail() { echo "error: $*" >&2; exit 1; }
+fail() { echo "error: $*" >&2; exit "$FAILRC"; }
 # the name and the bundle id this build is made as (desktop/macos's AppInfo.xcconfig holds the side one's)
 X=macos/Runner/Configs/AppInfo.xcconfig
 { sed -e "s/^PRODUCT_NAME = .*/PRODUCT_NAME = $NAME/" -e "s/^PRODUCT_BUNDLE_IDENTIFIER = .*/PRODUCT_BUNDLE_IDENTIFIER = $BID/" "$X" > "$X.new" \

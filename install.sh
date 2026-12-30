@@ -22,14 +22,29 @@ done
 case "${FLARMONY_PLATFORM:-$(uname -s 2> /dev/null)}" in
   macos|Darwin)
     xs="${FLARMONY_XCODE_SELECT:-xcode-select}"
-    if ! "$xs" -p > /dev/null 2>&1; then
+    # its git, not /usr/bin/git: that one opens Apple's window again while they are still going in
+    clt() { local d; d="$("$xs" -p 2> /dev/null)" && [ -x "$d/usr/bin/git" ]; }
+    if ! clt; then
       "$xs" --install > /dev/null 2>&1 || true
-      echo "install.sh: Apple's Command Line Tools are not installed (git and the app's compiler come with them)." >&2
-      echo "  A window to install them should be open now (if not: xcode-select --install); when they are in, run this again." >&2
-      exit 1
+      echo "install.sh: Apple's Command Line Tools are not installed (git comes with them)." >&2
+      if [ -t 1 ] || [ -n "${FLARMONY_INSTALL_WAIT:-}" ]; then   # 3.0.137: one command is enough: it waits for them
+        echo "  A window to install them should be open now (if not: xcode-select --install). Say Install there; this" >&2
+        echo "  goes on by itself when they are in (usually 5 to 15 minutes; Ctrl-C stops it)." >&2
+        i=0; until clt || [ "$i" -ge "${FLARMONY_INSTALL_WAIT:-720}" ]; do sleep "${FLARMONY_INSTALL_STEP:-5}"; i=$((i + 1)); done
+      fi
+      clt || { echo "  When they are in, run this again." >&2; exit 1; }
+      echo "OK    Apple's Command Line Tools are in"
     fi ;;
 esac
 command -v git > /dev/null 2>&1 || { echo "install.sh: git not found (macOS: xcode-select --install; Linux and WSL: sudo apt install git)" >&2; exit 1; }
+# 3.0.137: a git that is there and does not run (Xcode's license not agreed to yet, a moved Xcode): its own words, not
+# "check the network" after a clone that never began
+if ! g="$(git --version 2>&1)"; then
+  echo "install.sh: git does not run on this machine:" >&2; printf '%s\n' "$g" | sed '/^[[:space:]]*$/d; s/^/  /' >&2
+  case "$g" in *icense*) echo "  Agree to it once (sudo xcodebuild -license accept), then run this again." >&2 ;;
+    *) echo "  Mend that first (on a Mac often: xcode-select --install), then run this again." >&2 ;; esac
+  exit 1
+fi
 ver() { git -C "$to" describe --tags 2> /dev/null || git -C "$to" rev-parse --short=10 HEAD; }
 if [ -d "$to/.git" ]; then
   # 3.0.114 (the owner, 17 Dec 2026: "if I installed an old one, does the same command update it?"): a second run brings

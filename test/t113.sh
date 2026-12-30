@@ -65,6 +65,7 @@ exit 0
 EOF_XS
 cat > "$W13/ib/git" << 'EOF_G'
 #!/bin/sh
+[ "$1" = --version ] && { echo "git version 2.50.1"; exit 0; }
 echo "Cloning into 'x'..." >&2
 echo "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com" >&2
 exit 128

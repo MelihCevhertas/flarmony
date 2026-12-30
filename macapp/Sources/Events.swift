@@ -243,7 +243,7 @@ struct HumanEvent: Identifiable {
             if v("result") == "yes" { return ("checkmark.app", L("uygulama yeniden açık", "the app is open again"), .good) }
             return ("exclamationmark.triangle", L("uygulama hâlâ kapalı (deneme \(v("try"))/3)", "the app is still closed (try \(v("try"))/3)"), .warn)
         case "APP-UPDATE-FAILED", "APP-UPDATE-TIMEOUT":
-            return ("exclamationmark.triangle", L("uygulama güncellenemedi; eski hali çalışıyor (~/flarmony/macapp/build.sh)", "the app could not be updated; the old one runs (~/flarmony/macapp/build.sh)"), .warn)
+            return ("exclamationmark.triangle", L("uygulama güncellenemedi; eski hali çalışıyor (nedeni: flarmony app)", "the app could not be updated; the old one runs (why: flarmony app)"), .warn)
         case "FLUTTER-APP-START":   // 3.0.120 (PLAN-FLUTTER D3): the Flutter app beside this one
             return ("hammer", L("Flutter uygulaması \(v("version")) sürümüyle derleniyor (Flarmony Flutter)", "the Flutter app is being built at \(v("version")) (Flarmony Flutter)"), .calm)
         case "FLUTTER-APP-UPDATED":

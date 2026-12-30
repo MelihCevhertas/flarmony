@@ -123,8 +123,11 @@ folder Flarmony works in).
 app's name, bundle id and process, marks its Info.plist `FlarmonyUI=flutter` and leaves it XML (the core reads it with
 sed). The dispatch's update then rebuilds Flarmony.app from `desktop/`, and an app built from the other one counts as
 behind, so the switch and the way back (`MAC_APP=swift`) are the ordinary update, with its swap and its way back.
-Since 3.0.123 it is the default, and a Mac without Flutter does not build it: the maintainer's Mac builds it from the
+Since 3.0.123 it is the default, and a Mac need not build it: the maintainer's Mac builds it from the
 tag's tree and puts it on the tag's GitHub Release, and `desktop/fetch-macos.sh` takes it from there (curl, the SHA-256,
 the release and commit in its Info.plist). Until 3.0.129 the CI's macOS job built it; GitHub often had no macOS machine
-for that job, so a release could be left without its Mac app. Rejected: an Actions artifact (a download needs a GitHub login), a developer ID
+for that job, so a release could be left without its Mac app. Since 3.0.137 every Mac takes that ready app first, one
+with Flutter too (a Flutter without Xcode or CocoaPods meant a build that failed and no app at all); it is built only
+where there is none to be had and all three are there, or with `--build`. One that cannot be had just then (exit 3) is
+brought by the dispatch later, and the public repository's main moves to a release only when its app is up. Rejected: an Actions artifact (a download needs a GitHub login), a developer ID
 and notarization (paid, and a key to keep), building on every Mac (Xcode is 15 GB).

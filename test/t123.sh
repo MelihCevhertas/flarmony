@@ -51,7 +51,7 @@ check "origin on GitHub: that repository's release"         3 '^flarmony 3\.0\.9
 git -C "$G23" remote set-url origin https://gitlab.com/someone/flarmony
 check "origin elsewhere: nothing to fetch from"             2 '^error: no GitHub origin to fetch the app from \(origin: https://gitlab\.com/someone/flarmony\); build it: desktop/build-macos\.sh$' env PATH="$F23/bin:$PATH" FLARMONY_BUILD_OS=Darwin bash "$G23/desktop/fetch-macos.sh" --out "$F23/o5"
 rm -f "$F23/bin/curl"
-# build-macos.sh without Flutter: Flarmony.app itself from the release; the one beside it and the self-test's --out still need Flutter
+# build-macos.sh: Flarmony.app itself from the release (test/t137.sh: on every Mac); the one beside it and the self-test's --out need Flutter
 printf '#!/bin/sh\necho "fetch: $*"\n' > "$F23/fake-fetch.sh"
 check "build-macos.sh --install --as main, no Flutter: fetch-macos.sh" 0 "^fetch: --install $F23/apps --open$" env PATH="$F23/bin:$PATH" FLARMONY_BUILD_OS=Darwin FLARMONY_FLUTTER=none FLARMONY_FETCH="$F23/fake-fetch.sh" bash "$ROOT/desktop/build-macos.sh" --install "$F23/apps" --as main --open
 check "… --out: flutter not found"                          1 '^error: flutter not found$' env FLARMONY_BUILD_OS=Darwin FLARMONY_FLUTTER=none FLARMONY_FETCH="$F23/fake-fetch.sh" bash "$ROOT/desktop/build-macos.sh" --out "$F23/o6" --as main
@@ -68,7 +68,7 @@ MC() { env FLARMONY_PLATFORM=macos FLARMONY_LAUNCHCTL=true FLARMONY_PKILL=true F
 wait23() { local i=0; while [ "$i" -lt 80 ]; do [ -f "$FLARMONY_STATE_DIR/app/current" ] || return 0; sleep 0.25; i=$((i + 1)); done; return 1; }
 MC dispatch > /dev/null 2>&1; wait23
 check "dispatch: not on the release yet"                    0 "APP-UPDATE-FAILED id=[0-9TZ]+-[0-9a-f]+ rc=3 reason=not-on-the-release-yet version=$V23$" cat "$LOGF"
-check "… status: waiting, again in 30 minutes"              0 "^APP waiting: 3\\.0\\.119, the live release is $V23 .*its GitHub Release has no app yet \\(the CI builds it\\); tried again every 30 minutes$" MC app status
+check "… status: waiting, again in 30 minutes"              0 "^APP waiting: 3\\.0\\.119, the live release is $V23 .*its app could not be had from the GitHub Release yet; tried again every 30 minutes$" MC app status
 MC dispatch > /dev/null 2>&1; wait23
 ok "… not again at the next dispatch"                       '[ "$(grep -c . "$F23/b.calls")" = 1 ]' "$F23/b.calls"
 touch -t 200001010000 "$FLARMONY_STATE_DIR/app/wait"

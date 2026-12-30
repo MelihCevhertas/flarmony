@@ -1,0 +1,36 @@
+# The README's install, word for word, on a Mac that has never seen Flarmony (3.0.137). Started by hand ("Run workflow"),
+# after a release: GitHub often has no macOS machine for a public repository, and a run without one says nothing about
+# the release (desktop.yml). Not in a private copy (its name ends in -private): that one is a backup.
+name: install
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    if: ${{ !endsWith(github.repository, '-private') }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      SCRIPT: https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh
+    steps:
+      - name: Claude Code, by its own installer (not logged in)
+        run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: The README's command
+        run: |
+          curl -fsSL "$SCRIPT" -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app | tee /tmp/install.out
+      - name: The app is in ~/Applications and runs, and so does the dispatch job
+        run: |
+          grep -E "^OK +app: the release's ready app" /tmp/install.out
+          grep -E '^OK +dispatch job: ' /tmp/install.out
+          codesign --verify --deep "$HOME/Applications/Flarmony.app"
+          sleep 5; pgrep -x Flarmony
+          "$HOME/.local/bin/flarmony" app
+      - name: Again on a Mac whose Flutter cannot build (no Xcode project tools), the app removed first
+        run: |
+          pkill -x Flarmony || true; sleep 2; rm -rf "$HOME/Applications/Flarmony.app"
+          mkdir -p "$RUNNER_TEMP/bin"
+          printf '#!/bin/sh\necho "error: this Flutter cannot build" >&2\nexit 1\n' > "$RUNNER_TEMP/bin/flutter"; chmod +x "$RUNNER_TEMP/bin/flutter"
+          PATH="$RUNNER_TEMP/bin:$PATH" bash /tmp/flarmony-install.sh --app | tee /tmp/again.out
+          grep -E "^OK +app: the release's ready app" /tmp/again.out
+          sleep 5; pgrep -x Flarmony
