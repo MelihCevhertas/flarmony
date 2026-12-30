@@ -34,14 +34,51 @@ ask_release_at() {  # ask_release_at <seen file> <seen epoch> <now>: when a held
   echo "$at"
 }
 
-ask_tracked() {  # ask_tracked <project> <Qn>: its answer came through Flarmony (ASK-ANSWERED since it was first seen)
+ask_tracked() {  # ask_tracked <project> <Qn>: its answer is the owner's: it came through Flarmony since the question was first seen
+  # (ASK-ANSWERED: the app, a chat, the drill, or a message of theirs a reviewer recorded with --from-message), the owner
+  # rated its task on the audit card (AUDIT-CLOSED; 3.0.131: that closed the question and it was still shown as not
+  # theirs), or they said the decision was theirs (ASK-ANSWER-CONFIRMED, 3.0.131)
   local p="$1" q="$2" sf seen since
   sf="$(asks_seen_file "$p")"; seen="$(kv_get "$sf" "$q" 2>/dev/null)"
   since="$(kv_get "$STATE/asks_seen/.untracked" since 2>/dev/null)"
   # a question Flarmony never saw open, or saw before this check began (3.0.8): taken as it is
   is_num "$seen" && is_num "$since" && [ "$seen" -ge "$since" ] || return 0
-  awk -v from="$seen" -v pat=" ASK-ANSWERED project=$p q=$q via=" \
-    'substr($2, 3) + 0 >= from && index($0, pat) { f = 1 } END { exit !f }' "$LOG" 2>/dev/null
+  awk -v from="$seen" -v pat=" ASK-ANSWERED project=$p q=$q via=" -v aud=" AUDIT-CLOSED project=$p q=$q " -v own=" ASK-ANSWER-CONFIRMED project=$p q=$q " \
+    'substr($2, 3) + 0 >= from && (index($0, pat) || index($0 " ", aud) || index($0 " ", own)) { f = 1 } END { exit !f }' "$LOG" 2>/dev/null
+}
+ask_writer_default() {  # ask_writer_default <project>: the tool that does both its tasks and its reviews, or "-" when two do
+  local e r
+  e="$(role_motor "$1" executor)"; r="$(role_motor "$1" reviewer)"
+  if [ -n "$e" ] && [ "$e" = "$r" ]; then echo "$e"; else echo -; fi
+}
+ask_writer() {  # ask_writer <project>: the tool whose run most likely wrote an answer found in the questions file now (3.0.131,
+  # the owner: "the AI's name there is the one the user uses"): its reviewer's while a reviewer run goes or ended in the
+  # last five minutes, else its executor's while a task is worked on, else the one tool both roles use, else "-"
+  local f s e n st
+  f="$STATE/reviewer/$1"; n="$(now)"
+  s="$(kv_get "$f" started 2>/dev/null)"; e="$(kv_get "$f" ended 2>/dev/null)"
+  if is_num "$s" && { ! is_num "$e" || [ "$e" -lt "$s" ] || [ $(( n - e )) -lt 300 ]; } && [ $(( n - s )) -lt "$REVIEWER_BUSY_SEC" ]; then
+    role_motor "$1" reviewer; return 0
+  fi
+  st="$(kv_get "$EXECS/$1" state 2>/dev/null)"
+  if [ "$st" = working ]; then role_motor "$1" executor; return 0; fi
+  ask_writer_default "$1"
+}
+ask_words() {  # ask_words <project> <Qn>: "<its question>|<its answer as the file has it>" (no "|" inside), in any state
+  local f
+  f="$(reports_dir "$1")/$ASK_FILE"
+  [ -f "$f" ] || { echo "|"; return 0; }
+  awk -v id="$2" "$ASK_AWK"'
+    function flush() { if (QID == id && !done) { printf "%s|%s\n", clean(question()), clean(V["Answer"]); done = 1 } reset() }
+    /^## / { flush(); if ($0 ~ /^## Q[0-9]+[ \t]/) heading($0); next }
+    QID != "" { body($0) }
+    END { flush(); if (!done) print "|" }' "$f"
+}
+asks_reopened() {  # asks_reopened <project>: the questions the owner opened again in the last week (their earlier answer was
+  # a run's, not theirs), comma-separated: the reviewer is told that the owner's own answer replaces what was decided
+  local sf n
+  sf="$(asks_seen_file "$1")"; [ -f "$sf" ] || return 0; n="$(now)"
+  awk -F= -v n="$n" '$1 ~ /\.reopened$/ && $2 ~ /^[0-9]+$/ && n - $2 < 604800 { sub(/\.reopened$/, "", $1); printf "%s%s", (c++ ? "," : ""), $1 }' "$sf" 2>/dev/null
 }
 asks_answered_in() {  # asks_answered_in <project>: Qn|state of the questions with an answer in the file or not open
   local f
@@ -54,8 +91,9 @@ asks_answered_in() {  # asks_answered_in <project>: Qn|state of the questions wi
     END { flush() }' "$f"
 }
 asks_untracked() {  # an answer written into ASK_<OWNER>.md without Flarmony (not the app, a chat or the drill): it is not
-  # the owner's, so it is logged, shown to them and kept from the reviewer (3.0.8; review leaves it out of ANSWERS)
-  local p="$1" sf q st v n
+  # the owner's, so it is logged, shown to them and kept from the reviewer (3.0.8; review leaves it out of ANSWERS).
+  # 3.0.131: with the tool whose run most likely wrote it (<Qn>.by), so the app can ask "who decided: you or <tool>?"
+  local p="$1" sf q st v n w
   sf="$(asks_seen_file "$p")"; [ -f "$sf" ] || return 0; n="$(now)"
   is_num "$(kv_get "$STATE/asks_seen/.untracked" since 2>/dev/null)" || kv_set "$STATE/asks_seen/.untracked" since "$n"
   asks_answered_in "$p" | while IFS='|' read -r q st; do
@@ -65,7 +103,9 @@ asks_untracked() {  # an answer written into ASK_<OWNER>.md without Flarmony (no
     case "$v" in
       untracked:*) [ $(( n - ${v#untracked:} )) -lt 604800 ] || kv_set "$sf" "$q.tracked" old ;;   # shown for a week
       old) ;;
-      *) kv_set "$sf" "$q.tracked" "untracked:$n"; log_ev ASK-ANSWER-UNTRACKED "project=$p q=$q state=$(clean "$st")" ;;
+      *) w="$(ask_writer "$p")"
+         kv_set "$sf" "$q.tracked" "untracked:$n"; kv_set "$sf" "$q.by" "$w"
+         log_ev ASK-ANSWER-UNTRACKED "project=$p q=$q state=$(clean "$st") by=$(clean "$w")" ;;
     esac
   done
 }

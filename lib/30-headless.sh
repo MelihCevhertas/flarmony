@@ -104,8 +104,13 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
   sandbox_on "$p" && sandbox_note "$p" >> "$runs/$ts.prompt"
   shell="$(plat_run_shell)"
   local args mdl
-  args="$(head -n 1 "$dir/headless_args.txt" 2>/dev/null)"; mdl="$(prompt_model "$(prompt_file "$p")")"
-  case " $args " in *" --model "*) mdl="" ;; esac
+  args="$(head -n 1 "$dir/headless_args.txt" 2>/dev/null)"; mdl="$(proj_exec_model "$p" claude)"
+  if [ -n "$mdl" ]; then   # the owner's model for the project's tasks (3.0.133): before the prompt's and the flags' own
+    args="$(printf '%s' "$args" | sed -E 's/(^| +)--model[ =]+[^ ]+//g; s/^ +//')"
+  else
+    mdl="$(prompt_model "$(prompt_file "$p")")"
+    case " $args " in *" --model "*) mdl="" ;; esac
+  fi
   [ -n "$mdl" ] && args="$args --model $mdl"
   case " $args " in
     *" --session-id "*|*" --resume "*|*" -r "*|*" --continue "*|*" -c "*|*" --no-session-persistence "*) ;;
@@ -339,6 +344,8 @@ cmd_run_ended() {  # _run-ended <project> <run ts> <exit status> (called by the 
   # agy's weekly limit (3.0.96): a failed run may have used it up; then its task goes back as for a limit
   [ -z "$lim" ] && [ "$ag" = agy ] && [ "$rc" != 0 ] && agy_quota_hold "$p" && lim="agy: no weekly limit left"
   st="$(kv_get "$f" state 2>/dev/null)"
+  local TOTAL_BY_RUN=1   # what it did is counted here, once: not again by its unfinished task's end below (3.0.135)
+  total_add "$p" task "$started" "$(now)" "$(kv_get "$runs/last.tmp.$$" sid 2> /dev/null)" "$logf" "$ag"
   local net=""; [ -z "$lim" ] && net_seen "$p" "$rc" "$logf" && net=1
   # a run that failed within 2 minutes without starting a task (bad flags, no login): count it, stop retrying at the max
   if [ -z "$lim" ] && [ -z "$net" ] && [ "$rc" != 0 ] && [ "$st" != working ] && is_num "$started" && [ $(( $(now) - started )) -lt 120 ] \
@@ -488,7 +495,7 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   [ -n "$only" ] || sleep_tend "$prev"
   quota_tend > /dev/null 2>&1 || true   # Claude's limits for the app (at most every QUOTA_SEC)
   if [ -z "$only" ]; then
-    halt_tend; pilot_tend; shares_tend; health_tend; resident_tend
+    halt_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
     for p in $(proj_names); do lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
     drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi

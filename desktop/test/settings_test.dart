@@ -40,6 +40,21 @@ void main() {
     expect(cli.calls.where((c) => c.first == 'scheduler').single, ['scheduler', 'install']);
   });
 
+  uiTest("each project's priority is set here (3.0.131; the owner, 30 Dec: it was a column of a file)", (tester) async {
+    final cli = FakeCli(snap());
+    final m = await settings(tester, cli);
+    expect(find.text('Project priorities'), findsOneWidget);
+    expect(find.byKey(const Key('prio-row-gamma')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('prio-gamma-1')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'project' && c.contains('prio')).single, ['project', 'set', 'gamma', 'prio', '1']);
+    expect(m.message, 'gamma now has priority.');
+    await tester.tap(find.byKey(const Key('prio-gamma-3')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'project' && c.contains('prio')).last, ['project', 'set', 'gamma', 'prio', '3']);
+    expect(m.message, 'gamma is now low priority.');
+  });
+
   uiTest('an old install: Reinstall; a current one: when it looked', (tester) async {
     await settings(tester, FakeCli(snap(brief: ['disp|1|120|0'])));
     expect(find.text('Old install'), findsOneWidget);

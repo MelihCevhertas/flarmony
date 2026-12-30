@@ -17,6 +17,7 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   echo "Flarmony $VERSION on $(plat_os): $ROOT"
   mkdir -p "$STATE" || die "cannot make $STATE"; echo "OK    state: $STATE"
   [ -f "$PROJECTS" ] || { : > "$PROJECTS"; echo "OK    projects: a new, empty $PROJECTS"; }
+  w="$(public_origin_tend)"; [ -n "$w" ] && echo "OK    repo: Flarmony's public repository moved; updates come from $w"
   n="$(proj_names | grep -c .)"; [ "$n" -gt 0 ] && echo "OK    projects: $n registered ($(proj_names | tr '\n' ' ' | sed 's/ $//'))"
   # the motors (M1, architecture §6): each one found and its login. The dispatch job goes in when at least one is found
   # (Codex alone too: "left to do" then says what still needs Claude Code); with none, nothing could ever run

@@ -203,6 +203,22 @@ extension ModelActions on Model {
     return r.code == 0;
   }
 
+  /// "Who decided?" on an answer that did not come through Flarmony (3.0.131): the owner did.
+  Future<void> confirmAnswer(String project, String qid) => act(['asks', 'confirm', project, qid],
+      success: L('$qid: karar senin olarak kaydedildi.', '$qid: recorded as your decision.'));
+
+  /// … or the tool did: the question is open again, on the questions page.
+  Future<void> reopenAsk(String project, String qid) => act(['asks', 'reopen', project, qid],
+      success: L('$qid yeniden açıldı: Sorular sayfasında cevabını bekliyor.', '$qid is open again: it waits for your answer on the questions page.'));
+
+  /// A project's priority (3.0.131, the owner: set on the settings page): 1 first, 2 normal, 3 last.
+  Future<void> setPrio(String project, String prio) => act(['project', 'set', project, 'prio', prio],
+      success: switch (prio) {
+        '1' => L('$project artık öncelikli.', '$project now has priority.'),
+        '3' => L('$project artık düşük öncelikli.', '$project is now low priority.'),
+        _ => L('$project artık normal öncelikte.', '$project is now normal priority.'),
+      });
+
   void openReport(String project) {
     final p = this.project(project);
     final file = progress[project]?.file ?? '';
@@ -335,6 +351,12 @@ extension ModelActions on Model {
   /// flarmony project set <p> executor claude|codex|agy: who does its tasks (3.0.99: any tool found here).
   Future<void> setAgent(String project, String agent) => act(['project', 'set', project, 'executor', agent],
       success: L('$project: görevleri ${motorLabel(agent)} yapar.', '$project: ${motorLabel(agent)} does the tasks.'));
+
+  /// flarmony project set <p> model <model>|default (3.0.133): the model all its tasks run on.
+  Future<void> setAgentModel(String project, String m) => act(['project', 'set', project, 'model', m.isEmpty ? 'default' : m],
+      success: m.isEmpty
+          ? L('$project: görevlerin modeli yine varsayılan.', "$project: the tasks' model is the default again.")
+          : L('$project: bundan sonraki görevler $m ile çalışır.', '$project: its tasks run on $m from now on.'));
 
   /// flarmony project set <p> reviewer claude|codex (M5): which tool reviews it (on this machine).
   Future<void> setReviewerMotor(String project, String motor) => act(['project', 'set', project, 'reviewer', motor],

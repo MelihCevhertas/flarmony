@@ -313,6 +313,7 @@ gate_tend() {  # start the gate of the last finished task when it has none yet; 
       kv_set "$f" gate_result timeout || return 0
       log_ev GATE-TIMEOUT "project=$p task=$(kv_get "$f" gate_task) took=$(( $(now) - s ))"
       is_num "$gp" && kill_tree "$gp"
+      total_add "$p" test "$s" "$(now)"
     fi
     return 0
   fi
@@ -343,6 +344,7 @@ cmd_gate_ended() {  # _gate-ended <project> <task> <exit status>: pass lets the 
   need_proj "$p"
   [ "$(kv_get "$f" gate_task)" = "$t" ] || return 0
   [ "$(kv_get "$f" gate_result)" = running ] || return 0   # stopped as too long meanwhile
+  total_add "$p" test "$(kv_get "$f" gate_since)" "$(now)"   # 3.0.135
   rd="$(reports_dir "$p")"; g="$rd/GATE_FAILED.md"
   # 3.0.43 (a pass was logged and returned even when its state was not written): the result goes first into a
   # file of its own (one writer: this gate), then into executors/<p>; when that write fails, gate_tend applies it later

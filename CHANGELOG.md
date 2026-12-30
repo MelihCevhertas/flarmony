@@ -3,6 +3,55 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.135 — 30 December 2026
+Plan: how long Flarmony has worked on each project in all, and the tokens spent on it.
+- A project's page (General, Usage) shows the time worked in all and the tokens in all, with their parts: tasks, reviewer
+  and tests; new input, read from the cache and output. Its card on the overview says both at a glance, and
+  `flarmony totals [project]` prints them.
+- The count begins with this release; nothing is worked out backwards. Each piece of work is added when it ends. The time
+  the computer slept is not counted. It is kept for good: events and usage caches are not.
+- Tokens come from the work's own session: Claude Code's, or Codex's. Those of a reviewer in Claude's cloud and of the
+  Antigravity CLI cannot be read; the page says how many runs that is.
+
+## 3.0.134 — 30 December 2026
+Plan: the repository moved to github.com/letsworktr/flarmony.
+- The README, `install.sh` and the Windows setup use the new address; GitHub sends the old one on. An install that came
+  from the old address changes its origin to the new one the next time the install command, the Windows setup or
+  `flarmony init` runs there.
+- The picture at the top of the README no longer shows an address.
+
+## 3.0.133 — 30 December 2026
+Plan: the model of who does a project's tasks is chosen on the project's page, as the auditor's is.
+- `flarmony project set <project> model <model>|default`, and a box under "Does the tasks" on the project's Settings tab:
+  every background task of the project runs on that model (`--model` for Claude Code, `-m` for Codex), whatever the
+  reviewer wrote into the task. The default stays chosen, and the page says what it does: the reviewer picks the model by
+  the job (a cheaper one for simple tasks), otherwise the tool's default runs. A model stays with the tool it was chosen for. The Antigravity CLI runs on its own default.
+- The events page says which model a background run started on, when one was named.
+
+## 3.0.132 — 30 December 2026
+Plan: 3.0.131's own test, mended for macOS; Flarmony itself is as in 3.0.131.
+- One of 3.0.131's new tests gave awk a two-line value with `-v`, which the awk of macOS refuses, so the test fell over
+  there (it passed on Linux). The value now goes through the environment. No change to Flarmony's own code.
+
+## 3.0.131 — 30 December 2026
+Plan: an answer the owner gave is never shown as "not yours"; one that is not asks who decided; a project's priority
+is set on the settings page.
+- An answer that reached a question by the owner's own ways raises no alert any more: their rating on the audit card,
+  and what they decided in a message to the reviewer, which the reviewer now records with `flarmony msg answers
+  <project> <Mn> <Qn> "<their words>"` (the message must have come through Flarmony, after the question; never for a
+  question Flarmony itself asked; never from a task's run). Before, a reviewer could only close such a question by
+  hand, and the owner was told that their own decision was not theirs.
+- An answer that did not come from the owner asks "who decided?", with the question and the answer as written, and two
+  buttons: "I decided" (`flarmony asks confirm`: the answer counts as theirs and the reviewer applies it) and
+  "<tool> decided" (`flarmony asks reopen`: the question is open again, what the run wrote moves to an "Earlier
+  answer" line, and the owner's own answer replaces it). The tool is the one the project uses: its reviewer's while a
+  reviewer run is going, its executor's while a task runs. The old "Go to the question" button led nowhere, since such a
+  question is not open.
+- The skill and the reviewer's prompt: an answer given in a chat is written with `asks answer --from-chat`, one given in
+  a message with `msg answers`; never by hand into the questions file.
+- Each project's priority (first, normal, last) is set on the app's settings page, or with `flarmony project set
+  <project> prio 1|2|3`; it was a column of `projects.conf` to edit by hand.
+
 ## 3.0.130 — 29 December 2026
 Plan: the README shows what Flarmony does; the app's note is as high as its words.
 - A 40-second picture at the top of the README, with sample data, and a first line that says what Flarmony is.

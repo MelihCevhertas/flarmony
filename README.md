@@ -1,6 +1,6 @@
 # Flarmony
 
-[![tests](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml/badge.svg)](https://github.com/MelihCevhertas/flarmony/actions/workflows/tests.yml)
+[![tests](https://github.com/letsworktr/flarmony/actions/workflows/tests.yml/badge.svg)](https://github.com/letsworktr/flarmony/actions/workflows/tests.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **Runs your AI coding agents on all your projects at once. Free and open source.**
@@ -51,7 +51,7 @@ Answer in the app: choose an option, add a line if you like, press Send. The rev
 ### Quick start
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
+curl -fsSL https://raw.githubusercontent.com/letsworktr/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
 flarmony project add myapp --path ~/code/myapp
 ```
 
@@ -109,13 +109,13 @@ opinionated, macOS first, with honest limits (SECURITY.md).
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
+curl -fsSL https://raw.githubusercontent.com/letsworktr/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
 ```
 
 or, to read it first:
 
 ```sh
-git clone https://github.com/MelihCevhertas/flarmony.git ~/flarmony
+git clone https://github.com/letsworktr/flarmony.git ~/flarmony
 bash ~/flarmony/install.sh --app
 ```
 
@@ -131,7 +131,7 @@ subagents or skills of its own into `~/.claude`: your executors use the ones you
 
 ### Windows (WSL 2, experimental)
 
-**The setup:** [`Flarmony-Setup.exe`](https://github.com/MelihCevhertas/flarmony/releases/latest/download/Flarmony-Setup.exe),
+**The setup:** [`Flarmony-Setup.exe`](https://github.com/letsworktr/flarmony/releases/latest/download/Flarmony-Setup.exe),
 built by CI for each release and put on its GitHub Release with its SHA-256 (no GitHub login to download). It is not
 signed: SmartScreen may warn ("More info" → "Run anyway"). Running a newer one later updates Flarmony and the app, and
 keeps your logins and projects; the app's Settings say when it is older than Flarmony. It asks your
@@ -146,7 +146,7 @@ flutter build windows>` (NSIS's `makensis`).
 ```sh
 sudo apt update && sudo apt install -y git curl bubblewrap socat
 curl -fsSL https://claude.ai/install.sh | bash      # Claude Code, then log in once: claude
-curl -fsSL https://raw.githubusercontent.com/MelihCevhertas/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh
+curl -fsSL https://raw.githubusercontent.com/letsworktr/flarmony/main/install.sh -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh
 ```
 
 Keep Flarmony and your projects on WSL's own disk (`~/…`), not under `/mnt/c`. The dispatch job is a Windows scheduled
@@ -189,7 +189,8 @@ data, never run. A few:
 | `AUDIT_PCT` | `5` | the share of a project's accepted tasks its auditor rates, unless the project sets its own |
 
 `flarmony config check` validates the file. Projects are in `projects.conf` (also untracked), written by
-`flarmony project add`.
+`flarmony project add`; a project's priority (1 first, 2 normal, 3 last) is set on the app's settings page, or with
+`flarmony project set <project> prio 2`.
 
 ## Which AI tool does what
 
@@ -275,6 +276,7 @@ leaves a tree with changes of its own as it is.
 | `flarmony asks` / `flarmony asks answer <p> <Qn> "<text>"` | open questions / an answer from the terminal |
 | `flarmony digest` | the morning digest: plain text, short, for you to send wherever you read it |
 | `flarmony score --days 30` | the score card: tasks done, accepted, came back, shipped |
+| `flarmony totals` | the time Flarmony has worked on each project in all, and the tokens spent |
 | `flarmony halt` / `flarmony resume` | stop everything / go on |
 | `flarmony mode <p> headless\|off` | a project's mode |
 | `flarmony queue <p>` / `flarmony queue move <p> <task> <pos>` | its queue |

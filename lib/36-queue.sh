@@ -421,6 +421,9 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
   echo "asks_open|$asks"
   echo "asks_replied|${replied:--}"
   echo "asks_untracked|${untr:--}"
+  # 3.0.131: questions the owner opened again because a run, not they, had answered them: their own answer replaces
+  # what was decided from the earlier one (the reviewer prompt says how)
+  q="$(asks_reopened "$p")"; echo "asks_reopened|${q:--}"
   # open questions that lack a field the owner needs to answer in one step (3.0.4: Dikkat maliyeti, every question with
   # why, options, a recommendation and a risk): Q<n>:<missing+missing>, comma-separated. A full run fills them in; it
   # makes no run full by itself (a question in plain text would make every hourly run a full one)

@@ -92,8 +92,35 @@ class _SettingsPageState extends State<SettingsPage> {
     ]);
     // the AI tools here, their logins and what each does now (M5; 3.0.99: what it does, and that the choice is on each
     // project's page). No weekly auditor here (3.0.99, the owner 6 Dec 16:54): each project chooses its own
+    // each project's priority, set here (3.0.131, the owner 30 Dec 2026: "her projenin önceliği ayrı ayrı
+    // ayarlanabilsin", on this page): until then it was a column of projects.conf nobody could change from the app
+    final prios = Panel(L('Proje öncelikleri', 'Project priorities'), info: prioInfo, children: [
+      for (final p in m.projects)
+        LabeledRow(
+          key: Key('prio-row-${p.name}'),
+          labelWidget: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 150),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Dot(m.quotaColor(p.name), size: 9),
+              const SizedBox(width: 8),
+              Flexible(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.text(context)))),
+            ]),
+          ),
+          valueWidget: Seg<String>(
+            keyPrefix: 'prio-${p.name}',
+            value: const {'1', '3'}.contains(p.prio) ? p.prio : '2',
+            items: [('1', L('Öncelikli', 'Priority')), ('2', L('Normal', 'Normal')), ('3', L('Düşük', 'Low'))],
+            onPick: (v) => m.setPrio(p.name, v),
+          ),
+        ),
+      Text(
+          L('Öncelikli proje ağır adım sırasında öne geçer ve "Yalnız öncelikli" ayarında da başlar; düşük olan sırada en sona kalır.',
+              'A priority project goes ahead in the heavy step line and starts under "Priority only" too; a low one stays at the end of the line.'),
+          style: _caption(context)),
+    ]);
     final left = <Widget>[
       app,
+      if (m.projects.isNotEmpty) prios,
       if (m.snap.motors.isNotEmpty) Panel(L('Yapay zekâ araçları', 'AI tools'), info: motorsInfo, children: motorsPanelRows(context, m)),
     ];
     final right = <Widget>[

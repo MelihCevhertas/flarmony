@@ -21,10 +21,11 @@ rm[[:space:]]+-[a-zA-Z]*[rf][a-zA-Z]*[[:space:]]+(~|\$HOME|/Users/[^/[:space:]]+
 # the owner's own controls (3.0.7): an executor or a reviewer never answers, writes or rates for them, and never stops,
 # slows or reconfigures Flarmony. Its own commands (task, run, acquire, release, resident, reviewer start/end,
 # review, lessons, asks to read) stay allowed.
-(^|[/[:space:]])flarmony(-mnt)?[[:space:]]+(asks[[:space:]]+answer|msg[[:space:]]+add|rate|halt|resume|budget|mode|pilot|limit[[:space:]]+clear|queue[[:space:]]+move|drill|selftest|backup|preview|scheduler|launchd|init|migrate|agents)([[:space:]]|$)
+(^|[/[:space:]])flarmony(-mnt)?[[:space:]]+(asks[[:space:]]+(answer|confirm|reopen)|msg[[:space:]]+add|rate|halt|resume|budget|mode|pilot|limit[[:space:]]+clear|queue[[:space:]]+move|drill|selftest|backup|preview|scheduler|launchd|init|migrate|agents)([[:space:]]|$)
 (^|[/[:space:]])flarmony(-mnt)?[[:space:]]+(project[[:space:]]+(set|add|rm|gate|ci|args)|reviewer[[:space:]]+(runner|fire|fire-setup))([[:space:]]|$)
-# answering for the owner however the command is spelled (3.0.8: through a variable, $F asks answer …)
-(^|[^A-Za-z0-9_-])asks[[:space:]]+answer([[:space:]]|$)
+# answering for the owner however the command is spelled (3.0.8: through a variable, $F asks answer …); saying whose
+# decision an answer was is theirs too (3.0.131: asks confirm, asks reopen)
+(^|[^A-Za-z0-9_-])asks[[:space:]]+(answer|confirm|reopen)([[:space:]]|$)
 # the Mac's own schedulers (3.0.20, r8: launchctl bootout of Flarmony's dispatch): never from a run
 (^|[/[:space:];&|(])(launchctl|crontab)([[:space:]]|$)
 # a program run through git outside the sandbox (3.0.23: git push|fetch|pull run outside it, nosandbox): a remote's

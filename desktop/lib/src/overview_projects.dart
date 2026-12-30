@@ -163,6 +163,7 @@ class ProjectCard extends StatelessWidget {
     final q = s.queues[name] ?? const QueueInfo();
     final asks = s.asksCount[name] ?? 0;
     final reviewerBusy = s.fire[name]?.busy ?? false;
+    final total = s.totals[name] ?? const ProjectTotals();
     return Wrap(key: Key('chips-$name'), spacing: 6, runSpacing: 6, children: [
       if (mode != 'off') Tooltip(message: modeExplanation(mode), child: FlChip(modeName(mode), icon: modeIcon(mode))),
       if (q.queued > 0 && st.code != 'queued') FlChip(L('${q.queued} görev sırada', '${q.queued} tasks queued'), icon: 'list.number'),
@@ -171,6 +172,14 @@ class ProjectCard extends StatelessWidget {
         Tooltip(
           message: L('Bulutta çalışan reviewer şu an bu projenin işini planlıyor.', "The reviewer in the cloud is planning this project's work now."),
           child: FlChip(L('Reviewer çalışıyor', 'Reviewer running'), icon: 'sparkles'),
+        ),
+      // 3.0.135 (the owner, 30 Dec): what the project took in all; its parts are on its page
+      if (total.seconds > 0)
+        Tooltip(
+          message: L("Flarmony'nin bu projede çalıştığı toplam süre ve harcanan token (${dayText(total.since)} tarihinden beri).",
+              'The time Flarmony worked on this project in all, and the tokens spent (since ${dayText(total.since)}).'),
+          child: FlChip(L('Toplam ${fmtDur(total.seconds)} · ${fmtTok(total.tokens)} token', 'In all ${fmtDur(total.seconds)} · ${fmtTok(total.tokens)} tokens'),
+              icon: 'clock'),
         ),
     ]);
   }

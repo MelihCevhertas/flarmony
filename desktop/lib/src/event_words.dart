@@ -42,7 +42,8 @@ class HumanEvent {
     const good = ['good', 'ok', 'bad'];
     switch (ev) {
       case 'RUN-START':
-        return ('play.fill', L('arka plan çalışması başladı', 'background run started'), Tone.good);
+        final on = v('model').isEmpty ? '' : ' · ${v('model')}'; // the owner's (3.0.133) or the prompt's
+        return ('play.fill', L('arka plan çalışması başladı$on', 'background run started$on'), Tone.good);
       case 'RUN-END':
         final r = runResult('rc=${v('rc')}');
         return (v('rc') == '0' ? 'stop.fill' : 'exclamationmark.triangle.fill', L('çalışma $r${took('took')}', 'run $r${took('took')}'), v('rc') == '0' ? Tone.off : Tone.warn);
@@ -119,6 +120,7 @@ class HumanEvent {
         return switch (v('via')) {
           'default' => ('checkmark.bubble', L('${v('q')} cevap gelmediği için varsayılanla cevaplandı', '${v('q')} answered with the default since no answer came'), Tone.calm),
           'chat' => ('checkmark.bubble', L('${v('q')} sorusunu sohbetten cevapladın', 'you answered ${v('q')} in a chat'), Tone.mine),
+          'message' => ('checkmark.bubble', L('${v('q')}: ${v('m')} mesajındaki kararın kaydedildi', '${v('q')}: your decision in message ${v('m')} was recorded'), Tone.mine),
           'drill' => ('checkmark.bubble', L('${v('q')} tatbikatta senin yerine cevaplandı', '${v('q')} answered for you in a drill'), Tone.calm),
           _ => ('checkmark.bubble', L('${v('q')} sorusunu cevapladın', 'you answered ${v('q')}'), Tone.mine),
         };
@@ -130,6 +132,10 @@ class HumanEvent {
           L("${v('q')} sorusuna senden gelmeyen bir cevap yazıldı; reviewer'a verilmedi", 'an answer that did not come from you was written to ${v('q')}; it was not given to the reviewer'),
           Tone.warn
         );
+      case 'ASK-ANSWER-CONFIRMED': // 3.0.131: "who decided?" — the owner
+        return ('checkmark.bubble', L("${v('q')}: kararı senin verdiğini söyledin", '${v('q')}: you said the decision was yours'), Tone.mine);
+      case 'ASK-REOPENED': // … or the tool: the question is open again
+        return ('arrow.uturn.backward.circle', L("${v('q')}: kararı sen vermemiştin, soru yeniden açıldı", '${v('q')}: the decision was not yours, the question is open again'), Tone.mine);
       case 'PILOT':
         final p = PilotInfo(mode: v('mode'), slots: int.tryParse(v('slots')) ?? 2, why: v('why'));
         return (

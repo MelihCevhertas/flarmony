@@ -294,6 +294,7 @@ class _ProjectPageState extends State<ProjectPage> {
       LabeledRow(
           label: 'Token',
           value: L('bugün ${fmtTok(u.today?.total ?? 0)} · 7 gün ${fmtTok(u.weekTotal)}', 'today ${fmtTok(u.today?.total ?? 0)} · 7 days ${fmtTok(u.weekTotal)}')),
+      ..._totalRows(context),
       LabeledRow(
         labelWidget: titled(context, L('Claude limitinden payı', 'Its share of the Claude limit'), info: model.quotaInfoText),
         value: quotaCardText(model.quota, name)?.replaceAll('Limit: ', '') ?? L('bu pencerede kullanım yok', 'no use in this window'),
@@ -313,6 +314,49 @@ class _ProjectPageState extends State<ProjectPage> {
       ),
     ];
   }
+
+  /// What the project took in all (3.0.135, the owner, 30 Dec): Flarmony's time on it and the tokens, each with its parts
+  /// right under it.
+  List<Widget> _totalRows(BuildContext context) {
+    final t = model.snap.totals[name];
+    if (t == null) return const [];
+    final none = L('henüz biten iş yok', 'nothing finished yet');
+    return [
+      _withParts(
+        context,
+        LabeledRow(
+            labelWidget: titled(context, L('Toplam çalışma süresi', 'Time worked in all'), info: totalsInfo(t.since)),
+            value: t.seconds == 0 ? none : fmtDur(t.seconds)),
+        [
+          if (t.seconds > 0) ...[
+            L('görevler ${fmtDur(t.task)}', 'tasks ${fmtDur(t.task)}'),
+            L('reviewer ${fmtDur(t.review)}', 'reviewer ${fmtDur(t.review)}'),
+            if (t.test > 0) L('testler ${fmtDur(t.test)}', 'tests ${fmtDur(t.test)}'),
+          ],
+        ],
+      ),
+      _withParts(
+        context,
+        LabeledRow(label: L('Toplam token', 'Tokens in all'), value: t.tokens == 0 ? none : fmtTok(t.tokens)),
+        [
+          if (t.tokens > 0) ...[
+            L('yeni girdi ${fmtTok(t.input)}', 'new input ${fmtTok(t.input)}'),
+            L('önbellekten ${fmtTok(t.cacheRead)}', 'from the cache ${fmtTok(t.cacheRead)}'),
+            L('çıktı ${fmtTok(t.output)}', 'output ${fmtTok(t.output)}'),
+          ],
+          if (t.unread > 0) L("${t.unread} çalışmanın token'ı okunamadı", 'the tokens of ${t.unread} runs could not be read'),
+        ],
+      ),
+    ];
+  }
+
+  Widget _withParts(BuildContext context, Widget row, List<String> parts) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        row,
+        if (parts.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(parts.join(' · '), textAlign: TextAlign.right, style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+        ],
+      ]);
 
   List<Widget> _reportRows(BuildContext context) {
     final p = model.progress[name];

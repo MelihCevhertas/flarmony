@@ -230,6 +230,22 @@ class ProjectRoleRows extends StatelessWidget {
         onChanged: (v) => choose(context, 'executor', v, ps.agent),
       ),
       ..._note(context, ps.agent, 'executor'),
+      // 3.0.133 (the owner, 30 Dec 2026: "we choose a model for the auditor, why not for who does the task"); the
+      // Antigravity CLI runs on its own default model
+      if (ps.agent == 'claude' || ps.agent == 'codex') ...[
+        ModelBox(
+          model: model,
+          project: project,
+          role: 'executor',
+          tool: ps.agent,
+          value: ps.agentModel,
+          hint: ps.agent == 'claude'
+              ? L('Model: varsayılan (reviewer işe göre seçer)', 'Model: the default (the reviewer picks by the job)')
+              : L('Model: varsayılan (${motorLabel(ps.agent)} kendi modeliyle)', "Model: the default (${motorLabel(ps.agent)}'s own)"),
+          onSave: (m) => model.setAgentModel(project, m),
+        ),
+        _caption(context, agentModelNote(ps, interactive: model.snap.mode(project) == 'interactive')),
+      ],
       PickerRow<String>(
         title: L('Reviewer nerede çalışır', 'Where the reviewer runs'),
         popKey: Key('runner-$project'),
@@ -270,45 +286,102 @@ class ProjectRoleRows extends StatelessWidget {
   }
 }
 
-/// Claude Code's model aliases, offered when Claude is the auditor (M2).
+/// Claude Code's model aliases, offered where Claude does a role (M2; the tasks since 3.0.133).
 const claudeModelAliases = ['opus', 'sonnet', 'haiku'];
+
+/// The model of one of a project's roles: a box to type it in, the tool's models to choose from, Save (the auditor's
+/// since 3.0.73; 3.0.133: one box for the auditor and for who does the tasks). Empty: what the hint says.
+class ModelBox extends StatefulWidget {
+  const ModelBox({super.key, required this.model, required this.project, required this.role, required this.tool, required this.value, required this.hint, required this.onSave});
+
+  final Model model;
+  final String project;
+
+  /// executor | auditor: what the box's keys start with.
+  final String role;
+
+  /// claude | codex: whose models the menu offers.
+  final String tool;
+
+  /// The model as flarmony has it now.
+  final String value;
+  final String hint;
+  final void Function(String model) onSave;
+
+  @override
+  State<ModelBox> createState() => _ModelBoxState();
+}
+
+class _ModelBoxState extends State<ModelBox> {
+  late final text = TextEditingController(text: widget.value);
+  List<String> codexModels = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Codex's models come from its own list on this machine; Claude Code's are its aliases.
+  void _load() {
+    if (widget.tool != 'codex' || codexModels.isNotEmpty) return;
+    widget.model.auditorModels().then((l) {
+      if (mounted) setState(() => codexModels = l);
+    });
+  }
+
+  @override
+  void didUpdateWidget(ModelBox old) {
+    super.didUpdateWidget(old);
+    // another tool, or another model saved meanwhile: the box shows it; what is being typed stays otherwise
+    if (old.value != widget.value || old.tool != widget.tool) text.text = widget.value;
+    if (old.tool != widget.tool) _load();
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final menu = widget.tool == 'claude' ? claudeModelAliases : codexModels;
+    final typed = text.text.trim();
+    final id = '${widget.role}-model';
+    return Row(children: [
+      Expanded(child: MacField(key: Key('$id-${widget.project}'), controller: text, onChanged: (_) => setState(() {}), hint: widget.hint)),
+      if (menu.isNotEmpty) ...[
+        const SizedBox(width: 8),
+        PopupMenuButton<String>(
+          key: Key('${id}s-${widget.project}'),
+          tooltip: '',
+          onSelected: (s) => setState(() => text.text = s),
+          itemBuilder: (c) => [
+            for (final s in menu) PopupMenuItem<String>(value: s, height: 28, child: Text(s, style: const TextStyle(fontSize: Fonts.body))),
+            const PopupMenuDivider(),
+            PopupMenuItem<String>(value: '', height: 28, child: Text(L('Varsayılan', 'The default'), style: const TextStyle(fontSize: Fonts.body))),
+          ],
+          child: IgnorePointer(child: MacButton(L('Seç', 'Choose'), icon: 'chevron.down', onPressed: () {})),
+        ),
+      ],
+      const SizedBox(width: 8),
+      MacButton(L('Kaydet', 'Save'), key: Key('${widget.role}-save-${widget.project}'), onPressed: typed == widget.value ? null : () => widget.onSave(typed)),
+    ]);
+  }
+}
 
 /// A project's auditor (3.0.73; 3.0.99: the only place it is set, with the share of its accepted tasks picked), on its
 /// Settings tab: off, the owner, or an AI found here (Claude Code, Codex with its model, Antigravity on its own).
-class ProjectAuditorRows extends StatefulWidget {
+class ProjectAuditorRows extends StatelessWidget {
   const ProjectAuditorRows({super.key, required this.model, required this.project});
 
   final Model model;
   final String project;
 
-  @override
-  State<ProjectAuditorRows> createState() => _ProjectAuditorRowsState();
-}
-
-class _ProjectAuditorRowsState extends State<ProjectAuditorRows> {
-  final aiModel = TextEditingController();
-  List<String> suggestions = [];
-  String shownModel = '';
-
-  @override
-  void initState() {
-    super.initState();
-    shownModel = widget.model.snap.projSet[widget.project]?.auditorModel ?? '';
-    aiModel.text = shownModel;
-    widget.model.auditorModels().then((l) {
-      if (mounted) setState(() => suggestions = l);
-    });
-  }
-
-  @override
-  void dispose() {
-    aiModel.dispose();
-    super.dispose();
-  }
-
   /// The AIs found here that can audit, and the one set now even if it is not found any more.
   List<String> offered(String current) {
-    final l = [for (final m in widget.model.snap.motors) if (m.can('auditor') && (m.installed || m.name == current)) m.name];
+    final l = [for (final m in model.snap.motors) if (m.can('auditor') && (m.installed || m.name == current)) m.name];
     if (!const ['off', 'owner', ''].contains(current) && !l.contains(current)) l.add(current);
     return l;
   }
@@ -335,19 +408,10 @@ class _ProjectAuditorRowsState extends State<ProjectAuditorRows> {
 
   @override
   Widget build(BuildContext context) {
-    final model = widget.model;
-    final project = widget.project;
     final ps = model.snap.projSet[project] ?? const ProjSet();
-    // the model as flarmony has it now shows in the box (Swift's onChange(of: ps.auditorModel))
-    if (ps.auditorModel != shownModel) {
-      shownModel = ps.auditorModel;
-      aiModel.text = shownModel;
-    }
     final who = ps.auditor.isEmpty ? 'off' : ps.auditor;
     final picks = model.snap.ratePicks.where((p) => p.project == project).length;
     final accepted = model.stats.outcomes[project]?.accepted;
-    final menu = who == 'claude' ? claudeModelAliases : suggestions;
-    final typed = aiModel.text.trim();
     final rows = <Widget>[
       PickerRow<String>(
         title: L('Denetçi', 'Auditor'),
@@ -365,32 +429,15 @@ class _ProjectAuditorRowsState extends State<ProjectAuditorRows> {
           onChanged: (v) => model.setProjectAuditPct(project, v),
         ),
       if (who == 'codex' || who == 'claude')
-        Row(children: [
-          Expanded(
-            child: MacField(
-                key: Key('auditor-model-$project'),
-                controller: aiModel,
-                onChanged: (_) => setState(() {}),
-                hint: L('Model (boş: ${motorLabel(who)} varsayılanı)', "Model (empty: ${motorLabel(who)}'s default)")),
-          ),
-          if (menu.isNotEmpty) ...[
-            const SizedBox(width: 8),
-            PopupMenuButton<String>(
-              key: Key('auditor-models-$project'),
-              tooltip: '',
-              onSelected: (s) => setState(() => aiModel.text = s),
-              itemBuilder: (c) => [
-                for (final s in menu) PopupMenuItem<String>(value: s, height: 28, child: Text(s, style: const TextStyle(fontSize: Fonts.body))),
-                const PopupMenuDivider(),
-                PopupMenuItem<String>(value: '', height: 28, child: Text(L('Varsayılan model', 'The default model'), style: const TextStyle(fontSize: Fonts.body))),
-              ],
-              child: IgnorePointer(child: MacButton(L('Seç', 'Choose'), icon: 'chevron.down', onPressed: () {})),
-            ),
-          ],
-          const SizedBox(width: 8),
-          MacButton(L('Kaydet', 'Save'),
-              key: Key('auditor-save-$project'), onPressed: typed == ps.auditorModel ? null : () => model.setProjectAuditor(project, who, model: typed)),
-        ]),
+        ModelBox(
+          model: model,
+          project: project,
+          role: 'auditor',
+          tool: who,
+          value: ps.auditorModel,
+          hint: L('Model (boş: ${motorLabel(who)} varsayılanı)', "Model (empty: ${motorLabel(who)}'s default)"),
+          onSave: (m) => model.setProjectAuditor(project, who, model: m),
+        ),
       if (who == ps.agent && who != 'owner' && who != 'off')
         _caption(context, L('Bu projenin görevlerini de ${motorLabel(who)} yapıyor: bu dışarıdan bir bakış olmaz.', "${motorLabel(who)} also does this project's tasks: this is no outside look."),
             orange: true),

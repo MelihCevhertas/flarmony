@@ -119,6 +119,15 @@ role_motor() {  # role_motor <project> executor|reviewer: the motor that does it
     *) return 1 ;;
   esac
 }
+proj_exec_model() {  # proj_exec_model <project> <motor>: the model the owner chose for the project's tasks on that motor, or
+  # nothing (3.0.133, the owner 30 Dec 2026: "we choose a model for the auditor, why not for who does the task"). With
+  # none the reviewer chooses per task ("Model:" in the prompt, Claude Code only), else the tool's own default. A model
+  # is kept with the motor it was chosen for: Claude's never goes to Codex, and it is there again when the motor is
+  local m w
+  kv_get_v m "$STATE/projset/$1" executor_model; kv_get_v w "$STATE/projset/$1" executor_model_for
+  [ -z "$m" ] || [ "$w" != "$2" ] || printf '%s\n' "$m"
+  return 0
+}
 reviewer_motor() {  # reviewer_motor <project>: claude, or codex where the owner set it (M2; 3.0.99 without a switch of
   # its own). On this machine only: a reviewer in Claude's cloud is Claude
   case "$(projset_get "$1" reviewer)" in

@@ -147,6 +147,19 @@ String motorCanText(MotorInfo m) {
   return t;
 }
 
+/// Under the model of who does a project's tasks (3.0.133): what an empty or a filled box means.
+String agentModelNote(ProjSet ps, {required bool interactive}) {
+  final a = ps.agentModel.isNotEmpty
+      ? L('Bütün görevler ${ps.agentModel} ile çalışır; reviewer işe göre model seçmez.', 'Every task runs on ${ps.agentModel}; the reviewer does not pick a model by the job.')
+      : ps.agent == 'claude'
+          // the owner, 30 Dec 2026 02:19: the default stays chosen, and the user is told that the reviewer picks by the job
+          ? L("Varsayılan seçili: modeli reviewer işe göre seçer. Basit işlere sonnet ya da haiku, ötekilere Claude Code'un varsayılan modeli.",
+              "The default is chosen: the reviewer picks the model by the job. Sonnet or haiku for simple ones, Claude Code's default model for the others.")
+          : L('Varsayılan seçili: görevler ${motorLabel(ps.agent)} aracının kendi varsayılan modeliyle çalışır.', "The default is chosen: the tasks run on ${motorLabel(ps.agent)}'s own default model.");
+  if (!interactive) return a;
+  return '$a ${L("Yalnız arka planda çalışan görevler için: Terminal oturumunun modelini oturumda /model ile seçersin.", "Only for tasks run in the background: a Terminal session's model is chosen in it with /model.")}';
+}
+
 String get motorsInfo => L('''
 Bu Mac'te bulunan yapay zekâ araçları ve şu an ne yaptıkları. Burada seçim yapılmaz: her projenin hangi işini hangi aracın yapacağı o projenin sayfasında, Ayarlar sekmesinde seçilir.
 
@@ -241,6 +254,25 @@ You use Claude with your plan's limits: you pay nothing extra for the tasks; wha
 "API equivalent" is what the same work would cost with the Claude API (pay as you go). It is not on your bill. Flarmony uses it only as a measure: to compare tasks with each other and to turn use into a share of the limit.
 
 The share of the limit is an estimate: from the closed 5-hour windows it works out what share of the limit \$1 of API equivalent is. If two tasks ran in the same 10 minutes, their use may be counted together.''').trim();
+
+/// "30.12.2026": a day in Flarmony's zone.
+String dayText(int epoch) {
+  final d = zoned(epoch);
+  return '${two(d.day)}.${two(d.month)}.${d.year}';
+}
+
+/// What a project's totals count (3.0.135).
+String totalsInfo(int since) => L("""
+Flarmony'nin bu projede gerçekten çalıştığı süre: görevler, reviewer turları ve görev sonrası testler. Bilgisayarın uyuduğu süre sayılmaz. Görev ve reviewer aynı anda çalıştıysa ikisi de sayılır.
+
+Token: aynı görevlerin ve reviewer turlarının harcadığı. Büyük kısmı önbellekten okunandır; o, yeni girdiden çok daha ucuzdur.
+
+Süren iş, bitince eklenir. Denetçinin kısa bakışları sayılmaz. Sayım ${dayText(since)} tarihinde başladı; öncesi yok.""", """
+The time Flarmony really worked on this project: tasks, reviewer runs and the tests after a task. The time the computer slept is not counted. When a task and the reviewer ran at the same time, both count.
+
+Tokens: what the same tasks and reviewer runs spent. Most of them are read from the cache, which costs far less than new input.
+
+Work in progress is added when it ends. The auditor's short looks are not counted. The count began on ${dayText(since)}; nothing from before is in it.""").trim();
 
 extension LockWords on Snapshot {
   String get lockSummary {

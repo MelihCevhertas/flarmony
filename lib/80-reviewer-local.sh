@@ -168,6 +168,7 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
       st="$(kv_get "$f" started 2>/dev/null)"; is_num "$st" || st=$(( n - $(age "$f") ))
       if [ $(( n - st )) -gt $(( REVIEWER_LOCAL_MAX_MIN * 60 )) ]; then
         kill_tree "$pid"; kv_set "$f" running 0; log_ev REVIEWER-LOCAL-TIMEOUT "project=$p after=${REVIEWER_LOCAL_MAX_MIN}m"
+        reviewer_local_total "$p" "$st"
       fi
       continue
     fi
@@ -285,15 +286,22 @@ reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <sl
   log_ev REVIEWER-LOCAL-START "project=$p motor=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)${late:+ late=1}"
 }
 
+reviewer_local_total() {  # reviewer_local_total <project> <start>: a turn ended: its time and tokens (3.0.135)
+  local f m; f="$(reviewer_local_file "$1")"
+  m=claude; [ "$(kv_get "$f" motor 2> /dev/null)" = codex ] && m=codex
+  total_add "$1" review "$2" "$(now)" "$(kv_get "$f" sid 2> /dev/null)" "$(kv_get "$f" log 2> /dev/null)" "$m"
+}
 cmd_reviewer_local_ended() {  # _reviewer-local-ended <project> <exit status>
-  local p="$1" rc="${2:-}" f s w
+  local p="$1" rc="${2:-}" f s w was
   need_proj "$p"; f="$(reviewer_local_file "$p")"
   s="$(kv_get "$f" started 2>/dev/null)"; is_num "$s" || s="$(now)"
+  was="$(kv_get "$f" running 2> /dev/null)"
   kv_set "$f" running 0
   # why it stopped, when it did not end well (W1: "rc=1 took=1" said nothing; its log said the sandbox lacked bubblewrap)
   w=""; [ "$rc" != 0 ] && w="$(fail_why "$(kv_get "$f" log 2>/dev/null)")"
   log_ev REVIEWER-LOCAL-END "project=$p rc=$rc took=$(( $(now) - s ))${w:+ why=$w}"
   msgs_reply_check "$p"   # also when the run stopped before its reviewer end (3.0.66)
+  [ "$was" != 1 ] || reviewer_local_total "$p" "$s"   # once: a turn stopped as too long was counted then
 }
 
 cmd_reviewer_runner() {  # reviewer runner <project> [local|cloud] [--minute M]

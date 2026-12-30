@@ -64,8 +64,12 @@ String fmtLeft(int seconds) {
   return fmtDur(seconds);
 }
 
-/// 1.2M, 21k, 9.5k, 812
+/// 1.2 mlr (1.2B), 1.2M, 21k, 9.5k, 812
 String fmtTok(int n) {
+  if (n >= 999500000) {
+    final b = (n / 1000000000).toStringAsFixed(1);
+    return L('$b mlr', '${b}B');
+  }
   if (n >= 999500) return '${(n / 1000000).toStringAsFixed(1)}M';
   if (n >= 9950) return '${(n / 1000).toStringAsFixed(0)}k';
   if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}k';
@@ -199,12 +203,16 @@ String get prioInfo => L('''
 2 · normal.
 3 · düşük: sırada en sona kalır.
 
-Tek bir acil görev için reviewer görevin başına "Priority: P1" yazar; projenin önceliğini değiştirmek gerekmez.''', '''
+Tek bir acil görev için reviewer görevin başına "Priority: P1" yazar; projenin önceliğini değiştirmek gerekmez.
+
+Öncelik, Ayarlar sayfasındaki "Proje öncelikleri" kutusundan değiştirilir.''', '''
 1 · priority: goes ahead in the heavy step line and starts under "Priority only" too.
 2 · normal.
 3 · low: stays at the end of the line.
 
-For a single urgent task the reviewer writes "Priority: P1" at the top of the task; the project's priority need not change.''').trim();
+For a single urgent task the reviewer writes "Priority: P1" at the top of the task; the project's priority need not change.
+
+The priority is changed in the "Project priorities" box on the Settings page.''').trim();
 
 String get pilotInfo => L('''
 Pilot, Claude limitlerine bakıp yeni görevleri kendiliğinden ayarlar; sen bir şey yapmazsın.
@@ -468,6 +476,13 @@ String healthText(String check, String detail) {
   };
 }
 
+/// The tool an answer's alert names (3.0.131): the one the project uses, as Flarmony saw it ("-": it could not tell).
+String deciderName(String motor) => motor.isEmpty || motor == '-' ? L('yapay zekâ', 'an AI') : motorLabel(motor);
+
+/// The two answers to "who decided?" (brief "untracked"): the owner, or the tool whose run wrote the answer.
+String decidedByMe() => L('Kararı ben verdim', 'I decided');
+String decidedByTool(String motor) => L('Kararı ${deciderName(motor)} verdi', '${motor.isEmpty || motor == '-' ? 'An AI' : motorLabel(motor)} decided');
+
 extension AttentionWords on AttentionItem {
   Tone get tone => switch (severity) { 'red' => Tone.bad, 'orange' => Tone.warn, 'amber' => Tone.mine, _ => Tone.calm };
 
@@ -559,9 +574,8 @@ extension AttentionWords on AttentionItem {
         return L("$b görevinin commit'lerinde anahtar ya da token görünüyor. Projenin kuyruğu sen $a sorusunu cevaplayana kadar duruyor; önce farka bak, sonra cevapla.",
             "A key or token shows in the commits of $b. The project's queue stops until you answer $a; look at the diff first, then answer.");
       case 'untracked':
-        return L(
-            '$a sorusunun cevabı senin üzerinden gelmedi (uygulamadan, sohbetten ya da tatbikattan değil): dosyaya başka biri yazdı. Reviewer bu cevabı uygulamaz. Cevap senin değilse soruyu aç ve kendin cevapla.',
-            'The answer to $a did not come through you (not from the app, a chat or a drill): someone else wrote it into the file. The reviewer does not apply it. If the answer is not yours, open the question and answer it yourself.');
+        // 3.0.131 (the owner, 30 Dec 2026: "Cevap benim" says nothing; who decided, with the tool's name)
+        return L('$a cevaplanmış ama cevap senden gelmedi. Kararı kim verdi?', '$a has an answer, but it did not come from you. Who decided?');
       case 'gate':
         return L('$a bitti ama testleri geçmedi. Sıra durdu; reviewer çıktıyı görüp düzeltecek. Acelen varsa çıktıya bak.',
             '$a is done but its tests failed. The queue stopped; the reviewer will see the output and fix it. Look at the output if you are in a hurry.');
@@ -645,7 +659,7 @@ extension AttentionWords on AttentionItem {
         'quotaerr' => L('Limitler okunamıyor', 'Limits cannot be read'),
         'gate' => L('$project: testler geçmedi', '$project: tests failed'),
         'secret' => L("$project: commit'te gizli bilgi, sıra durdu", '$project: a secret in a commit, the queue stopped'),
-        'untracked' => L('$project: $a cevabı senden gelmedi', '$project: the answer to $a did not come from you'),
+        'untracked' => L('$project: $a kararını kim verdi?', '$project: who decided $a?'),
         'pilot' => L('Pilot yavaşlattı', 'The pilot slowed down'),
         'gatebroken' => L('$project: test komutu çalışmadı', '$project: the test command did not run'),
         'health' => L('Kontrol: $a', 'Check: $a'),

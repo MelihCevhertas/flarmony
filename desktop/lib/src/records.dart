@@ -181,14 +181,19 @@ class ProjectState {
   final String c; // 3.0.107: "queued|<n>|deps|<tasks>" (or stuck), "queued|<n>|cap|<cap>"
 }
 
-/// Something that needs the owner (brief "att|severity|code|project|a|b", plus the limit warnings the app adds).
+/// Something that needs the owner (brief "att|severity|code|project|a|b[|c|d]", plus the limit warnings the app adds).
 class AttentionItem {
-  const AttentionItem(this.severity, this.code, this.project, this.a, this.b);
+  const AttentionItem(this.severity, this.code, this.project, this.a, this.b, {this.c = '', this.d = ''});
   final String severity; // red | orange | amber | info
   final String code;
   final String project; // "" when it is about the whole machine
   final String a;
   final String b;
+
+  /// More of what it is about, where the brief gives it (3.0.131, "untracked": the question's words and the answer
+  /// as the file has it).
+  final String c;
+  final String d;
 
   String get id => '$code/$project/$a';
 
@@ -228,10 +233,43 @@ class ShareInfo {
   final double? estimate;
 }
 
+/// What a project took since its count began (brief "total|p|since|task s|review s|test s|new input|cache write|cache
+/// read|output|unread", 3.0.135): the time Flarmony worked on it, without the machine's sleep, and the tokens spent.
+class ProjectTotals {
+  const ProjectTotals({this.since = 0, this.task = 0, this.review = 0, this.test = 0, this.input = 0, this.cacheRead = 0, this.output = 0, this.unread = 0});
+
+  final int since;
+  final int task;
+  final int review;
+  final int test;
+
+  /// New input, the part written to the cache with it.
+  final int input;
+  final int cacheRead;
+  final int output;
+
+  /// Works whose tokens could not be read (a reviewer in Claude's cloud, the Antigravity CLI).
+  final int unread;
+
+  int get seconds => task + review + test;
+  int get tokens => input + cacheRead + output;
+
+  static ProjectTotals parse(List<String> f) => ProjectTotals(
+        since: intAt(f, 2) ?? 0,
+        task: intAt(f, 3) ?? 0,
+        review: intAt(f, 4) ?? 0,
+        test: intAt(f, 5) ?? 0,
+        input: (intAt(f, 6) ?? 0) + (intAt(f, 7) ?? 0),
+        cacheRead: intAt(f, 8) ?? 0,
+        output: intAt(f, 9) ?? 0,
+        unread: intAt(f, 10) ?? 0,
+      );
+}
+
 /// A project's own settings (brief "ps|p|cap|hours|dryrun|agent|second|runner|auditor|model|reviewer|share").
 class ProjSet {
   const ProjSet({this.cap, this.hours = '', this.dryRun = false, this.agent = 'claude', this.second = 'off',
-      this.runner = 'cloud', this.auditor = '', this.auditorModel = '', this.reviewer = 'claude', this.auditPct});
+      this.runner = 'cloud', this.auditor = '', this.auditorModel = '', this.reviewer = 'claude', this.auditPct, this.agentModel = ''});
   final int? cap; // nil: no cap of its own
   final String hours; // "9-18" or ""
   final bool dryRun;
@@ -242,6 +280,7 @@ class ProjSet {
   final String auditorModel; // the AI's model ("": its own default)
   final String reviewer; // claude | codex
   final int? auditPct; // the share of its accepted tasks picked, percent (3.0.99)
+  final String agentModel; // the model all its tasks run on (3.0.133; "": the reviewer's choice per task, else the tool's default)
 
   int? get hoursFrom => hours.isEmpty ? null : int.tryParse(hours.split('-').first);
   int? get hoursTo => hours.contains('-') ? int.tryParse(hours.split('-').last) : null;
@@ -258,6 +297,7 @@ class ProjSet {
         auditorModel: _dash(at(f, 9)),
         reviewer: at(f, 10) == 'codex' ? 'codex' : 'claude',
         auditPct: intAt(f, 11),
+        agentModel: _dash(at(f, 12)),
       );
 }
 
@@ -406,6 +446,7 @@ class Snapshot {
   PilotInfo pilot = const PilotInfo();
   final Map<String, GateInfo> gates = {};
   final Map<String, ShareInfo> shares = {};
+  final Map<String, ProjectTotals> totals = {};
   final Map<String, ProjSet> projSet = {};
   final Map<String, ProjAppraise> projAppraise = {};
   final List<RatePick> ratePicks = [];
@@ -538,7 +579,7 @@ class Snapshot {
         case 'st':
           s.states[at(f, 1)] = ProjectState(at(f, 2), at(f, 3), at(f, 4), at(f, 5));
         case 'att':
-          s.attention.add(AttentionItem(at(f, 1), at(f, 2), _dash(at(f, 3)), at(f, 4), at(f, 5)));
+          s.attention.add(AttentionItem(at(f, 1), at(f, 2), _dash(at(f, 3)), at(f, 4), at(f, 5), c: at(f, 6), d: at(f, 7)));
         case 'pilot':
           s.pilot = PilotInfo(
             mode: at(f, 1),
@@ -554,6 +595,8 @@ class Snapshot {
           s.gates[at(f, 1)] = GateInfo(result: at(f, 2), task: _dash(at(f, 3)), command: at(f, 4));
         case 'share':
           s.shares[at(f, 1)] = ShareInfo(target: intAt(f, 2), estimate: numOf(at(f, 3)));
+        case 'total':
+          s.totals[at(f, 1)] = ProjectTotals.parse(f);
       }
     }
     return s;

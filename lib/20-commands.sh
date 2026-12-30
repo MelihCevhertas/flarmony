@@ -168,6 +168,7 @@ cmd_run() {
 
 cmd_lock() { if [ -d "$LOCK" ]; then lock_line; else echo FREE; fi; }
 
+TOTAL_BY_RUN=""   # 1 inside cmd_run_ended: the run's own end counts its time and tokens
 cmd_task() {
   local sub="${1:-}" p="${2:-}" id f n prio="" status="done" said="" busy cnt s rf
   [ -n "$sub" ] && [ -n "$p" ] && [ -n "${3:-}" ] || die "usage: flarmony task start|done <project> <task> [--prio N | --status S]"
@@ -225,6 +226,8 @@ cmd_task() {
       # the commit the nightly push may send (3.0.60): with a gate, once it passes (gate_record); without, a task done
       [ -z "$(gate_cmd "$p")" ] && status_ok "$status" && ok_head_set "$p" "$h1"
       log_ev TASK-DONE "project=$p task=$id status=$status took=$(( n - s ))${h0:+ from=$h0}${h1:+ to=$h1}${sid:+ session=$sid}${said:+ said=$said}"
+      # a task of a Terminal session counts here; a background run's when the run ends (cmd_run_ended, 3.0.135)
+      if [ -z "$sid$TOTAL_BY_RUN" ] && [ ! -f "$(runs_dir "$p")/current" ]; then total_add "$p" task "$s" "$n"; fi
       protected_check "$p" "$id" "$h0" "$h1"
       secret_check "$p" "$id" "$h0" "$h1"
       echo "DONE task=$id took=$(fmt_dur $(( n - s )))"

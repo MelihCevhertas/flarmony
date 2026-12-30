@@ -125,7 +125,9 @@ The text is in the owner's language (policy.conf `ASK_LANG`); only the field nam
 reads them (it also shows a question written another way, but the reviewer rewrites such a question into this form).
 Executors get the same form in CLAUDE.md ("Questions for <owner>"). Numbers continue (Q1, Q2, …). States: `open` → `replied` (the owner answered in the app; their `**Answer:**` line has their
 words and the time) → `answered` (the reviewer recorded the decision in the decisions file and changed BACKLOG.md). When
-The owner answers in a chat: write the answer, record the decision, mark it `answered`. Before adding a question, look for
+The owner answers in a chat: record it with `flarmony-mnt asks answer --from-chat <project> <Qn> "<their words>"` (never write
+an answer into the file or change a question's state by hand: an answer that does not come through Flarmony is not the
+owner's to Flarmony, and the app then asks them who decided), then record the decision and mark it `answered`. Before adding a question, look for
 The owner's own earlier decision on the very same choice in the decisions file: if there is one, apply it and note "decided by
 The owner's K<n>" in review_notes.md; anything new or different is a question. There is no weekly limit on questions
 (the owner, 27 Nov 2026). Do not notify the owner about questions: Flarmony brings them to them at 09:00 and 18:00 and the morning digest
@@ -164,6 +166,8 @@ session cannot delete files: edit in place, move with `mv`. The full prompt is
    - `ANSWERS q=<ids>`: record each decision in the decisions file, change BACKLOG.md as the answer says, mark it `answered`.
    - `MESSAGES m=<ids>`: the owner's messages in `INBOX.md`. Mark each `read`; apply what the owner decides in it like an answer
      (decisions, BACKLOG, ASK_<OWNER>); do in this run what the owner asks that the run may do; the reply comes in step 4.
+     When a message answers an open question, record that first with `flarmony-mnt msg answers <name> <Mn> <Qn> "<their
+     words>"` (never by hand); the question then comes under ANSWERS as the owner's own.
    - `REVIEW tasks=<ids>`: review each report, oldest first (checklist below). Accepted: `- [x] … (Task <id>, <date>)`.
      Not accepted: back to `- [ ]` with what is missing, or a fix item at the top (fixes of delivered work only). After
      a task that did not end well, move queued prompts that depend on it to `queue/dropped/`. Write the newest
@@ -209,8 +213,9 @@ that is the owner's.
 ## Reviewer chat with the owner
 
 Same files. When the owner decides something, write it to the decisions file at once (number, date, their words) and update
-BACKLOG.md; the scheduled run sees nothing else of the chat. Go through open ASK_<OWNER> questions with them and mark them
-answered. A task the owner wants started now may go straight to `next_prompt.md` when none exists (flarmony never
+BACKLOG.md; the scheduled run sees nothing else of the chat. Go through open ASK_<OWNER> questions with them: write each
+answer with `flarmony-mnt asks answer --from-chat <project> <Qn> "<their words>"` first (never by hand in the file), then
+record the decision and mark it answered. A task the owner wants started now may go straight to `next_prompt.md` when none exists (flarmony never
 overwrites it); otherwise queue it. Times for the owner in Flarmony's zone (policy.conf `TZ_LABEL`); times in reports in UTC.
 
 ## Executor

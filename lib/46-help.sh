@@ -215,6 +215,8 @@ Reviewer (also from a cloud session through bin/flarmony-mnt):
   asks [project]                         open questions in <reports>/ASK_<OWNER>.md (policy.conf ASK_FILE)
   asks full [project]                    open and replied questions with every field (app)
   asks answer <project> <Qn> <text>      the owner's answer (app; not from a mounted view): the question becomes "replied"
+  asks confirm|reopen <project> <Qn>     an answer that did not come through Flarmony: the owner decided it (confirm),
+                                         or a run did and the question opens again (reopen); the owner's only
   reviewer start <project>               a scheduled run's id ("LW Reviewer - 3 - 14.11.2026") and the next run's name
   reviewer end <project> [--accepted IDS] [--rejected IDS] <summary>
                                          the run's one-line result (the app shows it) and the tasks it accepted and
@@ -232,6 +234,8 @@ Reviewer (also from a cloud session through bin/flarmony-mnt):
   limit [clear]                          Claude's usage-limit hold: HELD|until|message or FREE; clear lifts it
   msg add <project> <text>               the owner's message to the reviewer (app): <reports>/INBOX.md, then reviewer fire
   msg reply <project> <Mn> < text        the reviewer's reply to that message (stdin), state answered (3.0.66)
+  msg answers <project> <Mn> <Qn> <text> the reviewer records what the owner decided in that message as the answer
+                                         to an open question (the message must have come through Flarmony)
   msg list <project>                     the messages: M|project|id|time|state|owner|reply
 
 Owner:
@@ -252,6 +256,7 @@ Owner:
   budget [normal|tight|stop]             tight: only P1 prompts are taken; stop: no new prompts
   report [weeks]                         heavy-lock waits per week (Mac mini criterion)
   usage [--days N] [--records]           tokens of each project's Claude Code sessions per day (from ~/.claude)
+  totals [project] [--records]           the time Flarmony worked on each project and the tokens spent, since its count began
   quota [--refresh] [--records]          Claude's 5-hour and weekly limits (as claude.ai shows them, read with Claude
                                          Code's login at most every QUOTA_SEC) and each project's estimated share
   quota --estimate [--records]           what this Mac's own estimate would say if the limit service were down
@@ -291,9 +296,11 @@ EOF
   app flutter                            the Flutter app beside it (macOS, MAC_APP=swift): the next dispatch
                                          builds Flarmony Flutter.app into ~/Applications, then keeps it current
   halt [--keep-running] | resume         stop everything at once | go on
-  project set <p> cap N|hours H-H|dryrun on|off|executor claude|codex|agy|sandbox on|off
+  project set <p> prio 1|2|3|cap N|hours H-H|dryrun on|off|executor claude|codex|agy|sandbox on|off
                                          a project's own limits; which motor runs its tasks (agent: the same;
                                          Codex has no check before a step, only its write profile)
+  project set <p> model <model>|default  the model all its tasks run on, for the tool that does them now (opus, sonnet,
+                                         haiku, gpt-…); default: the reviewer picks one per task, else the tool's own
   project set <p> second off|claude|codex|agy
                                          who gives a read-only second opinion on its risky tasks (protected
                                          files, P1, no Model line); on: codex

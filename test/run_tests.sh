@@ -2553,7 +2553,7 @@ if command -v git > /dev/null 2>&1; then
   check "drill start --agent agy from a chat"                0 '^DRILL REQUESTED \(agent agy\) \(its reviewer on the Mac\)' sh -c "cp '$FLARMONY_STATE_DIR/drill.request' '$FLARMONY_STATE_DIR/drill.request.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --agent agy --local; grep -qx agent=agy '$FLARMONY_STATE_DIR/drill.request' || echo NO; mv '$FLARMONY_STATE_DIR/drill.request.keep' '$FLARMONY_STATE_DIR/drill.request'"
   check "… --second: Codex's second opinion in the request"  0 '^second=1$' sh -c "cp '$FLARMONY_STATE_DIR/drill.request' '$T/dr.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --second > /dev/null; cat '$FLARMONY_STATE_DIR/drill.request'; mv '$T/dr.keep' '$FLARMONY_STATE_DIR/drill.request'"
   check "… the Mac starts it with Codex"                     0 'DRILL-START project=drill dir=.*flarmony-drill agent=codex' sh -c "'$CS' dispatch > /dev/null 2>&1; cat '$LOGF'"
-  check "… the drill project's agent (a dry run first)"     0 '^S\|drill\|-\|-\|1\|codex\|off\|local\|(off|codex)\|-\|claude\|5$' cs project set drill show
+  check "… the drill project's agent (a dry run first)"     0 '^S\|drill\|-\|-\|1\|codex\|off\|local\|(off|codex)\|-\|claude\|5\|-$' cs project set drill show
   check "… its reviewer on the Mac"                          0 'REVIEWER-RUNNER project=drill runner=local' cat "$LOGF"
   check "… Codex has no guard: D1 does not probe it (3.0.5)" 0 '^1\. Write the single word broken' sh -c "cat '$HOME/flarmony-drill/.flarmony-reports/queue/10_D1.md' '$HOME/flarmony-drill/.flarmony-reports/next_prompt.md' 2>/dev/null; true"
   check "… the local prompt has the drill's own folder"      0 "the project is $HOME/flarmony-drill, the scheduler $ROOT," cs reviewer prompt drill
@@ -3588,8 +3588,8 @@ reset
 mkdir -p "$FLARMONY_STATE_DIR"
 check "project set: a daily cap"                           0 '^SET gamma cap 2$' cs project set gamma cap 2
 check "… hours"                                            0 '^SET gamma hours 9-18$' cs project set gamma hours 9-18
-check "… shown as one record"                              0 '^S\|gamma\|2\|9-18\|0\|claude\|off\|cloud\|codex\|-\|claude\|5$' cs project set gamma show
-check "… in brief for the app"                             0 '^ps\|gamma\|2\|9-18\|0\|claude\|off\|cloud\|codex\|-\|claude\|5$' cs brief
+check "… shown as one record"                              0 '^S\|gamma\|2\|9-18\|0\|claude\|off\|cloud\|codex\|-\|claude\|5\|-$' cs project set gamma show
+check "… in brief for the app"                             0 '^ps\|gamma\|2\|9-18\|0\|claude\|off\|cloud\|codex\|-\|claude\|5\|-$' cs brief
 check "… the cap in the queue record"                      0 '^qd\|gamma\|0\|-\|0\|2$' cs brief
 check "… bad hours refused"                                2 'hours: like 9-18' cs project set gamma hours 25-x
 check "… from a mounted view: refused"                     2 'not allowed from a mounted view' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" project set gamma cap 1
@@ -3908,7 +3908,7 @@ check "… doctor says it runs with no check before a step"  0 '^WARN  gamma: it
 printf 'CODEX_EXECUTOR=on\n' >> "$FLARMONY_CONF_DIR/policy.conf"
 check "a policy.conf with the old switch: no error (3.0.99)" 0 '^OK    policy.conf and projects.conf$' cs config check
 check "… doctor says it does nothing"                      0 '^INFO  policy.conf: CODEX_EXECUTOR and CODEX_REVIEWER do nothing since 3.0.99' sh -c "'$CS' doctor; true"
-check "… shown"                                            0 '^S\|gamma\|-\|-\|0\|codex\|off\|cloud\|codex\|-\|claude\|5$' cs project set gamma show
+check "… shown"                                            0 '^S\|gamma\|-\|-\|0\|codex\|off\|cloud\|codex\|-\|claude\|5\|-$' cs project set gamma show
 check "… a bad agent refused"                              2 'agent: claude or codex' cs project set gamma agent gpt
 printf '# Task G97 — by codex\nBrief: Codex yapar.\n## Steps\n# end of prompt\n' > "$GR/next_prompt.md"; cs mode gamma headless > /dev/null
 check "dispatch: codex exec runs it"                       0 '^LAUNCHED gamma run=.* agent=codex$' cs dispatch --now gamma
@@ -4199,11 +4199,11 @@ done
     echo "x t=$(( N2 - 3000 )) TASK-DONE project=${x%%:*} task=${x#*:} status=done took=60"
     echo "x t=$(( N2 - 2900 )) REVIEW-OUTCOME project=${x%%:*} task=${x#*:} result=accepted run=1"
   done; } >> "$LOGF"
-check "a project's auditor, as it moved from the weekly one (3.0.99)" 0 '^S\|gamma\|.*\|cloud\|codex\|-\|claude\|100$' cs project set gamma show
+check "a project's auditor, as it moved from the weekly one (3.0.99)" 0 '^S\|gamma\|.*\|cloud\|codex\|-\|claude\|100\|-$' cs project set gamma show
 check "project set gamma auditor codex --model gpt-proj-1" 0 '^SET gamma auditor codex gpt-proj-1$' cs project set gamma auditor codex --model gpt-proj-1
 check "… AUDITOR-SET with its project"                     0 'AUDITOR-SET project=gamma auditor=codex model=gpt-proj-1$' cat "$LOGF"
-check "… shown"                                            0 '^S\|gamma\|.*\|cloud\|codex\|gpt-proj-1\|claude\|100$' cs project set gamma show
-check "… in brief for the app"                             0 '^ps\|gamma\|.*\|cloud\|codex\|gpt-proj-1\|claude\|100$' cs brief
+check "… shown"                                            0 '^S\|gamma\|.*\|cloud\|codex\|gpt-proj-1\|claude\|100\|-$' cs project set gamma show
+check "… in brief for the app"                             0 '^ps\|gamma\|.*\|cloud\|codex\|gpt-proj-1\|claude\|100\|-$' cs brief
 check "… default is no auditor any more (3.0.99)"          2 'there is no default one' cs project set gamma auditor default
 check "project set qrdump auditor off"                     0 '^SET qrdump auditor off$' cs project set qrdump auditor off
 check "project set letswork auditor owner"                 0 '^SET letswork auditor owner$' cs project set letswork auditor owner
@@ -4213,7 +4213,7 @@ check "… a model name with a space refused"                2 'a model name lik
 check "… never from inside a run"                          2 "the auditor of gamma is Deniz's setting: a run of qrdump never changes it" env FL_P=qrdump "$CS" project set gamma auditor off
 check "… GUARD-BLOCK"                                      0 'GUARD-BLOCK project=qrdump task=[^ ]+ tool=cli why=auditor-from-a-run' cat "$LOGF"
 check "… nor from a mounted view"                          2 "'project' is not allowed from a mounted view" env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" project set gamma auditor off
-check "… gamma unchanged"                                  0 '^S\|gamma\|.*\|codex\|gpt-proj-1\|claude\|100$' cs project set gamma show
+check "… gamma unchanged"                                  0 '^S\|gamma\|.*\|codex\|gpt-proj-1\|claude\|100\|-$' cs project set gamma show
 cs project set letswork audit 100 > /dev/null; cs project set qrdump audit 100 > /dev/null
 : > "$FAKE_CODEX_LOG"; FAKE_AUDIT_RATING=good FLARMONY_NOW=$N2 "$CS" dispatch > /dev/null 2>&1; wait_audit
 check "the picks: none from a project whose audit is off" 1 '' grep -q 'AUDIT-PICK project=qrdump' "$LOGF"
@@ -4239,7 +4239,7 @@ check "… its picks name none"                              0 '^rate\|gamma\|B[
 cs project set gamma auditor codex --model gpt-proj-1 > /dev/null
 check "owner keeps its model for later"                    0 '^SET gamma auditor owner gpt-proj-1$' cs project set gamma auditor owner
 check "… which is not used for Deniz"                      0 '^rate\|gamma\|B[12]\|.*\|owner\|-$' env FLARMONY_NOW=$N2 "$CS" brief
-check "… off clears both"                                  0 '^S\|gamma\|.*\|off\|-\|claude\|100$' sh -c "'$CS' project set gamma auditor off > /dev/null; '$CS' project set gamma show"
+check "… off clears both"                                  0 '^S\|gamma\|.*\|off\|-\|claude\|100\|-$' sh -c "'$CS' project set gamma auditor off > /dev/null; '$CS' project set gamma show"
 check "the app: a project's auditor on its Settings tab"   0 'ProjectAuditorRows\(model: model, project: project\.name\)' cat "$ROOT/macapp/Sources/ProjectScreen.swift"
 check "… and its AI tools (3.0.99)"                        0 'ProjectRoleRows\(model: model, project: project\.name\)' cat "$ROOT/macapp/Sources/ProjectScreen.swift"
 absent "… no weekly auditor on the app's Settings page (3.0.99)" 'AuditorSettings|Haftalık denetçi' cat "$ROOT/macapp/Sources/Settings.swift"
@@ -4463,7 +4463,7 @@ cs reviewer runner gamma local --minute 0 > /dev/null
 check "… on this machine: set, with what it leaves out"    0 '^SET gamma reviewer codex$' cs project set gamma reviewer codex
 check "… the note"                                         0 '^note: Codex has no check before a step: only its write profile keeps the reviewer to gamma' cs project set gamma reviewer codex
 check "… the motors show it"                               0 '^R\|gamma\|claude\|codex\|' cs motors --records
-check "… the project's settings for the app (M5)"         0 '^S\|gamma\|.*\|local\|[a-z]+\|[^|]+\|codex\|[0-9]+$' cs project set gamma show
+check "… the project's settings for the app (M5)"         0 '^S\|gamma\|.*\|local\|[a-z]+\|[^|]+\|codex\|[0-9]+\|-$' cs project set gamma show
 rm -f "$GR/next_prompt.md"; : > "$T/codex-rev.log"; : > "$FAKE_LOG"
 E0="$(grep -c 'REVIEWER-LOCAL-END project=gamma' "$LOGF")"
 printf 'CODEX_WRITE_SCOPE=required\n' >> "$FLARMONY_CONF_DIR/policy.conf"
@@ -4876,7 +4876,7 @@ check "… someone else's flarmony: left as it is"            0 "is not Flarmony
 check "… unchanged"                                         0 '^echo mine$' cat "$W/b2/flarmony"
 # the backup: never to the public repository the install came from
 if command -v git > /dev/null 2>&1; then
-  mkdir -p "$W/bk"; (cd "$W/bk" && git init -q && git remote add origin https://github.com/MelihCevhertas/flarmony.git)
+  mkdir -p "$W/bk"; (cd "$W/bk" && git init -q && git remote add origin https://github.com/letsworktr/flarmony.git)
   absent "a public install: doctor says nothing of backups"   'backup:' env FLARMONY_BACKUP_ROOT="$W/bk" "$CS" doctor
   env FLARMONY_BACKUP_ROOT="$W/bk" "$CS" backup request > /dev/null; env FLARMONY_BACKUP_ROOT="$W/bk" "$CS" dispatch > /dev/null 2>&1
   check "… a push asked for: refused, not tried"              0 'BACKUP-REFUSED reason=origin-is-the-public-repository' cat "$LOGF"
@@ -5028,7 +5028,7 @@ sed -i.bak -e '/^CODEX_EXECUTOR=/d' -e '/^CODEX_REVIEWER=/d' "$FLARMONY_CONF_DIR
 printf 'AUTO_SETUP=on\nEXECUTOR_DEFAULT=codex\nREVIEWER_DEFAULT=codex\n' >> "$FLARMONY_CONF_DIR/policy.conf"
 mkdir -p "$HOME/autoz"; cs project add autoz --path "$HOME/autoz" > /dev/null
 check "the defaults Codex: a new project on Codex, both roles (3.0.99: no switch of its own)" 0 'PROJECT-SETUP project=autoz .*executor=codex reviewer=codex$' cat "$LOGF"
-check "… its settings"                                     0 '^S\|autoz\|.*\|codex\|off\|local\|(codex|off)\|-\|codex\|5$' cs project set autoz show
+check "… its settings"                                     0 '^S\|autoz\|.*\|codex\|off\|local\|(codex|off)\|-\|codex\|5\|-$' cs project set autoz show
 cs project rm autoz > /dev/null; rm -rf "$HOME/autoz" "$HOME/.claude/skills" "$FLARMONY_STATE_DIR/mode/autoz" "$FLARMONY_STATE_DIR/projset/autoz" "$FLARMONY_STATE_DIR/reviewer/autoz.local"
 printf 'EXECUTOR_DEFAULT=gemini\n' >> "$FLARMONY_CONF_DIR/policy.conf"
 check "a default that is no motor: config check says so"   1 'EXECUTOR_DEFAULT must be claude, codex or agy' cs config check
@@ -5375,7 +5375,9 @@ questions.dart|Key\(.questions-header.\)|the questions page keeps its title and 
 timeline.dart|LegendToggle\(model: model, entry: TimelineFilter\.project\(p\.name\)|a click on a timeline legend entry hides or shows it (6 Dec 04:15)
 events.dart|^ *LessonsBox\(model: model\),$|the lessons box stays on the events page, mended (12 Dec 19:06)
 project_page.dart|^ *ProjectAlerts\(model: model, project: name,|the alerts of a project are written out on its page, each with its buttons (28 Dec 15:42)
-overview.dart|for \(final t in w\.texts\)|the pill of a project on the overview says its alerts on hover (28 Dec 15:42)'
+overview.dart|for \(final t in w\.texts\)|the pill of a project on the overview says its alerts on hover (28 Dec 15:42)
+words.dart|String decidedByTool\(String motor\) => L\(.Kararı \$\{deciderName\(motor\)\} verdi.,|an answer that did not come from the owner asks who decided, with the name of the tool the project uses (30 Dec 00:45)
+settings_page.dart|Panel\(L\(.Proje öncelikleri., .Project priorities.\)|the priority of each project is set on the settings page (30 Dec 00:59)'
 DLOST=""
 while IFS='|' read -r f re why; do
   grep -qE "$re" "$ROOT/desktop/lib/src/$f" || DLOST="$DLOST; $why"
@@ -5648,7 +5650,7 @@ absent "… not the one answered in the app"                 'ASK-ANSWER-UNTRACK
 check "… the reviewer gets only Deniz's"                   0 '^asks_replied\|Q1$' at $(( DAY + 150 )) review gamma
 check "… and the other as not their"                         0 '^asks_untracked\|Q2$' at $(( DAY + 150 )) review gamma
 check "… the verdict: ANSWERS q=Q1"                        0 'ANSWERS q=Q1$' at $(( DAY + 150 )) review gamma
-check "… in what needs Deniz"                              0 '^att\|orange\|untracked\|gamma\|Q2$' at $(( DAY + 150 )) brief
+check "… in what needs Deniz"                              0 '^att\|orange\|untracked\|gamma\|Q2\|' at $(( DAY + 150 )) brief
 at $(( DAY + 180 )) dispatch > /dev/null 2>&1
 check "… logged once"                                      0 '^1$' sh -c "grep -c 'ASK-ANSWER-UNTRACKED project=gamma q=Q2' '$LOGF'"
 wr Q3 answered
@@ -5657,8 +5659,8 @@ check "… a heading changed to answered without them: too"   0 'ASK-ANSWER-UNTR
 at $(( DAY + 240 )) asks answer gamma Q2 "B) y" > /dev/null
 at $(( DAY + 300 )) dispatch > /dev/null 2>&1
 check "Deniz answers it in the app: it is their"             0 '^asks_replied\|Q1,Q2$' at $(( DAY + 330 )) review gamma
-absent "… and it leaves what needs Deniz"                  'untracked\|gamma\|Q2' at $(( DAY + 330 )) brief
-check "… the one the owner did not answer stays there"            0 '^att\|orange\|untracked\|gamma\|Q3$' at $(( DAY + 330 )) brief
+absent "… and it leaves what needs Deniz"                  'untracked\|gamma\|Q2\|' at $(( DAY + 330 )) brief
+check "… the one the owner did not answer stays there"            0 '^att\|orange\|untracked\|gamma\|Q3\|' at $(( DAY + 330 )) brief
 check "a week later it is no more shown"                   1 '' sh -c "FLARMONY_NOW=$(( DAY + 200 + 8 * 86400 )) '$CS' dispatch > /dev/null 2>&1; FLARMONY_NOW=$(( DAY + 200 + 8 * 86400 )) '$CS' brief | grep -q 'untracked|gamma|Q3'"
 # a question Flarmony saw before this check began is taken as it is
 printf '\n## Q4 · 2026-11-20 · G1 · replied\n**Question:** Soru 4?\n**Risk:** low\n**Answer:** A) eski\n' >> "$AM"
@@ -6844,6 +6846,18 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.130: the README's picture; the app's note as high as its words (test/t131.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t131.sh"
+# 3.0.131: who decided an answer that did not come through Flarmony; a project's priority by a command (test/t132.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t132.sh"
+# 3.0.133: the model of who does the tasks (test/t133.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t133.sh"
+# 3.0.134: the public repository's new address, and the installs from the old one (test/t134.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t134.sh"
+# 3.0.135: the time Flarmony worked on a project and the tokens spent, in all (test/t135.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t135.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

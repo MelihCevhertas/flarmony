@@ -33,7 +33,7 @@ struct HumanEvent: Identifiable {
         var text = e.text
         var tone = Tone.off
         switch ev {
-        case "RUN-START": icon = "play.fill"; text = L("arka plan çalışması başladı", "background run started"); tone = .good
+        case "RUN-START": icon = "play.fill"; text = L("arka plan çalışması başladı", "background run started") + (v("model").isEmpty ? "" : " · \(v("model"))"); tone = .good
         case "RUN-END":
             let r = runResult("rc=" + v("rc"))
             icon = v("rc") == "0" ? "stop.fill" : "exclamationmark.triangle.fill"
@@ -81,6 +81,7 @@ struct HumanEvent: Identifiable {
             switch v("via") {
             case "default": text = L("\(v("q")) cevap gelmediği için varsayılanla cevaplandı", "\(v("q")) answered with the default since no answer came"); tone = .calm
             case "chat": text = L("\(v("q")) sorusunu sohbetten cevapladın", "you answered \(v("q")) in a chat")
+            case "message": text = L("\(v("q")): \(v("m")) mesajındaki kararın kaydedildi", "\(v("q")): your decision in message \(v("m")) was recorded")
             case "drill": text = L("\(v("q")) tatbikatta senin yerine cevaplandı", "\(v("q")) answered for you in a drill"); tone = .calm
             default: text = L("\(v("q")) sorusunu cevapladın", "you answered \(v("q"))")
             }
@@ -88,6 +89,12 @@ struct HumanEvent: Identifiable {
         case "ASK-ANSWER-UNTRACKED":
             icon = "person.crop.circle.badge.questionmark"; tone = .warn
             text = L("\(v("q")) sorusuna senden gelmeyen bir cevap yazıldı; reviewer'a verilmedi", "an answer that did not come from you was written to \(v("q")); it was not given to the reviewer")
+        case "ASK-ANSWER-CONFIRMED":
+            icon = "checkmark.bubble"; tone = .mine
+            text = L("\(v("q")): kararı senin verdiğini söyledin", "\(v("q")): you said the decision was yours")
+        case "ASK-REOPENED":
+            icon = "arrow.uturn.backward.circle"; tone = .mine
+            text = L("\(v("q")): kararı sen vermemiştin, soru yeniden açıldı", "\(v("q")): the decision was not yours, the question is open again")
         case "PILOT":
             icon = "gauge.with.dots.needle.67percent"
             text = PilotInfo(mode: v("mode"), slots: Int(v("slots")) ?? 2, why: v("why")).acting

@@ -21,21 +21,23 @@ proj_in_hours() {  # proj_in_hours <project> [epoch]: the project may start work
 
 proj_dryrun() { [ "$(projset_get "$1" dryrun)" = 1 ]; }
 
-cmd_project_set() {  # project set <name> cap N|off | hours H-H|off | dryrun on|off | … | auditor … | appraise … | show
+cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | … | auditor … | appraise … | show
   local p="${1:-}" k="${2:-show}" v="${3:-}" f
   need_proj "$p"; f="$STATE/projset/$p"; [ -d "$STATE/projset" ] || mkdir -p "$STATE/projset"   # projset_file (3.0.109: a mkdir for each project the app read)
   case "$k" in
     show)
-      # S|name|cap|hours|dryrun|agent|second|runner|auditor|auditor model|reviewer motor as set|audit share
+      # S|name|cap|hours|dryrun|agent|second|runner|auditor|auditor model|reviewer motor as set|audit share|task model
       # second: off|claude|codex|agy (3.0.99; on|off before); auditor: who rates its picks (proj_auditor, 3.0.99:
       # owner|<AI>|off; its own setting, "-" the weekly auditor's, before); model: "-" the AI's own default;
-      # reviewer as set (M5: claude, or codex; reviewer_motor says whether it runs on it); share: percent (3.0.99)
-      local c h d ag am rw
+      # reviewer as set (M5: claude, or codex; reviewer_motor says whether it runs on it); share: percent (3.0.99);
+      # then the model its tasks run on ("-": the reviewer's choice per task, else the tool's default; 3.0.133)
+      local c h d ag am rw em ew
       kv_get_v c "$f" cap; kv_get_v h "$f" hours; kv_get_v d "$f" dryrun; kv_get_v rw "$f" reviewer
       [ "$rw" = codex ] || rw=claude
       ag="$(agent_of "$p")"; am="$(proj_auditor_model "$p")"; am="${am%%$'\n'*}"   # its first line
-      printf 'S|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$p" "${c:--}" "${h:--}" "${d:-0}" "$ag" "$(second_motor "$p")" "$(reviewer_runner "$p")" "$(proj_auditor "$p")" "${am:--}" \
-        "$rw" "$(proj_audit_pct "$p")"
+      kv_get_v em "$f" executor_model; kv_get_v ew "$f" executor_model_for; [ "$ew" = "$ag" ] || em=""   # proj_exec_model, no subshell
+      printf 'S|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$p" "${c:--}" "${h:--}" "${d:-0}" "$ag" "$(second_motor "$p")" "$(reviewer_runner "$p")" "$(proj_auditor "$p")" "${am:--}" \
+        "$rw" "$(proj_audit_pct "$p")" "${em:--}"
       return 0 ;;
     auditor) shift 2; proj_auditor_set "$p" ${1+"$@"}; return ;;
     audit)   # the share of its accepted tasks its auditor rates, percent (3.0.99, the owner: "let them choose a percentage")
@@ -60,6 +62,20 @@ cmd_project_set() {  # project set <name> cap N|off | hours H-H|off | dryrun on|
         *" $v "*) [ "$v" = off ] && v=""; kv_set "$f" appraise "$v"; v="${v:-off}" ;;
         *) die "appraise: off or every ${APPRAISE_EVERY// /, } days (Codex scores the project at night)" ;;
       esac ;;
+    prio)   # 3.0.131 (the owner, 30 Dec 2026: "each project's priority set from the settings page"): 1 goes first in the
+      # heavy-step queue and starts under "priority only" too, 2 is normal, 3 goes last. It is the second column of the
+      # project's line in projects.conf, written here so nobody edits that file by hand; never from inside a run
+      if [ -n "${FL_P:-}" ]; then
+        log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=project-set-prio-from-a-run"
+        die "the priority of $p is $OWNER_NAME's setting: a run of $FL_P never changes it"
+      fi
+      [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the priority of $p is set on $OWNER_NAME's machine (the app's settings), not from a mounted view"
+      case "$v" in 1|2|3) ;; *) die "prio: 1 (first), 2 (normal) or 3 (last)" ;; esac
+      awk -F'|' -v n="$p" -v v="$v" 'BEGIN { OFS = "|" }
+        !/^[ \t]*#/ && NF >= 2 { k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k); if (k == n && !done) { $2 = " " v " "; done = 1 } }
+        { print }
+        END { exit !done }' "$PROJECTS" > "$PROJECTS.tmp.$$" || { rm -f "$PROJECTS.tmp.$$"; die "no line for $p in $PROJECTS"; }
+      mv "$PROJECTS.tmp.$$" "$PROJECTS" || die "could not write $PROJECTS" ;;
     cap)
       case "$v" in off) kv_set "$f" cap "" ;; *) is_num "$v" || die "cap: a number of tasks a day, or off"; kv_set "$f" cap "$v" ;; esac ;;
     hours)
@@ -89,6 +105,20 @@ cmd_project_set() {  # project set <name> cap N|off | hours H-H|off | dryrun on|
           # the drill too (3.0.93: drill start --agent agy tests its guard end to end)
           kv_set "$f" agent "$v" ;;
         *) die "$k: ${MOTOR_NAMES// / or }" ;;
+      esac ;;
+    model)   # the model all its tasks run on (3.0.133), for the motor that does them now; default: the reviewer's choice
+      # per task again. The owner's setting: a run never picks a dearer model for the next one
+      if [ -n "${FL_P:-}" ]; then
+        log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=project-set-model-from-a-run"
+        die "the model of $p's tasks is $OWNER_NAME's setting: a run of $FL_P never changes it"
+      fi
+      local mo; mo="$(agent_of "$p")"
+      case "$v" in
+        "") die "model: a model name (opus, sonnet, haiku, gpt-…), or default" ;;
+        default) kv_set "$f" executor_model "" ;;
+        *) [ "$mo" != agy ] || die "model: the Antigravity CLI does $p's tasks on its own default model"
+           printf '%s' "$v" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' || die "model: a model name like opus or gpt-5.1-codex (letters, digits, . _ : -)"
+           kv_set "$f" executor_model "$v"; kv_set "$f" executor_model_for "$mo" ;;
       esac ;;
     reviewer)   # which motor reviews the project (M2, architecture §6): the owner's setting, never from inside a run
       if [ -n "${FL_P:-}" ]; then
@@ -162,7 +192,7 @@ cmd_project_set() {  # project set <name> cap N|off | hours H-H|off | dryrun on|
                kv_set "$f" net "$v" ;;
           esac ;;
       esac ;;
-    *) die "usage: flarmony project set <name> cap N|off | hours H-H|off | dryrun on|off | executor claude|codex|agy | reviewer claude|codex | second off|claude|codex|agy | sandbox on|off | outside <dir>[:<dir>]|off | net <domain>[,<domain>]|off | nosandbox <command pattern>[,…]|off | shared-ports <port>[,…]|off | auditor owner|claude|codex|agy|off [--model <model>|--model default] | audit 1|2|5|10|20|50|100 | appraise off|7|14|30 | show" ;;
+    *) die "usage: flarmony project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | executor claude|codex|agy | model <model>|default | reviewer claude|codex | second off|claude|codex|agy | sandbox on|off | outside <dir>[:<dir>]|off | net <domain>[,<domain>]|off | nosandbox <command pattern>[,…]|off | shared-ports <port>[,…]|off | auditor owner|claude|codex|agy|off [--model <model>|--model default] | audit 1|2|5|10|20|50|100 | appraise off|7|14|30 | show" ;;
   esac
   log_ev PROJECT-SET "project=$p $k=${v:-}"
   echo "SET $p $k ${v:-}"

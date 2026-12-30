@@ -1,7 +1,8 @@
 // What waits on the owner in one project, written out at the top of its page (3.0.127; the owner, 28 Dec 2026: the
 // overview's line said "1 uyarı" and no page said what it was): each alert in words, with its buttons under it. It is
 // above the page's tabs, outside what scrolls, so its height has a ceiling whatever the data (3.0.58, 3.0.110): at
-// most three alerts of at most two lines each (the whole text on hover), the rest counted in one line.
+// most three alerts of at most two lines each (the whole text on hover), the rest counted in one line. An answer that
+// did not come from the owner (3.0.131) adds two lines of one row each: the question and the answer as written.
 import 'package:flutter/material.dart';
 
 import 'look.dart';
@@ -52,7 +53,7 @@ class ProjectAlerts extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         for (var i = 0; i < shown.length; i++) ...[
           if (i > 0) const SizedBox(height: 10),
-          _row(context, shown[i]),
+          _row(context, shown[i], _tag(shown[i], shown)),
         ],
         if (rest.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -66,9 +67,14 @@ class ProjectAlerts extends StatelessWidget {
     );
   }
 
-  Widget _row(BuildContext context, AttentionItem item) {
-    final buttons = _buttons(context, item);
-    return Row(key: Key('alert-${item.code}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
+  /// What an alert's keys are made of: its code, and what it is about when the page has two of its kind (3.0.131: three
+  /// answers that did not come from the owner had the same key; a debug build stopped drawing there).
+  static String _tag(AttentionItem item, List<AttentionItem> shown) =>
+      shown.where((o) => o.code == item.code).length > 1 ? '${item.code}-${item.a}' : item.code;
+
+  Widget _row(BuildContext context, AttentionItem item, String tag) {
+    final buttons = _buttons(context, item, tag);
+    return Row(key: Key('alert-$tag'), crossAxisAlignment: CrossAxisAlignment.start, children: [
       ToneIcon(icon: item.icon, tone: item.tone, size: 24),
       const SizedBox(width: 10),
       Expanded(
@@ -77,6 +83,12 @@ class ProjectAlerts extends StatelessWidget {
             message: item.text,
             child: Text(item.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
           ),
+          if (item.code == 'untracked' && (item.c.isNotEmpty || item.d.isNotEmpty)) ...[
+            const SizedBox(height: 3),
+            _detail(context, '$tag-question', L('Soru: ', 'Question: ') + item.c),
+            _detail(context, '$tag-answer',
+                L('Yazılan cevap: ', 'Answer as written: ') + (item.d.isEmpty ? L('(boş; soru kapatılmış)', '(empty; the question was closed)') : item.d)),
+          ],
           if (buttons.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(spacing: 8, runSpacing: 6, children: buttons),
@@ -86,11 +98,18 @@ class ProjectAlerts extends StatelessWidget {
     ]);
   }
 
+  /// One row under an alert's words: cut where the page ends, whole on hover.
+  Widget _detail(BuildContext context, String id, String text) => Tooltip(
+        message: text,
+        child: Text(text,
+            key: Key('alert-detail-$id'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+      );
+
   /// The alert's buttons on the project's own page (the overview's AttentionActions open this page instead).
-  List<Widget> _buttons(BuildContext context, AttentionItem item) {
+  List<Widget> _buttons(BuildContext context, AttentionItem item, String tag) {
     final p = project;
     MacButton b(String id, String label, VoidCallback onPressed, {bool prominent = false}) =>
-        MacButton(label, key: Key('alert-${item.code}-$id'), onPressed: onPressed, style: prominent ? MacStyle.prominent : MacStyle.bordered);
+        MacButton(label, key: Key('alert-$tag-$id'), onPressed: onPressed, style: prominent ? MacStyle.prominent : MacStyle.bordered);
     switch (item.code) {
       case 'gate':
         return [
@@ -102,7 +121,12 @@ class ProjectAlerts extends StatelessWidget {
       case 'secret':
         return [b('ask', L('Soruya git', 'Go to the question'), () => model.openAsks(p), prominent: true)];
       case 'untracked':
-        return [b('ask', L('Soruya git', 'Go to the question'), () => model.openAsks(p))];
+        // 3.0.131 (the owner, 30 Dec 2026): "Soruya git" led nowhere, the question is not open; the owner says who
+        // decided: they (the answer is theirs, the reviewer applies it) or the tool (the question opens again)
+        return [
+          b('mine', decidedByMe(), () => model.confirmAnswer(p, item.a)),
+          b('tool', decidedByTool(item.b), () => model.reopenAsk(p, item.a)),
+        ];
       case 'idle':
         return [
           b('write', L("Reviewer'a yaz", 'Write to the reviewer'), () => showMessagesSheet(context, model, p)),

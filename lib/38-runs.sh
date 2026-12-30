@@ -83,6 +83,8 @@ cmd_reviewer() {  # reviewer start|end <project> [summary] | reviewer fire <proj
       case "$sm" in *"nothing new ("*) q=1 ;; esac
       # 3.0.76: what this empty run read; while it stays the same, the next turns are quick (review_fp)
       if [ "$q" = 1 ]; then kv_set "$f" empty_fp "$(review_fp "$p")"; else kv_set "$f" empty_fp ""; fi
+      # one in Claude's cloud ends here (one on this machine: when its process does), once (3.0.135)
+      [ -n "$(kv_get "$f" ended)" ] || [ "$(reviewer_runner "$p")" = local ] || total_add "$p" review "$(kv_get "$f" started)" "$n" "" "" cloud
       kv_set "$f" ended "$n"; kv_set "$f" summary "$sm"; kv_set "$f" accepted "$na"; kv_set "$f" rejected "$nr"
       log_ev REVIEWER-END "project=$p run=$rn accepted=$na rejected=$nr quick=$q"
       msgs_reply_check "$p"   # a message it took in and left without a reply (3.0.66)

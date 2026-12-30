@@ -12,7 +12,7 @@
 set -u
 exec 2>&1   # one stream: setup.ps1 reads stdout line by line (gh writes its one-time code to stderr)
 export PATH="$HOME/.local/bin:$HOME/.codex/bin:$PATH"
-REPO_URL="${FLARMONY_REPO_URL:-https://github.com/MelihCevhertas/flarmony}"   # where Flarmony comes from (install.sh's)
+REPO_URL="${FLARMONY_REPO_URL:-https://github.com/letsworktr/flarmony}"   # where Flarmony comes from (install.sh's)
 REPO="${REPO_URL#https://github.com/}"   # owner/name, for gh
 tr_() { if [ "${FL_LANG:-en}" = tr ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
 say() { printf '%s\n' "$*"; }
@@ -127,8 +127,8 @@ net_check() {  # what the network looks like from here, for the log (no secrets:
   local u
   say "...   $(tr_ 'ağ denetimi' 'network check')"
   say "      mtu: $(ip -o link show eth0 2> /dev/null | sed -n 's/.* mtu \([0-9]*\).*/\1/p')"
-  for u in https://api.github.com/zen https://github.com/MelihCevhertas/flarmony.git/info/refs?service=git-upload-pack \
-           https://codeload.github.com/MelihCevhertas/flarmony/tar.gz/refs/heads/main; do
+  for u in https://api.github.com/zen "$REPO_URL.git/info/refs?service=git-upload-pack" \
+           "https://codeload.github.com/$REPO/tar.gz/refs/heads/main"; do
     say "      $(curl -sS -o /dev/null --max-time 60 -w '%{http_code} %{size_download}B %{time_total}s %{http_version}' "$u" 2>&1 | head -n 1)  $u"
   done
 }

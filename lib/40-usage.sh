@@ -24,7 +24,8 @@ fmt_day() {  # epoch -> local YYYY-MM-DD
   printf '%04d-%02d-%02d' "$y" "$m" "$d"
 }
 
-usage_scan() {  # usage_scan <jsonl> <cache>: add the file's new complete lines to its cache
+usage_scan() {  # usage_scan <jsonl> <cache> [from to]: add the file's new complete lines to its cache (only the answers
+  # between two epochs, for a project's totals: a cache of its own then, never the shared one)
   local file="$1" cache="$2" size off=0 lastb partial=0
   size="$(fsize "$file")"; is_num "$size" || return 0
   if [ -f "$cache" ]; then off="$(sed -n 's/^off=//p' "$cache" | head -n 1)"; is_num "$off" || off=0; fi
@@ -32,7 +33,7 @@ usage_scan() {  # usage_scan <jsonl> <cache>: add the file's new complete lines 
   [ "$off" = "$size" ] && { touch "$cache"; return 0; }
   lastb="$(tail -c +"$size" "$file" 2>/dev/null | head -c 1 | od -An -tx1 | tr -d ' \n')"
   [ "$lastb" = 0a ] || partial=1
-  tail -c +$(( off + 1 )) "$file" 2>/dev/null | head -c $(( size - off )) | LC_ALL=C awk -v tzo="$TZ_OFFSET_SEC" -v partial="$partial" '
+  tail -c +$(( off + 1 )) "$file" 2>/dev/null | head -c $(( size - off )) | LC_ALL=C awk -v tzo="$TZ_OFFSET_SEC" -v partial="$partial" -v lo="${3:-0}" -v hi="${4:-0}" '
     function dfc(y, m, d,   era, yoe, doy) {
       y -= (m <= 2); era = int(y / 400); yoe = y - era * 400
       doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
@@ -63,6 +64,7 @@ usage_scan() {  # usage_scan <jsonl> <cache>: add the file's new complete lines 
       if (match(line, /"timestamp":"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) == 0) return
       ts = substr(line, RSTART + 13, 19)
       e = dfc(substr(ts, 1, 4) + 0, substr(ts, 6, 2) + 0, substr(ts, 9, 2) + 0) * 86400 + substr(ts, 12, 2) * 3600 + substr(ts, 15, 2) * 60 + substr(ts, 18, 2)
+      if (hi > 0 && (e < lo || e > hi)) return
       day = cfd(int((e + tzo) / 86400))
       if (match(line, /"id":"msg_[A-Za-z0-9_]+"/)) id = substr(line, RSTART + 6, RLENGTH - 7); else id = "line" NR
       if (!(id in dd)) ord[++nid] = id
@@ -129,7 +131,7 @@ usage_records() {  # usage_records <days>: U|project|day|input|cache write|cache
   return 0
 }
 
-fmt_tok() { awk -v n="${1:-0}" 'BEGIN { if (n >= 999500) printf "%.1fM", n / 1e6; else if (n >= 9950) printf "%.0fk", n / 1e3; else if (n >= 1000) printf "%.1fk", n / 1e3; else printf "%d", n }'; }
+fmt_tok() { awk -v n="${1:-0}" 'BEGIN { if (n >= 999500000) printf "%.1fB", n / 1e9; else if (n >= 999500) printf "%.1fM", n / 1e6; else if (n >= 9950) printf "%.0fk", n / 1e3; else if (n >= 1000) printf "%.1fk", n / 1e3; else printf "%d", n }'; }
 
 cmd_usage() {  # usage [--days N] [--records]: tokens of each project's Claude Code sessions per local day
   local days="$USAGE_DAYS" rec=0 out p today n tot o

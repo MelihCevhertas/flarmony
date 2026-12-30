@@ -170,6 +170,7 @@ for name in ["brief", "brief-gate", "brief-audit", "brief-audit-proj", "brief-ap
         case "att": ok = s.attention.contains { $0.code == f.at(2) }
         case "pilot": ok = s.pilot.mode == p
         case "gate": ok = s.gates[p]?.result == f.at(2)
+        case "total": ok = f.count == 11 && f.int(2) != nil   // 3.0.135: shown by the Flutter app only (this one retires)
         case "share": ok = s.shares[p]?.target == f.int(2) && s.shares[p]?.estimate == num(f.at(3))   // its values (3.0.43)
         // 3.0.43 (cfg| passed through "default"): every kind has its check, and an unknown kind fails
         // every cfg key with its value, codex_executor too (3.0.52: an unknown key passed)

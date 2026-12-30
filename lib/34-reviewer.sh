@@ -19,6 +19,7 @@ function canon(k) {
   if (k == "options" || k == "choices" || k == "seçenekler" || k == "secenekler") return "Options"
   if (k == "recommendation" || k == "recommended" || k == "suggestion" || k == "öneri" || k == "Öneri" || k == "oneri" || k == "tavsiye") return "Recommendation"
   if (k == "answer" || k == "cevap" || k == "yanıt" || k == "yanit") return "Answer"
+  if (k == "earlier answer") return "Earlier"   # what a run wrote before the owner opened the question again (3.0.131)
   if (k == "asked by" || k == "soran") return "Asked by"
   if (k == "default" || k == "varsayılan" || k == "varsayilan") return "Default"
   if (k == "risk") return "Risk"
@@ -139,7 +140,76 @@ asks_answer() {  # asks_answer <project> <Qn> <text> [stamp] [via]: an answer; t
   echo "ANSWERED $p $q"
 }
 
-cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | asks answer <project> <Qn> <text…>
+asks_reopen() {  # asks_reopen <project> <Qn> <stamp>: the question is open again; an answer in the file becomes the line
+  # "**Earlier answer:** … <stamp>" under an empty "**Answer:**", so nobody reads it as the owner's (3.0.131)
+  local p="$1" q="$2" f tmp rc
+  f="$(reports_dir "$p")/$ASK_FILE"
+  [ -f "$f" ] || die "no $f"
+  file_lock "$f" || die "$f is being written by another answer (process $(cat "$f.lock/pid" 2>/dev/null)): try again"
+  tmp="$(dirname "$f")/.$ASK_FILE.tmp.$$"
+  AW_ID="$q" AW_STAMP="$3" awk "$ASK_AWK"'
+    BEGIN { id = ENVIRON["AW_ID"]; stamp = ENVIRON["AW_STAMP"] }
+    function keep() { if (old != "") print "**Earlier answer:** " old " " stamp; old = ""; cont = 0 }
+    /^## / {
+      if (cont) keep()
+      insec = 0
+      if ($0 ~ /^## Q[0-9]+[ \t]/) {
+        n = split(substr($0, 4), part, / · /)
+        if (trim(part[1]) == id) {
+          insec = 1; found = 1
+          last = (n >= 4 ? n - 1 : n); h = "## " trim(part[1])
+          for (i = 2; i <= last; i++) h = h " · " trim(part[i])
+          $0 = h " · open"
+        }
+      }
+      print; next }
+    insec && cont {
+      if (fieldkey($0) == "" && trim($0) != "") { old = (old == "" ? unlist($0) : old " " unlist($0)); next }
+      keep()
+    }
+    insec && fieldkey($0) == "Answer" { old = FVAL; cont = 1; print "**Answer:**"; next }
+    { print }
+    END { if (cont) keep(); if (!found) exit 3 }' "$f" > "$tmp"
+  rc=$?
+  if [ "$rc" != 0 ]; then
+    rm -f "$tmp"; file_unlock "$f"
+    [ "$rc" = 3 ] && die "no question $q in $f"
+    die "could not write $f"
+  fi
+  mv "$tmp" "$f" || { file_unlock "$f"; die "could not write $f"; }
+  file_unlock "$f"
+}
+ask_kind() {  # ask_kind <project> <Qn>: "<state>|own" for a question Flarmony itself asked (a permission, an audit, a secret,
+  # protected files), "<state>|-" for any other, nothing when the file has no such question
+  local f
+  f="$(reports_dir "$1")/$ASK_FILE"
+  [ -f "$f" ] || return 0
+  awk -v id="$2" "$ASK_AWK"'
+    function flush(   o) {
+      if (QID == id && !done) { o = (V["Audit"] != "" || V["Permission"] != "" || tolower(clean(V["Asked by"])) == "flarmony") ? "own" : "-"
+        printf "%s|%s\n", QSTATE, o; done = 1 }
+      reset() }
+    /^## / { flush(); if ($0 ~ /^## Q[0-9]+[ \t]/) heading($0); next }
+    QID != "" { body($0) }
+    END { flush() }' "$f"
+}
+ask_owner_only() {  # ask_owner_only <what>: these are the owner's own acts: never a run's, and from a mounted view only for
+  # what they said in a chat (--from-chat). Sets ASK_VIA (app|chat); "$@" after <what> are the command's words from $2 on
+  local what="$1" t
+  if [ -n "${FL_P:-}" ]; then
+    t="$(kv_get "$EXECS/$FL_P" task 2>/dev/null)"
+    log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "${t:--}") tool=cli why=asks-$what-from-a-run"
+    die "only $OWNER_NAME says whose decision it was (the Flarmony app or a chat): a run of $FL_P never does"
+  fi
+  ASK_VIA=app
+  if [ "${2:-}" = --from-chat ]; then ASK_VIA=chat
+  elif [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
+    die "only $OWNER_NAME says whose decision it was (from a mounted view only with --from-chat, when $OWNER_NAME said it in the chat)"
+  fi
+}
+
+cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | asks answer <project> <Qn> <text…> |
+  # asks confirm <project> <Qn> | asks reopen <project> <Qn>
   local p q
   case "${1:-}" in
     budget)
@@ -181,6 +251,34 @@ cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | a
       q="$(printf '%s' "$3" | tr q Q)"; shift 3
       asks_answer "$p" "$q" "$(text_nfc "$*" | tr '\r\n' '  ')" "$stamp" "$via"
       return $? ;;
+    confirm|reopen)
+      # 3.0.131 (the owner, 30 Dec 2026: "Cevap benim" says nothing; the button is who decided, with the tool's name): an
+      # answer that did not come through Flarmony is the owner's when they say so (confirm: the reviewer then applies
+      # it), or a run's (reopen: the question is open again and the owner answers it themself)
+      local sub="$1" sf v w
+      ask_owner_only "$sub" ${2+"$2"}
+      [ "$ASK_VIA" = chat ] && shift
+      p="${2:-}"; need_proj "$p"
+      [ -n "${3:-}" ] || die "usage: flarmony asks $sub [--from-chat] <project> <Qn>"
+      q="$(printf '%s' "$3" | tr q Q)"
+      case "$q" in Q[0-9]*) ;; *) die "usage: flarmony asks $sub [--from-chat] <project> <Qn>" ;; esac
+      case "${q#Q}" in *[!0-9]*) die "usage: flarmony asks $sub [--from-chat] <project> <Qn>" ;; esac
+      sf="$(asks_seen_file "$p")"; v="$(kv_get "$sf" "$q.tracked" 2>/dev/null)"
+      case "$v" in untracked:*|old) ;; *) die "$q of $p has no answer whose owner is in doubt" ;; esac
+      w="$(kv_get "$sf" "$q.by" 2>/dev/null)"; [ -n "$w" ] || w="$(ask_writer_default "$p")"
+      if [ "$sub" = confirm ]; then
+        kv_set "$sf" "$q.tracked" 1
+        log_ev ASK-ANSWER-CONFIRMED "project=$p q=$q via=$ASK_VIA"
+        echo "CONFIRMED $p $q"
+        return 0
+      fi
+      asks_reopen "$p" "$q" "($(tl "bunu bir çalışma yazdı, $OWNER_NAME değil; soru yeniden açıldı" "a run wrote this, not $OWNER_NAME; the question was opened again"), $(fmt_local "$(now)") $TZ_LABEL)"
+      # seen from now on: only an answer that comes after this is theirs; shown now, so no default answers it at once
+      v="$(now)"
+      kv_set "$sf" "$q" "$v"; kv_set "$sf" "$q.shown" "$v"; kv_set "$sf" "$q.tracked" ""; kv_set "$sf" "$q.reopened" "$v"
+      log_ev ASK-REOPENED "project=$p q=$q via=$ASK_VIA by=$(clean "$w")"
+      echo "REOPENED $p $q"
+      return 0 ;;
   esac
   if [ -n "${1:-}" ]; then need_proj "$1"; asks_of "$1"; return 0; fi
   for p in $(proj_names); do asks_of "$p"; done
@@ -418,7 +516,8 @@ fire_setup() {  # fire_setup <project> <fire url> (token on stdin) | fire_setup 
   echo "FIRE-SET $p"
 }
 
-cmd_msg() {  # msg add <project> <text…> | msg reply <project> <Mn> (text on stdin) | msg list <project>
+cmd_msg() {  # msg add <project> <text…> | msg reply <project> <Mn> (text on stdin) | msg answers <project> <Mn> <Qn> <text…> |
+  # msg list <project>
   local sub="${1:-}" p="${2:-}" text r id
   need_proj "$p"
   case "$sub" in
@@ -441,7 +540,38 @@ cmd_msg() {  # msg add <project> <text…> | msg reply <project> <Mn> (text on s
       text="$(plat_nfc | tr -d '\r' | sed 's/[[:blank:]]*$//' | awk 'NF { f = 1 } f')"
       [ -n "$(printf '%s' "$text" | tr -d ' \t\n')" ] || die "empty reply: write what this run did about $id"
       msg_reply "$p" "$id" "$text" ;;
+    answers)
+      # 3.0.131: what the owner decided in a message to the reviewer settles an open question — recorded by the
+      # reviewer that reads the message (its run here, or a mounted view), never by a task's run. Before this a
+      # reviewer could only close such a question by hand (the guard keeps every run from "asks answer", as it
+      # should), and the owner was then told that their own decision was not theirs. The message must have come
+      # through Flarmony (MSG-ADDED) after the question did, and the question is not one Flarmony itself asked.
+      local q k mt seen
+      id="$(printf '%s' "${3:-}" | tr m M)"; q="$(printf '%s' "${4:-}" | tr q Q)"
+      case "$id" in M[0-9]*) ;; *) die "usage: flarmony msg answers <project> <Mn> <Qn> <the owner's words>" ;; esac
+      case "${id#M}" in *[!0-9]*) die "usage: flarmony msg answers <project> <Mn> <Qn> <the owner's words>" ;; esac
+      case "$q" in Q[0-9]*) ;; *) die "usage: flarmony msg answers <project> <Mn> <Qn> <the owner's words>" ;; esac
+      case "${q#Q}" in *[!0-9]*) die "usage: flarmony msg answers <project> <Mn> <Qn> <the owner's words>" ;; esac
+      [ -n "${5:-}" ] || die "usage: flarmony msg answers <project> <Mn> <Qn> <the owner's words>"
+      shift 4
+      if [ -n "${FL_P:-}" ]; then
+        case "${FL_PR:-}" in */reviewer.prompt) k=reviewer ;; *) k=other ;; esac
+        if [ "$k" != reviewer ] || [ -n "${FL_PROMPT_FILE:-}${FL_OUT:-}" ] || [ "$FL_P" != "$p" ]; then
+          k="$(kv_get "$EXECS/$FL_P" task 2>/dev/null)"; log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "${k:--}") tool=cli why=msg-answers-from-a-run"
+          die "only the reviewer of $p records what $OWNER_NAME decided in a message to it: this run never does"
+        fi
+      fi
+      msgs_full "$p" | grep -q "^M|$p|$id|" || die "no message $id in $(inbox_file "$p")"
+      mt="$(awk -v pat=" MSG-ADDED project=$p id=$id" 'index($0 " ", pat " ") { t = substr($2, 3) } END { print t }' "$LOG" 2>/dev/null)"
+      is_num "$mt" || die "$id was not written through Flarmony (the app): its words are not taken as $OWNER_NAME's answer. Leave $q as it is and say so in your reply; $OWNER_NAME answers it in the app or a chat"
+      k="$(ask_kind "$p" "$q")"
+      [ -n "$k" ] || die "no question $q in $(reports_dir "$p")/$ASK_FILE"
+      [ "${k#*|}" = own ] && die "$q is Flarmony's own question (a permission, an audit, a secret or protected files): only $OWNER_NAME's answer in the app or a chat settles it"
+      [ "${k%%|*}" = open ] || die "$q is not open (${k%%|*}): nothing to record"
+      seen="$(kv_get "$(asks_seen_file "$p")" "$q" 2>/dev/null)"
+      if is_num "$seen" && [ "$mt" -lt "$seen" ]; then die "$id is older than $q: it cannot answer it"; fi
+      asks_answer "$p" "$q" "$(text_nfc "$*" | tr '\r\n' '  ')" "($OWNER_NAME, $(tl "$id mesajından" "from message $id"), $(fmt_local "$(now)") $TZ_LABEL)" "message m=$id" ;;
     list) msgs_full "$p" ;;
-    *) die "usage: flarmony msg add <project> <text> | msg reply <project> <Mn> (text on stdin) | msg list <project>" ;;
+    *) die "usage: flarmony msg add <project> <text> | msg reply <project> <Mn> (text on stdin) | msg answers <project> <Mn> <Qn> <text> | msg list <project>" ;;
   esac
 }

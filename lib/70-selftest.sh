@@ -142,9 +142,22 @@ backup_remote() {  # the repo's backup: its origin, unless that is the public re
   local u p
   # the URL as configured (get-url would apply url.*.insteadOf rewrites)
   u="$(git -C "${FLARMONY_BACKUP_ROOT:-$ROOT}" config --get remote.origin.url 2>/dev/null)" || return 1
-  p="$(sed -n 's/^from="\([^"]*\)".*/\1/p' "$ROOT/install.sh" 2>/dev/null)"   # install.sh's default source
-  [ -n "$p" ] && [ "$(repo_key "$u")" = "$(repo_key "$p")" ] && return 1
+  for p in $(public_address from) $(public_address was); do
+    [ "$(repo_key "$u")" = "$(repo_key "$p")" ] && return 1
+  done
   echo "$u"
+}
+public_address() { sed -n "s/^$1=\"\([^\"]*\)\".*/\1/p" "$ROOT/install.sh" 2>/dev/null; }  # from: install.sh's default source; was: its address before
+# 3.0.134 (the owner, 30 Dec 2026: the public repository moved to Let's Work's account): an install that came from the old
+# address gets the new one as its origin. GitHub sends the old one on, but only as long as nobody makes a repository there
+public_origin_tend() {  # prints the new address when it changed it
+  local u from was r="${FLARMONY_BACKUP_ROOT:-$ROOT}"
+  u="$(git -C "$r" config --get remote.origin.url 2>/dev/null)" || return 0
+  from="$(public_address from)"; was="$(public_address was)"
+  case "$u" in https://*) ;; *) return 0 ;; esac
+  [ -n "$from" ] && [ -n "$was" ] && [ "$(repo_key "$u")" = "$(repo_key "$was")" ] || return 0
+  git -C "$r" remote set-url origin "$from" 2>/dev/null && echo "$from"
+  return 0
 }
 repo_key() {  # repo_key <git URL>: host/owner/repo, the same for its https and ssh forms
   printf '%s' "$1" | sed -e 's#^[a-z+]*://##' -e 's#^[^@/]*@##' -e 's#:#/#' -e 's#\.git$##' -e 's#/$##' | tr '[:upper:]' '[:lower:]'

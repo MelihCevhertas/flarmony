@@ -16,7 +16,7 @@ cmd_project_args() {  # project args <name> [--set "<claude flags>"]: the flags 
 
 cmd_brief() {  # machine-readable status (menu-bar app): one record per line, fields separated by "|"
   local n l t m a flags eff since x prio task step state touched act pos=0 p f st tk fo lt iv pf pfs nt u ws ev
-  local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq qf uc
+  local mo ra rage na ss rfv qn qh hd ha sc atn="" tq=0 tp=0 pm psl pwhy eb gr gt la tf rl sq nh q tn=0 th=0 uq ub qf uc
   local fp="" ag bx by bz bw bv fd gc   # 3.0.109: values read into variables, not "$( )" (the app reads the brief)
   local NOW_HELD="${NOW_HELD:-}"; now_hold   # one moment: the clock is asked once (3.0.108)
   bar() { local _b_s; bar_v _b_s "${1:-}"; printf '%s' "$_b_s"; }   # tr '|\n' '/ ' (3.0.108)
@@ -130,6 +130,8 @@ QUEUE
       bar_v bx "$gc"; echo "gate|$p|$gr|${gt:--}|$bx"
     fi
     echo "share|$p|$(pilot_get "share.$p" "-")|$(awk -F'|' -v p="$p" '$1 == "P" && $2 == "seven_day" && $3 == p { v = $5 } END { print (v == "" ? "-" : v) }' "$STATE/quota.shares" 2>/dev/null)"
+    # its time and tokens since its count began (3.0.135): total|p|since|task s|review s|test s|in|cache w|cache r|out|unread
+    line1_v bx "$STATE/totals/$p"; [ -z "$bx" ] || echo "total|$p|$bx"
     # One state per project for the app, as a code (the app words it); the first that applies wins:
     # off | working|<task>|<s> | starting|<s> | limit|<until> | failing|<runs> | nosession | notick|<s since the tick>
     # | asks|<n> | held|<task> | queued|<n>|next,slot,budget | idle
@@ -187,11 +189,15 @@ QUEUE
     # a secret in a task's commits (3.0.3): the queue waits for the owner's answer; a=question, b=task
     sq="$(secret_hold_of "$p")"
     [ -n "$sq" ] && secret_held "$p" && atn="${atn}att|red|secret|$p|${sq#* }|${sq%% *}"$'\n'
-    # an answer that did not come from the owner (3.0.8): a=question; the reviewer does not apply it
-    while IFS= read -r uq; do
-      [ -n "$uq" ] && atn="${atn}att|orange|untracked|$p|$uq"$'\n'
+    # an answer that did not come from the owner (3.0.8): a=question; the reviewer does not apply it. 3.0.131: b=the
+    # tool whose run most likely wrote it ("-": not known), then the question's words and the answer as the file has it,
+    # so the app can ask who decided, the owner or that tool (asks confirm | asks reopen)
+    while IFS='|' read -r uq ub; do
+      [ -n "$uq" ] || continue
+      [ -n "$ub" ] || ub="$(ask_writer_default "$p")"
+      atn="${atn}att|orange|untracked|$p|$uq|$ub|$(ask_words "$p" "$uq")"$'\n'
     done <<EOF_UNTR
-$(awk -F= '$1 ~ /\.tracked$/ && $2 ~ /^untracked:/ { sub(/\.tracked$/, "", $1); print $1 }' "$(asks_seen_file "$p")" 2>/dev/null)
+$(awk -F= '$1 ~ /\.by$/ { B[substr($1, 1, length($1) - 3)] = $2 } $1 ~ /\.tracked$/ && $2 ~ /^untracked:/ { sub(/\.tracked$/, "", $1); U[++n] = $1 } END { for (i = 1; i <= n; i++) print U[i] "|" B[U[i]] }' "$(asks_seen_file "$p")" 2>/dev/null)
 EOF_UNTR
     [ "$na" -gt 0 ] && { tq=$(( tq + na )); tp=$(( tp + 1 )); }
     # a project with nothing to do for IDLE_ASK_DAYS: give it work or turn it off

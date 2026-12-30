@@ -1,13 +1,15 @@
 #!/bin/bash
 # install.sh [--from URL|DIR] [--to DIR] [init options]: Flarmony on a new Mac, Linux machine or WSL 2, in one step.
-# Clones the repo (default: the public github.com/MelihCevhertas/flarmony; --from for a fork or a private copy) into ~/flarmony,
+# Clones the repo (default: the public github.com/letsworktr/flarmony; --from for a fork or a private copy) into ~/flarmony,
 # then runs bin/flarmony init (state folder, claude check, dispatch job, doctor; --app: the app too).
 # Needs git and bash. From the web: curl -fsSL <raw install.sh> -o /tmp/flarmony-install.sh && bash /tmp/flarmony-install.sh --app
 # (a file, not a pipe: a failed download stops there, W1; a pipe into bash ended with 0 and the error scrolled by)
 # A second run on a machine that has it brings it to the newest release (a fast-forward; 3.0.114) and changes nothing
 # else that is already right.
 set -eu
-from="https://github.com/MelihCevhertas/flarmony.git"; to="$HOME/flarmony"
+from="https://github.com/letsworktr/flarmony.git"; to="$HOME/flarmony"
+# shellcheck disable=SC2034  # read by flarmony (public_addresses, lib/70): the public repository's address until 30 Dec 2026
+was="https://github.com/MelihCevhertas/flarmony.git"
 while [ $# -gt 0 ]; do
   case "$1" in
     --from) from="${2:?--from needs a URL or a folder}"; shift 2 ;;

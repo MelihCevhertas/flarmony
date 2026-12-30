@@ -200,8 +200,8 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
   fi
   # its write scope (M2): the profile when this Codex holds it; with CODEX_WRITE_SCOPE=required (the default) no run
   # otherwise, never the whole state folder writable
-  local wm cargs=""
-  wm="$(codex_write_mode)"
+  local wm cargs="" mdl
+  wm="$(codex_write_mode)"; mdl="$(proj_exec_model "$p" codex)"   # its own model (3.0.133), else Codex's default
   if [ "${wm%% *}" != profile ] && [ "${CODEX_WRITE_SCOPE:-required}" != off ]; then
     log_ev RUN-FAILED "project=$p reason=write-scope-${wm#legacy } agent=codex"
     echo "not started: Codex's write scope (${wm#legacy }): flarmony doctor"; return 1
@@ -213,7 +213,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
   printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n' "$ts" "$(now)" "$log" > "$runs/current"
   # shellcheck disable=SC2016,SC2094  # the inner script expands its own variables; the log path is only written
   FL_P="$p" FL_PATH="$(proj_path "$p")" FL_BIN="$cb" FL_STATE="$STATE" FL_LAST="$runs/$ts.last" FL_CARGS="$cargs" \
-  FL_PROMPT_FILE="$runs/$ts.prompt" FL_RUNS="$runs" FL_TS="$ts" FL_SELF="$SELF" FL_LOG="$log" \
+  FL_PROMPT_FILE="$runs/$ts.prompt" FL_RUNS="$runs" FL_TS="$ts" FL_SELF="$SELF" FL_LOG="$log" FL_MODEL="$mdl" \
   nohup /bin/bash -c '
     cd "$FL_PATH" || { "$FL_SELF" _run-ended "$FL_P" "$FL_TS" 66; exit 66; }
     # the write profile (M2): no approvals asked (none outside it), the profile as written; else the old sandbox
@@ -223,6 +223,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
     else
       set -- --approve-for-me --add-dir "$FL_STATE" -c sandbox_workspace_write.network_access=true
     fi
+    [ -n "$FL_MODEL" ] && set -- "$@" -m "$FL_MODEL"
     "$FL_BIN" exec --cd "$FL_PATH" "$@" -o "$FL_LAST" "$(cat "$FL_PROMPT_FILE")" < /dev/null &
     cpid=$!
     printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" > "$FL_RUNS/current"
@@ -230,7 +231,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
     wait "$cpid"; rc=$?
     "$FL_SELF" _run-ended "$FL_P" "$FL_TS" "$rc"
   ' > "$log" 2>&1 < /dev/null &
-  log_ev RUN-START "project=$p run=$ts agent=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)"
+  log_ev RUN-START "project=$p run=$ts${mdl:+ model=$mdl} agent=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)"
   echo "LAUNCHED $p run=$ts log=$log agent=codex"
 }
 

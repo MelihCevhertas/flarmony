@@ -5,6 +5,7 @@ import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/tasks.dart';
+import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -81,6 +82,51 @@ void main() {
     expect(find.byKey(const Key('alert-reviewersilent-fire')), findsNothing);
   });
 
+  uiTest('an answer that did not come from the owner: who decided, they or the tool the project uses (3.0.131; the owner, 30 Dec)', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'att|orange|untracked|gamma|Q7|codex|Which price?|B) 59 TL']));
+    final m = await page(tester, cli);
+    expect(find.text('Q7 has an answer, but it did not come from you. Who decided?'), findsOneWidget);
+    expect(find.text('Question: Which price?'), findsOneWidget);
+    expect(find.text('Answer as written: B) 59 TL'), findsOneWidget);
+    expect(find.byKey(const Key('alert-untracked-ask')), findsNothing, reason: '"Go to the question" led nowhere: the question is not open');
+    expect(find.text('I decided'), findsOneWidget);
+    expect(find.text('Codex decided'), findsOneWidget, reason: "the tool's name is the one the project uses");
+    await tester.tap(find.byKey(const Key('alert-untracked-mine')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'asks', 'confirm').single, ['asks', 'confirm', 'gamma', 'Q7']);
+    expect(m.message, 'Q7: recorded as your decision.');
+    await tester.tap(find.byKey(const Key('alert-untracked-tool')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'asks', 'reopen').single, ['asks', 'reopen', 'gamma', 'Q7']);
+    expect(m.message, 'Q7 is open again: it waits for your answer on the questions page.');
+  });
+
+  uiTest('… two of them on one page: each its own row and buttons (3.0.131: the same key twice stopped the drawing)', (tester) async {
+    final cli = FakeCli(snap(brief: [
+      'st|gamma|idle||',
+      'm|gamma|headless',
+      'att|orange|untracked|gamma|Q7|claude|Which price?|B) 59 TL',
+      'att|orange|untracked|gamma|Q8|claude|Which colour?|',
+    ]));
+    await page(tester, cli);
+    expect(find.byKey(const Key('alert-untracked-Q7')), findsOneWidget);
+    expect(find.byKey(const Key('alert-untracked-Q8')), findsOneWidget);
+    expect(find.text('Claude Code decided'), findsNWidgets(2));
+    await tester.tap(find.byKey(const Key('alert-untracked-Q8-mine')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'asks', 'confirm').single, ['asks', 'confirm', 'gamma', 'Q8']);
+    await tester.tap(find.byKey(const Key('alert-untracked-Q7-tool')));
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'asks', 'reopen').single, ['asks', 'reopen', 'gamma', 'Q7']);
+  });
+
+  uiTest('… a question closed with no answer, by a tool Flarmony could not tell: said so', (tester) async {
+    await page(tester, FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'att|orange|untracked|gamma|Q8|-|Go on?|'])));
+    expect(find.text('Answer as written: (empty; the question was closed)'), findsOneWidget);
+    expect(find.text('An AI decided'), findsOneWidget);
+    expect(find.text('Claude Code decided'), findsNothing);
+  });
+
   uiTest('the alerts on the page: not what its header says, not its questions, at most three written out (3.0.110)', (tester) async {
     final cli = FakeCli(snap(brief: [
       'st|gamma|failing|3||',
@@ -153,6 +199,42 @@ void main() {
     await tester.tap(find.text('At most 20%').last);
     await tester.pumpAndSettle();
     expect(calls(cli, 'pilot').single, ['pilot', 'share', 'gamma', '20']);
+  });
+
+  uiTest('Genel: what the project took in all, with its parts (3.0.135; the owner, 30 Dec)', (tester) async {
+    const since = now - 5 * 86400; // 26 Nov
+    final cli = FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'total|gamma|$since|10200|1800|300|100000|700000|11200000|400000|2']));
+    final m = await page(tester, cli);
+    final t = m.snap.totals['gamma']!;
+    expect((t.seconds, t.tokens), (12300, 12400000));
+    expect(find.text('3 h 25 min'), findsOneWidget);
+    expect(find.text('tasks 2 h 50 min · reviewer 30 min · tests 5 min'), findsOneWidget);
+    expect(find.text('12.4M'), findsOneWidget);
+    expect(find.text('new input 800k · from the cache 11.2M · output 400k · the tokens of 2 runs could not be read'), findsOneWidget);
+    expect(totalsInfo(since), contains('The count began on 26.11.2026'));
+    // on the overview its card says both at a glance
+    m.tab = 0;
+    await tester.pumpAndSettle();
+    expect(find.text('In all 3 h 25 min · 12.4M tokens'), findsOneWidget);
+  });
+
+  uiTest('Genel: a count that has just begun says so; none without the record (an older core)', (tester) async {
+    final cli = FakeCli(snap(brief: ['st|gamma|idle||', 'm|gamma|headless', 'total|gamma|$now|0|0|0|0|0|0|0|0']));
+    final m = await page(tester, cli);
+    expect(find.text('nothing finished yet'), findsNWidgets(2));
+    m.tab = 0;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('In all'), findsNothing);
+    cli.snapshot = snap(brief: ['st|gamma|idle||', 'm|gamma|headless']);
+    await m.refresh();
+    m.openProject('gamma');
+    await tester.pumpAndSettle();
+    expect(find.text('Time worked in all'), findsNothing);
+  });
+
+  test('a big count in words', () {
+    expect(fmtTok(1746000000), '1.7B');
+    expect(fmtTok(999400000), '999.4M');
   });
 
   uiTest('İşler: the queue with its badges and menu, the finished tasks, a revert asked first, the diff', (tester) async {
@@ -243,6 +325,46 @@ void main() {
     await tester.tap(find.byKey(const Key('remove-confirm-yes')));
     await tester.pumpAndSettle();
     expect(calls(cli, 'project', 'rm').single, ['project', 'rm', 'gamma']);
+  });
+
+  uiTest('Ayarlar: the model of who does the tasks, chosen as the auditor\'s is (3.0.133; the owner, 30 Dec)', (tester) async {
+    final cli = FakeCli(snap(
+      brief: ['m|gamma|headless', 'ps|gamma|-|-|0|claude|off|cloud|off|-|claude|5|-'],
+      motors: ['M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes'],
+    ));
+    final m = await page(tester, cli, section: 'settings');
+    expect(find.byKey(const Key('executor-model-gamma')), findsOneWidget);
+    expect(find.byKey(const Key('auditor-model-gamma')), findsNothing, reason: 'no auditor: no model of its own');
+    expect(find.text('Model: the default (the reviewer picks by the job)'), findsOneWidget, reason: 'the default is what is chosen, and says what it does');
+    expect(find.textContaining('the reviewer picks the model by the job'), findsOneWidget);
+    expect(find.textContaining('Only for tasks run in the background'), findsNothing);
+    await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
+    expect(calls(cli, 'project', 'set'), isEmpty, reason: 'nothing typed: nothing to save');
+    await tapShown(tester, find.byKey(const Key('executor-models-gamma')));
+    await tester.tap(find.text('opus').last);
+    await tester.pumpAndSettle();
+    expect(calls(cli, 'project', 'set'), isEmpty, reason: 'a pick fills the box; Save saves it');
+    await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
+    expect(calls(cli, 'project', 'set').single, ['project', 'set', 'gamma', 'model', 'opus']);
+    expect(m.message, 'gamma: its tasks run on opus from now on.');
+  });
+
+  uiTest("… one chosen: said; emptied: the default again; Codex's own list; the Antigravity CLI has none", (tester) async {
+    final cli = FakeCli(snap(brief: ['m|gamma|interactive', 'ps|gamma|-|-|0|codex|off|cloud|off|-|claude|5|gpt-6.2-astra']));
+    cli.answers['auditor'] = const CliResult(0, 'M|gpt-6.2-astra\nM|gpt-6.2-mini');
+    final m = await page(tester, cli, section: 'settings');
+    expect(find.textContaining('Every task runs on gpt-6.2-astra'), findsOneWidget);
+    expect(find.textContaining('Only for tasks run in the background'), findsOneWidget, reason: "a Terminal session's model is its own");
+    await tapShown(tester, find.byKey(const Key('executor-models-gamma')));
+    expect(find.text('gpt-6.2-mini'), findsOneWidget);
+    await tester.tap(find.text('The default').last);
+    await tester.pumpAndSettle();
+    await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
+    expect(calls(cli, 'project', 'set').single, ['project', 'set', 'gamma', 'model', 'default']);
+    cli.snapshot = snap(brief: ['m|gamma|headless', 'ps|gamma|-|-|0|agy|off|cloud|off|-|claude|5|-']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('executor-model-gamma')), findsNothing);
   });
 
   uiTest('Ayarlar: an auditor with its model, the share, the same tool doing the tasks said', (tester) async {

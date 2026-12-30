@@ -208,6 +208,7 @@ void main() {
           'pilot' => s.pilot.mode == p,
           'gate' => s.gates[p]?.result == at(f, 2),
           'share' => s.shares[p]?.target == intAt(f, 2) && s.shares[p]?.estimate == numOf(at(f, 3)),
+          'total' => s.totals[p]?.since == intAt(f, 2) && f.length == 11 && s.totals[p]?.unread == intAt(f, 10),
           'cfg' => switch (p) {
               'ask_hour' => s.askHour == (intAt(f, 2) ?? 10),
               'session_hours' => s.sessionHours == (intAt(f, 2) ?? 2),

@@ -469,7 +469,7 @@ struct AttentionItem: Identifiable {
         case "quota7": return L("Haftalık Claude limitinin %\(a) kadarı doldu (sıfırlanma \(b)). Hafta bitmeden dolabilir; istersen yalnız öncelikli görevler başlasın.", "\(a)% of the weekly Claude limit is used (resets \(b)). It could run out before the week ends; you can let only priority tasks start.")
         case "quotaerr": return L("Claude limitleri okunamıyor: ", "The Claude limits cannot be read: ") + QuotaInfo.errorText(a)
         case "secret": return L("\(b) görevinin commit'lerinde anahtar ya da token görünüyor. Projenin kuyruğu sen \(a) sorusunu cevaplayana kadar duruyor; önce farka bak, sonra cevapla.", "A key or token shows in the commits of \(b). The project's queue stops until you answer \(a); look at the diff first, then answer.")
-        case "untracked": return L("\(a) sorusunun cevabı senin üzerinden gelmedi (uygulamadan, sohbetten ya da tatbikattan değil): dosyaya başka biri yazdı. Reviewer bu cevabı uygulamaz. Cevap senin değilse soruyu aç ve kendin cevapla.", "The answer to \(a) did not come through you (not from the app, a chat or a drill): someone else wrote it into the file. The reviewer does not apply it. If the answer is not yours, open the question and answer it yourself.")
+        case "untracked": return L("\(a) cevaplanmış ama cevap senden gelmedi. Kararı kim verdi?", "\(a) has an answer, but it did not come from you. Who decided?")
         case "gate": return L("\(a) bitti ama testleri geçmedi. Sıra durdu; reviewer çıktıyı görüp düzeltecek. Acelen varsa çıktıya bak.", "\(a) is done but its tests failed. The queue stopped; the reviewer will see the output and fix it. Look at the output if you are in a hurry.")
         case "pilot": return PilotInfo(mode: a, why: b).line
         case "gatebroken":
@@ -532,7 +532,7 @@ struct AttentionItem: Identifiable {
         case "quotaerr": return L("Limitler okunamıyor", "Limits cannot be read")
         case "gate": return L("\(project): testler geçmedi", "\(project): tests failed")
         case "secret": return L("\(project): commit'te gizli bilgi, sıra durdu", "\(project): a secret in a commit, the queue stopped")
-        case "untracked": return L("\(project): \(a) cevabı senden gelmedi", "\(project): the answer to \(a) did not come from you")
+        case "untracked": return L("\(project): \(a) kararını kim verdi?", "\(project): who decided \(a)?")
         case "pilot": return L("Pilot yavaşlattı", "The pilot slowed down")
         case "gatebroken": return L("\(project): test komutu çalışmadı", "\(project): the test command did not run")
         case "health": return L("Kontrol: \(a)", "Check: \(a)")
