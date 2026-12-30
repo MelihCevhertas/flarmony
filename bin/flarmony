@@ -11,10 +11,15 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.137
-# Numbers and character ranges as in the C locale; text stays UTF-8. A Turkish locale writes 5,45 for 5.45 (the app
-# then reads no number) and leaves "i" out of [a-z] (project folders were then not found by their names).
-if [ -n "${LC_ALL:-}" ]; then export LANG="$LC_ALL"; unset LC_ALL; fi
+VERSION=3.0.139
+# One locale whoever starts it: none, as the scheduler's own (launchd, cron, systemd) runs always had. A Turkish locale
+# writes 5,45 for 5.45 (the app then reads no number) and leaves "i" out of [a-z] (project folders were then not found by
+# their names). In a UTF-8 locale the Mac's awk, sed, tr and cut end at the first byte that is not UTF-8 (3.0.138: half a
+# letter in one question, and no answer in that project could be written from the app, while the dispatch job read the
+# same file). Text is bytes here and stays as it is; free text is shortened only with cut_text and ucut (lib/10-core.sh).
+# The caller's own locale is kept for the command of a heavy step (own_locale in lib/20-commands.sh: CocoaPods wants UTF-8).
+OWN_LANG="${LC_ALL:-${LANG:-}}"; OWN_CTYPE="${LC_ALL:-${LC_CTYPE:-}}"
+unset LC_ALL LC_CTYPE LC_MESSAGES LANG
 export LC_NUMERIC=C LC_COLLATE=C
 
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"

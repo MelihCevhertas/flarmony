@@ -3,6 +3,30 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.139 — 30 December 2026
+Plan: nothing is confirmed that was not written (what a hunt for defects through the code found).
+- A setting that could not be written (another process held its file, or it cannot be written) says so and the old one
+  stands: project settings, the auditor, the pilot, the reviewer's place, the mode and "stop everything". They said "saved".
+- Reordering a queue never hides a prompt when it stops half way, does not run beside a promotion, and keeps the order from
+  ten prompts on.
+- A message to the reviewer takes the lock its replies take: a reply saved in the same moment could erase it. The project
+  list has one writer at a time too: a priority set while a project was added could drop the new project.
+- A state file that cannot be read is not rewritten with one key. An audit's question counts as closed, and a permission as
+  granted, only once that is in the file.
+- Codex's usage limit is recognized in its newer words ("try again at Dec 31st, 2026 3:50 AM"). An audit or an appraisal
+  that meets a usage limit waits for it instead of failing for good, and the log says so.
+- `install.sh --to` puts a link at `~/flarmony`, where the app and the projects' rules look. The app keeps the numbers it
+  read last when a read fails, and says so. The Windows setup (0.4.3) says "no problems" only when its check finished.
+
+## 3.0.138 — 30 December 2026
+Plan: half a letter in a file stops nothing, and Flarmony writes none.
+- An auditor's reasons longer than the limit could be cut inside a letter that takes two bytes. In the app's UTF-8 locale
+  the Mac's awk ends at such a byte, so no answer to that project's questions could be saved and the question itself was
+  not shown. Flarmony now runs in the same locale (none) whoever starts it, as its scheduler always did, and reads past it.
+  The command of a heavy step (`flarmony run`) gets its caller's locale back.
+- Free text is shortened between letters everywhere; an auditor's long reasons end with a sentence and say they were cut.
+- A question that could not be closed in its file is no longer logged as closed: it is tried again.
+
 ## 3.0.137 — 30 December 2026
 Plan: nothing goes wrong at the first step on a new Mac.
 - `install.sh --app` puts in the release's ready app on every Mac. One with Flutter but without Xcode or CocoaPods used to

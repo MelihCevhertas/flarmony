@@ -176,7 +176,11 @@ motor_held() {  # motor_held <motor>
   kv_get_v u "$f" until; now_v tn
   is_num "$u" && [ "$tn" -lt "$u" ]
 }
-codex_reset_epoch() {  # codex_reset_epoch <message>: "try again in 2 hours 5 minutes" (Codex's words) as an epoch, else nothing
+codex_reset_epoch() {  # codex_reset_epoch <message>: "try again in 2 hours 5 minutes", or "try again at Dec 31st, 2026 3:50 AM"
+  # (this machine's time, "at 3:50 AM" on the same day; a field case of 30 Dec 2026, codex 0.180), as an epoch, else nothing
+  local at
+  at="$(printf '%s\n' "$1" | sed -nE 's/.*[Tt]ry again at (([A-Za-z]{3})[a-z]* ([0-9]{1,2})(st|nd|rd|th)?,? ([0-9]{4},? )?(at )?)?([0-9]{1,2}(:[0-9]{2})? ?[AaPp][Mm]).*/resets \2 \3 \7/p' | tail -n 1)"
+  [ -z "$at" ] || { reset_epoch "$at"; return 0; }
   printf '%s\n' "$1" | awk -v now="$(now)" '
     { s = s " " tolower($0) }
     END {
@@ -190,10 +194,23 @@ codex_reset_epoch() {  # codex_reset_epoch <message>: "try again in 2 hours 5 mi
       if (t > 0) print now + t
     }'
 }
-limit_line() {  # limit_line <log>: Claude's usage-limit message among the log's last lines, if there is one
-  tail -n 60 "$1" 2>/dev/null | grep -i -E \
+limit_line() {  # limit_line <log>: Claude's or Codex's usage-limit message among the log's last lines, if there is one
+  # (Codex writes "You’ve" with a typographic apostrophe: its limit was not seen until 3.0.139)
+  tail -n "${LIMIT_TAIL:-60}" "$1" 2>/dev/null | sed "s/’/'/g" | grep -i -E \
     "you've hit your [a-z0-9 -]*limit|you've reached your [a-z0-9 -]*limit|[0-9]-hour limit reached|claude (ai )?usage limit reached|^usage limit reached|out of extra usage|^api error: rate limit reached" \
     | tail -n 1
+}
+limit_hold() {  # limit_hold <motor> <project, or -> <log>: when the log ends with the motor's usage-limit message, the motor is
+  # held until the time it names (USAGE-LIMIT) and LIMIT_LINE is the message; else 1. A task's run, and since 3.0.139 an
+  # audit and an appraisal: those failed until they gave up, and nothing said why
+  local until
+  LIMIT_LINE="$(limit_line "$3")"; [ -n "$LIMIT_LINE" ] || return 1
+  if [ "$1" = codex ]; then until="$(codex_reset_epoch "$(tail -n "${LIMIT_TAIL:-60}" "$3" 2>/dev/null)")"; else until="$(reset_epoch "$LIMIT_LINE")"; fi
+  if ! is_num "$until" || [ "$until" -gt $(( $(now) + 8 * 86400 )) ]; then until=$(( $(now) + USAGE_HOLD_MIN * 60 )); fi
+  mkdir -p "$STATE"
+  printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$until" "$(now)" "$2" \
+    "$(printf '%s' "$LIMIT_LINE" | tr '|\r\n' '/  ' | cut_text 160)" > "$(motor_hold_file "$1")"
+  if [ "$1" = codex ]; then log_ev USAGE-LIMIT "project=$2 until=$until motor=codex"; else log_ev USAGE-LIMIT "project=$2 until=$until"; fi
 }
 reset_epoch() {  # reset_epoch <message>: the reset time it names ("resets 3:45pm", "resets Mon 12:00am"); empty if none
   printf '%s\n' "$1" | awk -v now="$(now)" -v off="$TZ_OFFSET_SEC" '
@@ -298,7 +315,7 @@ net_seen() {  # net_seen <project> <exit status> <log>: a run ended; set, extend
     if ! is_num "$s"; then s="$(now)"; log_ev NET-DOWN "project=$1"; fi
     mkdir -p "$STATE"
     printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$(( $(now) + NET_HOLD_MIN * 60 ))" "$s" "$1" \
-      "$(printf '%s' "$m" | tr '|\r\n' '/  ' | cut -c1-160)" > "$(net_hold_file)"
+      "$(printf '%s' "$m" | tr '|\r\n' '/  ' | cut_text 160)" > "$(net_hold_file)"
     return 0
   fi
   if [ -f "$(net_hold_file)" ]; then
@@ -310,7 +327,7 @@ net_seen() {  # net_seen <project> <exit status> <log>: a run ended; set, extend
 run_fails() { local v; line1_v v "$STATE/runs/$1/fails"; is_num "$v" || v=0; echo "$v"; }   # runs_dir/fails, no program (3.0.109)
 
 cmd_run_ended() {  # _run-ended <project> <run ts> <exit status> (called by the run wrapper)
-  local p="${1:-}" ts="${2:-}" rc="${3:-}" runs f st task started="" took="" logf="" lim="" until ag=claude tree0=""
+  local p="${1:-}" ts="${2:-}" rc="${3:-}" runs f st task started="" took="" logf="" lim="" ag=claude tree0=""
   need_proj "$p"
   runs="$(runs_dir "$p")"; f="$EXECS/$p"
   if [ -f "$runs/current" ]; then
@@ -332,15 +349,7 @@ cmd_run_ended() {  # _run-ended <project> <run ts> <exit status> (called by the 
     agy_run_check "$p" "$ts" "$tree0"   # did its guard see the run's calls (M3)
     if [ "$fw" = not-logged-in ]; then agy_auth_set out; elif [ "$rc" = 0 ]; then agy_auth_set in; fi
   fi
-  lim="$(limit_line "$logf")"
-  if [ -n "$lim" ]; then
-    if [ "$ag" = codex ]; then until="$(codex_reset_epoch "$(tail -n 60 "$logf" 2>/dev/null)")"; else until="$(reset_epoch "$lim")"; fi
-    if ! is_num "$until" || [ "$until" -gt $(( $(now) + 8 * 86400 )) ]; then until=$(( $(now) + USAGE_HOLD_MIN * 60 )); fi
-    mkdir -p "$STATE"
-    printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$until" "$(now)" "$p" \
-      "$(printf '%s' "$lim" | tr '|\r\n' '/  ' | cut -c1-160)" > "$(motor_hold_file "$ag")"
-    if [ "$ag" = codex ]; then log_ev USAGE-LIMIT "project=$p until=$until motor=codex"; else log_ev USAGE-LIMIT "project=$p until=$until"; fi
-  fi
+  limit_hold "$ag" "$p" "$logf" && lim="$LIMIT_LINE"
   # agy's weekly limit (3.0.96): a failed run may have used it up; then its task goes back as for a limit
   [ -z "$lim" ] && [ "$ag" = agy ] && [ "$rc" != 0 ] && agy_quota_hold "$p" && lim="agy: no weekly limit left"
   st="$(kv_get "$f" state 2>/dev/null)"

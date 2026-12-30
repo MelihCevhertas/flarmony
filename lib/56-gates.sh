@@ -62,7 +62,7 @@ protected_check() {  # protected_check <project> <task> <from sha> <to sha>: a q
   done
   [ -n "$hits" ] || return 0
   # shellcheck disable=SC2086  # echo joins the lines with spaces
-  hits="$(echo $hits | tr ' ' ',' | cut -c1-300)"
+  hits="$(echo $hits | tr ' ' ',' | cut_text 300)"
   log_ev PROTECTED "project=$p task=$id files=$(clean "$(printf '%s' "$hits" | tr ',' '+')")"
   ASKS_PEND=1 asks_add "$p" "$id" "$(tl "$id görevi korunan dosyaları değiştirdi ($hits). Değişiklik kalsın mı?" "Task $id changed protected files ($hits). Keep the change?")" \
     "$(tl "Flarmony, $a ile $b arasında korunan listedeki (migration, gizli bilgi, anahtar) dosyalarda değişiklik buldu." "Flarmony found changes between $a and $b in files on the protected list (migrations, secrets, keys).")" \
@@ -363,7 +363,7 @@ cmd_gate_ended() {  # _gate-ended <project> <task> <exit status>: pass lets the 
           # shellcheck disable=SC2016  # Markdown backticks
           printf -- '- When: %s %s\n- Command: `%s`\n- Exit status: %s\n\n' "$(fmt_local "$(now)")" "$TZ_LABEL" "$(gate_cmd "$p")" "$rc"
           printf 'The queue waits until the reviewer has looked at %s (REVIEWED). Last lines of the output:\n\n```\n' "$t"
-          tail -n 80 "$(runs_dir "$p")/gate_$t.log" 2>/dev/null | cut -c1-300
+          tail -n 80 "$(runs_dir "$p")/gate_$t.log" 2>/dev/null | cut_text 300
           printf '```\n'; } > "$g.tmp.$$" && mv "$g.tmp.$$" "$g"
       fi
       gate_record "$p" "$t" fail

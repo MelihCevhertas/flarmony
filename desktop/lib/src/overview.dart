@@ -68,7 +68,8 @@ class WeekCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = model.score.total;
-    if (t.tasks + t.asks + t.runs == 0) return const SizedBox.shrink();
+    final empty = t.tasks + t.asks + t.runs == 0;
+    if (empty && !model.scoreFailed) return const SizedBox.shrink();
     final rate = t.acceptRate;
     return FlCard(
       key: const Key('week'),
@@ -82,8 +83,15 @@ class WeekCard extends StatelessWidget {
                   'Son 7 gün, bütün projeler. Biten: raporu "done" diyen görevler / bütün görevler (yarım kalan sayılmaz). Kabul: reviewer\'ın kabul ettiği görevlerin oranı. Geri dönen: reviewer\'ın kabul etmediği ya da geri aldırdığın işler. Çıkan iş: reviewer\'ın kabul ettiği ve ürünün kodunu değiştiren görevler (yalnız belge, spec ya da test değiştiren sayılmaz). Proje başına sayılar proje sayfasında.',
                   'The last 7 days, all projects. Done: tasks whose report says "done" / all tasks (unfinished ones are not counted). Accepted: the share of tasks the reviewer accepted. Came back: work the reviewer did not accept or that you had reverted. Shipped: accepted tasks that changed the product\'s code (only docs, specs or tests do not count). Per-project numbers are on the project\'s page.')),
         ]),
-        const SizedBox(height: 10),
-        Row(children: [
+        if (model.scoreFailed)
+          Text(
+              empty
+                  ? L('Bu haftanın sayıları şu an okunamadı; bir sonraki okumada yeniden denenir.', 'This week\'s numbers could not be read now; the next read tries again.')
+                  : L('Son okuma olmadı: sayılar bir önceki okumadan.', 'The last read failed: the numbers are from the one before.'),
+              key: const Key('week-failed'),
+              style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+        if (!empty) const SizedBox(height: 10),
+        if (!empty) Row(children: [
           StatTile(value: '${t.done}/${t.tasks}', title: L('Biten', 'Done'), icon: 'checkmark.circle'),
           const SizedBox(width: 10),
           StatTile(value: rate == null ? '–' : L('%$rate', '$rate%'), title: L('Kabul', 'Accepted'), icon: 'checkmark.seal'),

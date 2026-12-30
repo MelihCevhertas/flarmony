@@ -3,6 +3,13 @@
 // Part of model.dart (no source file over 700 lines).
 part of 'model.dart';
 
+/// What the command prints, parsed; `old` when it failed (`failed` is told which of the two).
+Future<T> _readOr<T>(Cli cli, List<String> args, T Function(String) parse, T old, {void Function(bool)? failed}) async {
+  final r = await cli.run(args);
+  failed?.call(r.code != 0);
+  return r.code == 0 ? parse(r.out) : old;
+}
+
 /// `reviewer fire`'s answer in words: the toast, and whether it is an error (a pure function, as runNowText).
 (String, bool) reviewerFireText(String name, String out) {
   final hits = [for (final f in records(out)) if (const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(at(f, 0))) f];

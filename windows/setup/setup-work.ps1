@@ -553,7 +553,15 @@ function Main {
   $r = Wsl ($UserArgs + @('doctor'))
   $Sync.Summary = @($r.Lines | Where-Object { $_ -match '^(ERROR|WARN)\s' })
   $errs = @($Sync.Summary | Where-Object { $_ -match '^ERROR' }).Count
-  if ($errs -eq 0) { Step-Done (T 'sorun yok' 'no problems') } else { Step-Done ((T 'notlar: ' 'notes: ') + $errs + (T ' hata' ' error(s)')) }
+  # "no problems" only when doctor ran to its last line and said so itself: one that did not start or stopped half way
+  # prints no ERROR line either (0.4.3)
+  $ran = @($r.Lines | Where-Object { $_ -match '^doctor: \d+ error' }).Count -gt 0
+  if (-not $ran) {
+    $last = @($r.Lines | Where-Object { "$_".Trim() -ne '' } | Select-Object -Last 1)
+    $Sync.Summary = @((T 'WARN denetim tamamlanamadı (çıkış ' 'WARN the check did not finish (exit ') + $r.Code + '): ' + "$last")
+    Step-Done (T 'denetim tamamlanamadı' 'the check did not finish')
+  } elseif ($r.Code -eq 0 -and $errs -eq 0) { Step-Done (T 'sorun yok' 'no problems') }
+  else { Step-Done ((T 'notlar: ' 'notes: ') + $errs + (T ' hata' ' error(s)')) }
   Remove-ItemProperty -Path $RunOnce -Name 'FlarmonySetup' -ErrorAction SilentlyContinue
   try { Start-Process -FilePath $AppExe -WorkingDirectory $AppDir -ErrorAction Stop } catch { Log ('WARN ' + $_.Exception.Message) }
   $Sync.Finished = $true

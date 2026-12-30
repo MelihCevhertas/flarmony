@@ -112,6 +112,11 @@ cmd_release() {
   echo "RELEASED"
 }
 
+own_locale() {  # own_locale <command…>: becomes the command, in its caller's locale (flarmony itself runs in none, 3.0.138)
+  [ -z "$OWN_LANG" ] || export LANG="$OWN_LANG"
+  [ -z "$OWN_CTYPE" ] || export LC_CTYPE="$OWN_CTYPE"
+  exec "$@"
+}
 cmd_run() {
   [ $# -ge 3 ] || die "usage: flarmony run <project> <task> <step> [--wait D] [--prio N] [--max D] -- <command…>"
   local p="$1" task="$2" step="$3" w="${WAIT_MIN}" pr="" mx="${MAX_HOLD_MIN}" out rc token keeper child apid
@@ -156,7 +161,7 @@ cmd_run() {
     done
   ) >/dev/null 2>&1 &
   keeper=$!
-  "$@" &
+  own_locale "$@" &
   child=$!
   trap 'kill "$child" 2>/dev/null; kill "$keeper" 2>/dev/null; "$SELF" release "$p" --token "$token" >&2; exit 143' TERM INT HUP
   wait "$child"; rc=$?

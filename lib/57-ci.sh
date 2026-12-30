@@ -288,7 +288,7 @@ ci_failed_note() {  # ci_failed_note <project> <repo> <sha> <run> <url> <conclus
     printf -- '- When: %s %s\n- Commit: %s (pushed by Flarmony at night)\n- Workflow: %s\n- Run: %s (conclusion: %s)\n\n' \
       "$(fmt_local "$(now)")" "$TZ_LABEL" "$3" "$7" "${5:--}" "$6"
     printf 'The reviewer queues one P1 fix for what failed, then writes the commit into CI_REVIEWED. Last lines of the failed jobs:\n\n```\n'
-    ci_gh 60 run view "$4" --repo "$2" --log-failed 2>/dev/null | tail -n 120 | cut -c1-300
+    ci_gh 60 run view "$4" --repo "$2" --log-failed 2>/dev/null | tail -n 120 | cut_text 300
     printf '```\n'; } > "$g.tmp.$$" && mv "$g.tmp.$$" "$g"
 }
 

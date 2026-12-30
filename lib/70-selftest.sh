@@ -72,7 +72,7 @@ cmd_selftest_run() {  # _selftest-run <id> <target>: the test itself (started by
     "$SELF" doctor > "$d/$id.doctor" 2>/dev/null
     printf 'RESULT|doctor|%s|-\n' "$(tail -n 1 "$d/$id.doctor" | sed 's/^doctor: //')"
     # each warning and error on its own line, whole (3.0.7: one joined line was cut off)
-    grep -E '^(WARN|ERROR)' "$d/$id.doctor" | head -n 20 | tr '|' '/' | cut -c1-300 | sed 's/^/RESULT|doctor-note|0|/'
+    grep -E '^(WARN|ERROR)' "$d/$id.doctor" | head -n 20 | tr '|' '/' | cut_text 300 | sed 's/^/RESULT|doctor-note|0|/'
     rm -f "$d/$id.doctor"
     # the limit estimate on this Mac's own data (3.0.9): what the pilot would go by if the limit service were down
     printf 'RESULT|quota-estimate|0|%s\n' "$("$SELF" quota --estimate --records 2>/dev/null | awk -F'|' '$1 == "X" { printf "%s%s ~%s%% (reading %s%%)", (c++ ? ", " : ""), $2, $3, $4 } END { if (!c) printf "-" }')"

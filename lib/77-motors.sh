@@ -282,7 +282,7 @@ cmd_motors() {  # motors [--records]: each motor here (command, login, guard, wh
 TEXT_MAX_BYTES=400000   # agy takes its prompt as an argument: well under the 1 MB a macOS command line may carry
 motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out file> <model> <KEY> <command> [args…]
   # starts it in the background and prints its pid, or why not (and fails). When it ends <out file> holds its answer, or
-  # "<KEY>: failed (<motor> exit N)", and `flarmony <command> [args…]` is called. The folder is the run's own (empty
+  # "<KEY>: failed (<motor> exit N)" and its last words, and `flarmony <command> [args…]` is called. The folder is the run's own (empty
   # but for the prompt file): the caller removes it afterwards.
   local m="$1" d="$2" pf="$3" out="$4" model="$5" key="$6" b
   shift 6
@@ -296,14 +296,14 @@ motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out fil
           set -- -p --tools "" --strict-mcp-config --disable-slash-commands --output-format text
           [ -n "$FL_MODEL" ] && set -- "$@" --model "$FL_MODEL"
           "$FL_BIN" "$@" < "$FL_PF" > "$FL_OUT.tmp" 2> /dev/null; rc=$?
-          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else rm -f "$FL_OUT.tmp"; printf "%s: failed (claude exit %s)\n" "$FL_KEY" "$rc" > "$FL_OUT"; fi
+          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else { printf "%s: failed (claude exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
           "$FL_SELF" "${end[@]}"' _ "$@" > /dev/null 2>&1 < /dev/null &
       echo "$!" ;;
     agy)
       b="$(agy_bin 2> /dev/null)" || { echo agy-not-found; return 1; }
       [ "$(agy_state)" = ready ] || { echo agy-check-unproven; return 1; }   # its deny is what the probe proved
       motor_held agy && { echo agy-limit; return 1; }
-      [ "$(wc -c < "$pf" | tr -d ' ')" -le "$TEXT_MAX_BYTES" ] || { head -c "$TEXT_MAX_BYTES" "$pf" > "$pf.cut" && mv "$pf.cut" "$pf"; }
+      [ "$(wc -c < "$pf" | tr -d ' ')" -le "$TEXT_MAX_BYTES" ] || { head -c "$TEXT_MAX_BYTES" "$pf" | sed '$d' > "$pf.cut" && mv "$pf.cut" "$pf"; }
       case "$d" in *[!A-Za-z0-9._/+-]*) echo agy-folder-name; return 1 ;; esac   # its path goes into the hook's command
       mkdir -p "$d/ws/.agents" || { echo agy-folder; return 1; }
       printf '#!/bin/sh\ncat > /dev/null\nprintf "{\\"decision\\": \\"deny\\", \\"reason\\": \\"Flarmony: this run has no tools; answer from the prompt alone\\"}\\n"\nexit 0\n' > "$d/deny.sh"
@@ -314,7 +314,7 @@ motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out fil
         nohup /bin/bash -c 'end=("$@"); cd "$FL_DIR/ws" || exit 66
           "$FL_BIN" -p "$(cat "$FL_PF")" --dangerously-skip-permissions --disable-slash-commands --print-timeout 900s < /dev/null > "$FL_OUT.tmp" 2> /dev/null; rc=$?
           if grep -qi "authentication required\|not logged in\|please sign in\|login required" "$FL_OUT.tmp" 2> /dev/null; then rc=77; fi
-          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else rm -f "$FL_OUT.tmp"; printf "%s: failed (agy exit %s)\n" "$FL_KEY" "$rc" > "$FL_OUT"; fi
+          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else { printf "%s: failed (agy exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
           "$FL_SELF" "${end[@]}"' _ "$@" > /dev/null 2>&1 < /dev/null &
       echo "$!" ;;
     *) echo "$m-has-no-text-adapter"; return 1 ;;

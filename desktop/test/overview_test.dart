@@ -274,6 +274,26 @@ void main() {
     expect(find.byKey(const Key('message')), findsNothing);
   });
 
+  uiTest("the week's numbers: a read that failed keeps the ones before it and says so (3.0.139)", (tester) async {
+    final cli = FakeCli(snap());
+    final m = await open(tester, cli);
+    cli.answers['score'] = const CliResult(1, 'flarmony: broken');
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('week')), findsOneWidget, reason: 'nothing read yet: the card says that, it does not stay away');
+    expect(find.textContaining('could not be read now'), findsOneWidget);
+    cli.answers['score'] = const CliResult(0, 'S|gamma|5|6|83|4|1|80|0|1|2.5|3|0|0|9|1|4|2|1|3|1|1|0|0\n');
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    expect(find.text('5/6'), findsOneWidget);
+    expect(find.byKey(const Key('week-failed')), findsNothing);
+    cli.answers['score'] = const CliResult(1, 'flarmony: broken');
+    await m.refreshUsage();
+    await tester.pumpAndSettle();
+    expect(find.text('5/6'), findsOneWidget);
+    expect(find.text('The last read failed: the numbers are from the one before.'), findsOneWidget);
+  });
+
   test("capitalized: Swift's", () {
     expect(capitalized('max'), 'Max');
     expect(capitalized('PRO plan'), 'Pro Plan');

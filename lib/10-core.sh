@@ -29,6 +29,16 @@ clean() {  # a value safe for a space-separated key=value line
   printf '%s' "$v"
 }
 
+# Free text is shortened by these two only (3.0.138: cut -c1-700 ended a question inside a letter: under launchd cut counts
+# bytes, and one byte that is not UTF-8 stops the Mac's awk in a UTF-8 locale). The letter the limit falls in goes, no more
+# (3.0.139: every letter that is not plain ASCII went from the end, all of "şşş…").
+# shellcheck disable=SC2034  # read by the awk programs that shorten text (lib/34, 48, 54, 64, 72, 74)
+UCUT_AWK='function ucut(s, n,   t) { if (length(s) <= n) return s; t = substr(s, 1, n)
+  if (substr(s, n + 1, 1) ~ /[\200-\277]/) { sub(/[\200-\277]+$/, "", t); sub(/[\300-\377]$/, "", t) }
+  return t }
+'
+cut_text() { awk -v n="$1" "$UCUT_AWK"'{ print ucut($0, n) }'; }   # cut_text <n>: each line of stdin, at most n bytes, whole letters
+
 field() {  # field <key> <line>: the value of key=value in a line (the first word that starts with "<key>="). Builtins
   # only (3.0.108: an awk for each field the brief reads); words are split at spaces, tabs and line ends as awk did.
   local _fd_v
@@ -113,7 +123,9 @@ kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten ato
   # minute old whose process id is alive is taken only when that process is younger than the lock: the id was reused
   # by a new process, its writer is gone (3.0.43: by age alone a live writer's lock could still be taken). Else
   # a live writer's lock is not taken: after 20 s the write fails (rc 1, the file as it was) instead of racing it.
-  local tmp="$1.tmp.$$" lk="$1.lock" i=0 got="" rc=1
+  # A file that is there and cannot be read is not rewritten with this key alone (3.0.139: grep's 1 is "no other line",
+  # its 2 a read that failed).
+  local tmp="$1.tmp.$$" lk="$1.lock" i=0 got="" rc=1 g=1
   if [ ! -d "${1%/*}" ]; then case "$1" in */*)   # no folder for it: said too (3.0.50)
     printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=- reason=no-folder\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" >> "${LOG:-/dev/null}" 2>/dev/null
     return 1 ;; esac; fi
@@ -128,13 +140,18 @@ kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten ato
     printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" "$(cat "$lk/pid" 2>/dev/null || echo -)" >> "${LOG:-/dev/null}" 2>/dev/null
     return 1
   fi
-  if { [ -f "$1" ] && grep -v "^$2=" "$1"; printf '%s=%s\n' "$2" "$3"; } > "$tmp" && mv "$tmp" "$1"; then rc=0
+  if { if [ -e "$1" ]; then grep -v "^$2=" "$1"; g=$?; fi; [ "$g" -le 1 ] && printf '%s=%s\n' "$2" "$3"; } > "$tmp" && mv "$tmp" "$1"; then rc=0
   else   # disk full or no permission: the old file stays as it was, and the record says so (3.0.48)
     rm -f "$tmp"
     printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=-\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" >> "${LOG:-/dev/null}" 2>/dev/null
   fi
   [ -n "$got" ] && rm -rf "$lk" 2>/dev/null
   return "$rc"
+}
+
+kv_must() {  # kv_must <file> <key> <value>: kv_set for a setting the owner is told about: not written, it says so and
+  # ends, and nothing is logged or confirmed (3.0.139: "saved" was said although the old value had stayed)
+  kv_set "$@" || die "$(tl "kaydedilemedi: ayar dosyasını şu an başka bir işlem yazıyor ya da dosya yazılamıyor. Eski ayar duruyor; biraz sonra yeniden dene" "not saved: another process is writing the settings file, or it cannot be written. The old setting stands; try again in a moment") (${1##*/}, $2)"
 }
 
 parse_dur() {  # N (minutes), Ns, Nm, Nh -> seconds

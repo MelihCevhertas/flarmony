@@ -117,26 +117,32 @@ audit_pick_tend() {  # dispatch (3.0.99): the tasks accepted since the last look
   # share (audit_pct). A project whose audit is off gives none, a drill never; a task picked or rated before stays as
   # it is. A share changed now holds for the tasks accepted from now on (no picks of the past at once). The look ends
   # a minute ago: an event being written meanwhile is read at the next one.
-  local f from to p t pc
+  local f from to p t pc got
   f="$STATE/audit/picked_upto"; to=$(( $(now) - 60 ))
   from="$(head -n 1 "$f" 2>/dev/null)"
   is_num "$from" || from="$(kv_get "$(audit_conf)" moved 2>/dev/null)"
   is_num "$from" || from="$to"
   [ "$to" -gt "$from" ] || return 0
-  awk -v from="$from" -v to="$to" '
+  # 3.0.139: a log that could not be read, or a pick that could not be written, moves nothing on: the same stretch is
+  # looked at again (a task picked before is not picked twice)
+  got="$(awk -v from="$from" -v to="$to" '
     function val(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
     $2 !~ /^t=/ { next }
     $3 == "REVIEW-OUTCOME" && val("result") == "accepted" { t = substr($2, 3) + 0
-      if (t > from && t <= to) { k = val("project") "|" val("task"); if (k !~ /^drill\|/ && k !~ /^\|/ && k !~ /\|$/ && !(k in S)) { S[k] = 1; print k } } }' "$LOG" 2>/dev/null |
+      if (t > from && t <= to) { k = val("project") "|" val("task"); if (k !~ /^drill\|/ && k !~ /^\|/ && k !~ /\|$/ && !(k in S)) { S[k] = 1; print k } } }' "$LOG" 2>/dev/null)" || return 0
   while IFS='|' read -r p t; do
+    [ -n "$p" ] || continue
     proj_get "$p" 1 > /dev/null 2>&1 || continue
     [ "$(proj_auditor "$p")" = off ] && continue
     audit_picked "$p" "$t" && continue
     pc="$(proj_audit_pct "$p")"
     audit_pick_in "$p" "$t" "$pc" || continue
-    log_ev AUDIT-PICK "project=$p task=$(clean "$t") week=$(audit_week) pct=$pc"
-  done
-  mkdir -p "$STATE/audit"; echo "$to" > "$f"
+    log_ev AUDIT-PICK "project=$p task=$(clean "$t") week=$(audit_week) pct=$pc" || return 0
+  done <<EOF_PICKS
+$got
+EOF_PICKS
+  mkdir -p "$STATE/audit" && echo "$to" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
+  return 0
 }
 
 audit_status() {  # audit_status: the picks of the last 7 days as project|task|rating|by|state|q|auditor|model
@@ -160,6 +166,7 @@ audit_status() {  # audit_status: the picks of the last 7 days as project|task|r
     $3 == "RATING" { by = val("by"); if (by == "" || by == "melih") by = "owner"
       if (by == "owner") M[k] = val("rating"); else { A[k] = val("rating"); AB[k] = by } }
     $3 == "AUDIT-START" || $3 == "AUDIT-FAILED" { TR[k]++ }
+    $3 == "AUDIT-END" && val("rating") == "limit" { TR[k]-- }
     $3 == "AUDIT-ASKED" { Q[k] = val("q") }
     END { for (i = 1; i <= n; i++) { k = P[i]; q = ((k in Q) ? Q[k] : "-"); p = substr(k, 1, index(k, "|") - 1)
         a = AU[p]; if (a == "") a = "owner"; mo = MO[p]; if (mo == "") mo = "-"
@@ -239,8 +246,9 @@ audit_run_codex() {  # the adapter: audit_run_<name> <project> <task> <folder wi
       else set -- "$@" -s read-only; fi
       set -- "$@" --ephemeral --skip-git-repo-check
       [ -n "$FL_MODEL" ] && set -- "$@" -m "$FL_MODEL"
-      "$FL_BIN" "$@" -o "$FL_OUT.tmp" "$FL_PR" < /dev/null > /dev/null 2>&1; rc=$?
-      if [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else rm -f "$FL_OUT.tmp"; printf "RATING: failed (codex exit %s)\n" "$rc" > "$FL_OUT"; fi
+      "$FL_BIN" "$@" -o "$FL_OUT.tmp" "$FL_PR" < /dev/null > "$FL_DIR/.codex.log" 2>&1; rc=$?
+      if [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"
+      else rm -f "$FL_OUT.tmp"; { printf "RATING: failed (codex exit %s)\n" "$rc"; tail -n 5 "$FL_DIR/.codex.log"; } > "$FL_OUT"; fi   # why, too
       "$FL_SELF" _audit-ended "$FL_AP" "$FL_AT"' > /dev/null 2>&1 < /dev/null &
   echo "$!"
 }
@@ -281,6 +289,8 @@ audit_ended() {  # audit_ended <project> <task>: the AI's rating into the log; i
   case "$d" in */flarmony-audit.*) rm -rf "$d" ;; esac
   r="$(head -n 5 "$f" 2>/dev/null | sed -n 's/^[*_ ]*RATING:[*_ ]*\([a-z]*\).*/\1/p' | head -n 1)"
   case "$r" in good|ok|bad|failed) ;; *) r=unclear ;; esac
+  # its usage limit: no try of this task, it is rated once the limit is open again (3.0.139)
+  [ "$r" = failed ] && limit_hold "$a" "$p" "$f" && r=limit
   log_ev AUDIT-END "project=$p task=$t auditor=$a rating=$r"
   case "$r" in good|ok|bad) log_ev RATING "project=$p task=$t rating=$r by=$a" ;; esac
   [ "$r" = bad ] && audit_ask "$p" "$t" "$a"
@@ -297,9 +307,11 @@ audit_ask() {  # audit_ask <project> <task> <auditor>: the AI said bad: The owne
   lab="$(auditor_label "$a")"
   # Turkish case endings follow the name's sound (3.0.99: Claude'un, Antigravity'nin; before it every name took 'in)
   case "$a" in claude) gen="Claude'un"; dat="Claude'a" ;; agy) gen="Antigravity'nin"; dat="Antigravity'ye" ;; *) gen="${lab}'in"; dat="${lab}'e" ;; esac
-  why="$(sed '1d' "$(reports_dir "$p")/denetim/$t.md" 2>/dev/null | tr '\n|' '  ' | sed 's/  */ /g; s/^ //; s/ $//' | cut -c1-700)"
+  why="$(sed '1d' "$(reports_dir "$p")/denetim/$t.md" 2>/dev/null | tr '\n|' '  ' | sed 's/  */ /g; s/^ //; s/ $//' | reason_cut 700)"
+  [ -n "$why" ] || why="$(tl yazmadı "none written")"
+  case "$why" in *[.!?]|*…) ;; *) why="$why." ;; esac
   ASKS_PEND=1 ASKS_THEN="AUDIT-ASKED|project=$p task=$t q={q} auditor=$a" asks_add "$p" "$t" "$(tl "Denetim: $lab $t için \"kötü\" dedi. Senin notun ne?" "Audit: $lab rated $t \"bad\". What is your rating?")" \
-    "$(tl "${gen} gerekçesi: ${why:-yazmadı}. Senin cevabın son not olur, ${gen} notunun yerine sayılır. Gerekçenin tamamı uygulamadaki denetim kartında; görevin farkı görev numarasından açılır." "${lab}'s reasons: ${why:-none written}. Your answer is the final rating and replaces ${lab}'s. The full reasons are on the audit card in the app; the task's diff opens from its number.")" \
+    "$(tl "${gen} gerekçesi: ${why} Senin cevabın son not olur, ${gen} notunun yerine sayılır. Gerekçenin tamamı uygulamadaki denetim kartında; görevin farkı görev numarasından açılır." "${lab}'s reasons: ${why} Your answer is the final rating and replaces ${lab}'s. The full reasons are on the audit card in the app; the task's diff opens from its number.")" \
     "$(tl "A) Kötü (${dat} katılıyorum). B) İdare eder. C) İyi." "A) Bad (I agree with ${lab}). B) OK. C) Good.")" \
     "$(tl "Önerim yok: bu senin bakışın. Gerekçeyi ve farkı okuyup sen karar ver." "No recommendation: this is your view. Read the reasons and the diff and decide.")" medium "**Audit:** $t $a bad"
   [ -n "$ASKS_LAST" ] || return 0
@@ -316,17 +328,33 @@ audit_answer_rating() {  # audit_answer_rating <text>: bad|ok|good from the owne
   return 0
 }
 
-ask_close() {  # ask_close <project> <Qn> <note>: Flarmony's own question is settled ("answered"; an empty answer gets the note)
-  local f; f="$(reports_dir "$1")/$ASK_FILE"; [ -f "$f" ] || return 0
-  awk -v id="$2" -v note="$3" '
-    /^## / { cur = 0 }
-    /^## Q[0-9]+[ \t]/ { cur = ($2 == id); if (cur) sub(/[^ \t]+[ \t]*$/, "answered") }
-    cur && /^\*\*Answer:\*\*[ \t]*$/ && note != "" { $0 = "**Answer:** " note }
-    { print }' "$f" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
+ask_close() {  # ask_close <project> <Qn> <note>: Flarmony's own question is settled ("answered"; an empty answer gets the
+  # note). 1 when it could not be written, or the questions file is not there just now: the caller says nothing yet and
+  # the next dispatch tries again (3.0.138: a failed write left a torn copy beside the file and AUDIT-CLOSED was logged,
+  # the question open for good). 3 when the file is there and the question is not in it: somebody took it out (3.0.139)
+  local f tmp rc=1 why=close; f="$(reports_dir "$1")/$ASK_FILE"
+  if [ ! -f "$f" ]; then why=no-file
+  elif file_lock "$f"; then
+    tmp="$(dirname "$f")/.$ASK_FILE.tmp.$$"
+    awk -v id="$2" -v note="$3" '
+      /^## / { cur = 0 }
+      /^## Q[0-9]+[ \t]/ { cur = ($2 == id); if (cur) { found = 1; sub(/[^ \t]+[ \t]*$/, "answered") } }
+      cur && /^\*\*Answer:\*\*[ \t]*$/ && note != "" { $0 = "**Answer:** " note }
+      { print }
+      END { exit (found ? 0 : 3) }' "$f" > "$tmp"
+    rc=$?
+    [ "$rc" = 0 ] && { mv "$tmp" "$f" || rc=1; }
+    rm -f "$tmp"; file_unlock "$f"
+    case "$rc" in 0|3) return "$rc" ;; esac
+  fi
+  # said once for each question and reason, not at every dispatch
+  grep -qF "key=ask project=$1 pending=1 reason=$why q=$2" "$LOG" 2> /dev/null ||
+    log_ev STATE-WRITE-FAILED "file=$(clean "$f") key=ask project=$1 pending=1 reason=$why q=$(clean "$2")"
+  return 1
 }
 
 audit_answers_tend() {  # the owner's answer to an Audit question is their rating; one the owner rated in the app meanwhile is closed
-  local p q t at via ans r
+  local p q t at via ans r c
   awk '$3 == "AUDIT-ASKED" || $3 == "AUDIT-CLOSED" { p = t = q = ""
          for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^task=/) t = substr($i, 6); if ($i ~ /^q=/) q = substr($i, 3) }
          if (p == "" || q == "") next
@@ -334,8 +362,9 @@ audit_answers_tend() {  # the owner's answer to an Audit question is their ratin
        END { for (k in A) print k, A[k] }' "$LOG" 2>/dev/null | while read -r p q t at; do
     proj_get "$p" 1 > /dev/null 2>&1 || continue
     if audit_owner_rated "$p" "$t" "$at"; then
-      ask_close "$p" "$q" "$(tl "$OWNER_NAME denetim kartından puanladı." "$OWNER_NAME rated it on the audit card.") (Flarmony, $(fmt_local "$(now)") $TZ_LABEL)"
-      log_ev AUDIT-CLOSED "project=$p q=$q task=$t via=rating"
+      ask_close "$p" "$q" "$(tl "$OWNER_NAME denetim kartından puanladı." "$OWNER_NAME rated it on the audit card.") (Flarmony, $(fmt_local "$(now)") $TZ_LABEL)"; c=$?
+      [ "$c" = 1 ] && continue
+      log_ev AUDIT-CLOSED "project=$p q=$q task=$t via=rating$([ "$c" = 3 ] && echo " question=gone")"
       continue
     fi
     # only the owner's answer: one recorded by Flarmony through the app or their chat
@@ -345,8 +374,8 @@ audit_answers_tend() {  # the owner's answer to an Audit question is their ratin
     ans="$(awk -v q="$q" '/^## Q[0-9]+ /{c=($2==q)} c && /^\*\*Answer:\*\*/{sub(/^\*\*Answer:\*\*[ \t]*/,""); print; exit}' "$(reports_dir "$p")/$ASK_FILE" 2>/dev/null)"
     r="$(audit_answer_rating "$ans")"
     [ -n "$r" ] || continue
+    ask_close "$p" "$q" "" || continue   # its answer was read from the file just now: it is there
     log_ev RATING "project=$p task=$t rating=$r by=owner via=ask q=$q"
-    ask_close "$p" "$q" ""
     log_ev AUDIT-CLOSED "project=$p q=$q task=$t via=$via rating=$r"
   done
   return 0
@@ -369,6 +398,7 @@ audit_tend() {  # dispatch, on the Mac: the week's picks, the owner's answers, t
   while IFS='|' read -r p t _ _ s _ a _; do
     [ "$s" = queued ] || continue
     auditor_known "$a" && [ "$a" != owner ] || continue
+    motor_held "$a" && continue   # its limit (USAGE-LIMIT says until when): the pick stays queued
     rd="$(reports_dir "$p")"; [ -d "$rd" ] || continue
     # the reviewer's Turkish summary is part of what the auditor reads: a fresh pick waits a while for it
     if [ ! -f "$rd/ozet/$t.md" ]; then

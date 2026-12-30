@@ -87,6 +87,9 @@ class Model extends ChangeNotifier {
   List<Lesson> lessons = [];
   StatsInfo stats = StatsInfo();
   ScoreInfo score = ScoreInfo();
+
+  /// The last read of the week's numbers failed: `score` is what was read before it (3.0.139).
+  bool scoreFailed = false;
   final Map<String, WorkInfo> work = {};
 
   /// The release of the core (the snapshot's @@flarmony).
@@ -291,13 +294,15 @@ class Model extends ChangeNotifier {
     _lastQuota = _lastUsage;
     final sel = selectedProject;
     try {
-      final u = UsageInfo.parse((await cli.run(['usage', '--records'])).out);
-      final q = QuotaInfo.parse((await cli.run(['quota', '--records'])).out);
-      final t = TaskCost.parse((await cli.run(['tasks'])).out);
-      final l = Lesson.parse((await cli.run(['lessons', 'list', '40'])).out);
-      final st = StatsInfo.parse((await cli.run(['stats', '--records'])).out);
-      final sc = ScoreInfo.parse((await cli.run(['score', '--records'])).out);
-      final w = sel == null ? null : WorkInfo.parse((await cli.run(['work', sel])).out);
+      // a command that failed says nothing: the numbers read last stay (3.0.139: the week's card went away, as if
+      // nothing had been done)
+      final u = await _readOr(cli, ['usage', '--records'], UsageInfo.parse, usage);
+      final q = await _readOr(cli, ['quota', '--records'], QuotaInfo.parse, quota);
+      final t = await _readOr(cli, ['tasks'], TaskCost.parse, tasks);
+      final l = await _readOr(cli, ['lessons', 'list', '40'], Lesson.parse, lessons);
+      final st = await _readOr(cli, ['stats', '--records'], StatsInfo.parse, stats);
+      final sc = await _readOr(cli, ['score', '--records'], ScoreInfo.parse, score, failed: (f) => scoreFailed = f);
+      final w = sel == null ? null : await _readOr<WorkInfo?>(cli, ['work', sel], WorkInfo.parse, work[sel]);
       if (sel != null && w != null) work[sel] = w;
       usage = u;
       quota = q;
@@ -317,7 +322,7 @@ class Model extends ChangeNotifier {
     _quotaBusy = true;
     _lastQuota = DateTime.now();
     try {
-      quota = QuotaInfo.parse((await cli.run(['quota', '--records'])).out);
+      quota = await _readOr(cli, ['quota', '--records'], QuotaInfo.parse, quota);
       notifyListeners();
     } finally {
       _quotaBusy = false;

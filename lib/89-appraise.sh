@@ -40,6 +40,13 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
   fi
   pappraise_sched_tend   # a project whose interval came round, at night (3.0.74)
   nx="$(appraise_next)"
+  if [ -n "$nx" ] && motor_held codex; then   # Codex's limit: it waits, said once for each limit (3.0.139)
+    local un rq="$d/$nx/request"; un="$(kv_get "$(motor_hold_file codex)" until)"
+    if [ "$(head -n 1 "$d/.limit_wait" 2> /dev/null)" != "$un" ]; then
+      echo "$un" > "$d/.limit_wait"; log_ev APPRAISE-WAIT "id=$(kv_get "$rq" id)$([ "$nx" = - ] || appraise_pf "$nx") reason=limit until=$un"
+    fi
+    return 0
+  fi
   case "$nx" in
     "") return 0 ;;
     *) pappraise_start "$nx" ;;
@@ -84,6 +91,14 @@ appraise_high() {  # how many criteria it put at 85 or more ("SCORE: 64/100, 4/9
   head -n 5 "$1" 2>/dev/null | sed -n 's/^[*_# ]*SCORE:.*[^0-9]\([0-9][0-9]*\)\/[0-9][0-9]* at 85.*/\1/p' | head -n 1
 }
 
+appraise_again() {  # appraise_again <id> <project or "">: its request once more, as it was; 1 when that cannot be
+  local d q=""
+  d="$(appraise_dir)"
+  [ "$(kv_get "$d/current" id 2> /dev/null)" = "$1" ] || return 1
+  [ -z "$2" ] || q="$d/$2/request"
+  [ -n "$q" ] && [ ! -f "$q" ] || return 1
+  printf 'id=%s\nmodel=%s\nafter=%s\nvia=%s\n' "$1" "$(kv_get "$d/current" model)" "$(kv_get "$d/current" after)" "$(kv_get "$d/current" via)" > "$q.tmp" && mv "$q.tmp" "$q"
+}
 appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: its score into the log (and into the
   # project's record, 3.0.74), the temporary copy gone
   local id="$1" rc="$2" p="${3:-}" d f s h r="" tmp
@@ -92,9 +107,14 @@ appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: 
   case "$p" in *[!A-Za-z0-9_-]*) p="" ;; esac
   if [ -n "$p" ]; then f="$d/$p/$id.md"; else f="$d/$id.md"; fi
   s="$(appraise_score "$f")"; h="$(appraise_high "$f")"   # the log line first: "current" gone means the line is there (3.0.34)
-  if [ -n "$s" ]; then log_ev APPRAISE-END "id=$id$(appraise_pf "$p") score=$s$( [ -z "$h" ] || printf ' high=%s' "$h")"
+  # Codex's usage limit (its log's last lines; the lines above them quote what it read): the request goes back and waits
+  # for it (3.0.139: it was lost, "rc-1")
+  if [ -z "$s" ] && LIMIT_TAIL=5 limit_hold codex "${p:--}" "$f.log" && appraise_again "$id" "$p"; then r=limit
+    log_ev APPRAISE-WAIT "id=$id$(appraise_pf "$p") reason=limit until=$(kv_get "$(motor_hold_file codex)" until)"
+    kv_get "$(motor_hold_file codex)" until > "$d/.limit_wait"
+  elif [ -n "$s" ]; then log_ev APPRAISE-END "id=$id$(appraise_pf "$p") score=$s$( [ -z "$h" ] || printf ' high=%s' "$h")"
   else r="$( [ -s "$f" ] && echo no-score || echo "rc-$rc")"; log_ev APPRAISE-FAILED "id=$id$(appraise_pf "$p") reason=$(clean "$r")"; fi
-  [ -z "$p" ] || pappraise_record "$p" "$id" "$s" "$h" "$r"
+  [ -z "$p" ] || [ "$r" = limit ] || pappraise_record "$p" "$id" "$s" "$h" "$r"
   if [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ]; then
     tmp="$(kv_get "$d/current" dir)"
     case "$tmp" in */flarmony-appraise.*) rm -rf "$tmp" ;; esac

@@ -19,13 +19,20 @@
 
 perms_file() { printf '%s/PERMISSIONS.md' "$(reports_dir "$1")"; }
 
-perm_state() {  # perm_state <project> <P<n>> <new state> [<answer line>]: the heading's last word, and the answer
-  local f; f="$(perms_file "$1")"; [ -f "$f" ] || return 0
-  awk -v id="$2" -v st="$3" -v ans="${4:-}" '
+perm_state() {  # perm_state <project> <P<n>> <new state> [<answer line>]: the heading's last word, and the answer. 1 when it
+  # could not be written (said in the log): the caller confirms nothing and the next dispatch tries again (3.0.139)
+  local f tmp; f="$(perms_file "$1")"; [ -f "$f" ] || return 1
+  tmp="$(dirname "$f")/.PERMISSIONS.md.tmp.$$"
+  if file_lock "$f"; then
+    if awk -v id="$2" -v st="$3" -v ans="${4:-}" '
     /^## P[0-9]+ / { cur = ($2 == id) }
     cur && /^## P[0-9]+ / { sub(/[^ ]+$/, st) }
     cur && /^\*\*Answer:\*\*/ && ans != "" { $0 = "**Answer:** " ans }
-    { print }' "$f" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
+    { print }' "$f" > "$tmp" && mv "$tmp" "$f"; then file_unlock "$f"; return 0; fi
+    rm -f "$tmp"; file_unlock "$f"
+  fi
+  log_ev STATE-WRITE-FAILED "file=$(clean "$f") key=permission project=$1 pending=1 p=$(clean "$2")"
+  return 1
 }
 
 perm_entries() {  # perm_entries <project>: id|date|task|state|kind|value, one line each
@@ -120,7 +127,7 @@ perm_grant() {  # perm_grant <project> <kind> <value>: into the project's settin
     write) c="$(projset_get "$p" outside)"; kv_set "$f" outside "${c:+$c:}$v" ;;
     host) c="$(projset_get "$p" net)"; kv_set "$f" net "${c:+$c,}$v" ;;
     command)
-      c="$(projset_get "$p" nosandbox)"; kv_set "$f" nosandbox "${c:+$c,}$v"
+      c="$(projset_get "$p" nosandbox)"; kv_set "$f" nosandbox "${c:+$c,}$v" || return 1
       # a command the guard's own deny list names (launchctl for a project's launchd job): that pattern only, this
       # project only (allowcmd, read in guard_decide before the deny list)
       c="$(projset_get "$p" allowcmd)"; kv_set "$f" allowcmd "${c:+$c,}$v" ;;
@@ -138,10 +145,10 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
         open)
           why="$(perm_why_not "$p" "$k" "$v")"
           if [ -n "$why" ]; then
-            perm_state "$p" "$id" refused "Flarmony: never granted ($why)"
+            perm_state "$p" "$id" refused "Flarmony: never granted ($why)" || continue
             log_ev PERMISSION-REFUSED "project=$p p=$id kind=$(clean "$k") why=$(clean "$why")"
           elif perm_has "$p" "$k" "$v"; then
-            perm_state "$p" "$id" granted "Flarmony: already granted"
+            perm_state "$p" "$id" granted "Flarmony: already granted" || continue
             log_ev PERMISSION-GRANTED "project=$p p=$id kind=$k via=before"
           else
             case "$k" in
@@ -149,6 +156,7 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
               host) a="$(tl "bu çalışmalarda \`$v\` adresine bağlanabilsin" "may connect to \`$v\` in these runs")" ;;
               command) a="$(tl "\`$v\` komutu sandbox dışında çalışabilsin" "may run the command \`$v\` outside the sandbox")" ;;
             esac
+            [ -w "$(perms_file "$p")" ] || continue   # a question whose number cannot be noted would be asked again and again
             asks_add "$p" "$t" "$(tl "İzin ($id): $p $a. Verilsin mi?" "Permission ($id): $p $a. Grant it?")" \
               "$(awk -v id="$id" '/^## P[0-9]+ /{c=($2==id)} c && /^\*\*Why:\*\*/{sub(/^\*\*Why:\*\*[ \t]*/,""); print; exit}' "$(perms_file "$p")") $(tl "Verirsen kalıcı olur, aynı izin bir daha sorulmaz; executor bu izni ancak senin cevabınla alır." "If you grant it, it stays: the same permission is not asked again; the executor gets it only with your answer.")" \
               "$(tl "A) Ver (kalıcı). B) Verme." "A) Grant (it stays). B) Do not grant.")" "$(tl "A, eğer bu görev için gerçekten gerekiyorsa; değilse B." "A if this task really needs it; otherwise B.")" medium \
@@ -174,14 +182,14 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
           else ans=""; fi
           case "$ans" in
             no)
-              perm_state "$p" "$id" denied "$OWNER_NAME: $(tl verilmedi "not granted") ($q)"
+              perm_state "$p" "$id" denied "$OWNER_NAME: $(tl verilmedi "not granted") ($q)" || continue
               log_ev PERMISSION-DENIED "project=$p p=$id kind=$k q=$q" ;;
             yes)
               # checked again: the rules may have changed since it was asked
               why="$(perm_why_not "$p" "$k" "$v")"
-              if [ -n "$why" ]; then perm_state "$p" "$id" refused "Flarmony: never granted ($why)"; log_ev PERMISSION-REFUSED "project=$p p=$id kind=$k why=$(clean "$why")"; continue; fi
-              perm_has "$p" "$k" "$v" || perm_grant "$p" "$k" "$v"
-              perm_state "$p" "$id" granted "$OWNER_NAME: $(tl verildi granted) ($q)"
+              if [ -n "$why" ]; then perm_state "$p" "$id" refused "Flarmony: never granted ($why)" || continue; log_ev PERMISSION-REFUSED "project=$p p=$id kind=$k why=$(clean "$why")"; continue; fi
+              perm_has "$p" "$k" "$v" || perm_grant "$p" "$k" "$v" || continue   # not in the settings: not granted yet
+              perm_state "$p" "$id" granted "$OWNER_NAME: $(tl verildi granted) ($q)" || continue
               log_ev PERMISSION-GRANTED "project=$p p=$id kind=$k via=$via q=$q" ;;
           esac ;;
       esac

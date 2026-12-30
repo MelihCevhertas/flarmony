@@ -134,7 +134,7 @@ asks_answer() {  # asks_answer <project> <Qn> <text> [stamp] [via]: an answer; t
     [ "$rc" = 3 ] && die "no question $q in $f"
     die "could not write $f"
   fi
-  mv "$tmp" "$f" || { file_unlock "$f"; die "could not write $f"; }
+  mv "$tmp" "$f" || { rm -f "$tmp"; file_unlock "$f"; die "could not write $f"; }
   file_unlock "$f"
   log_ev ASK-ANSWERED "project=$p q=$(clean "$q") via=$via"
   echo "ANSWERED $p $q"
@@ -176,7 +176,7 @@ asks_reopen() {  # asks_reopen <project> <Qn> <stamp>: the question is open agai
     [ "$rc" = 3 ] && die "no question $q in $f"
     die "could not write $f"
   fi
-  mv "$tmp" "$f" || { file_unlock "$f"; die "could not write $f"; }
+  mv "$tmp" "$f" || { rm -f "$tmp"; file_unlock "$f"; die "could not write $f"; }
   file_unlock "$f"
 }
 ask_kind() {  # ask_kind <project> <Qn>: "<state>|own" for a question Flarmony itself asked (a permission, an audit, a secret,
@@ -327,9 +327,12 @@ msgs_ids() {  # msgs_ids <project> <state>: the ids in that state, comma-separat
 }
 
 msg_add() {  # msg_add <project> <text>: a new message from the owner, state "open"
+  # under the lock a reply is written with (3.0.139: a reply saved in the same moment put its older copy over the message,
+  # and two messages at once could get one number)
   local p="$1" text="$2" f n id
   f="$(inbox_file "$p")"
   [ -d "$(dirname "$f")" ] || die "no reports folder for $p yet: $(dirname "$f")"
+  file_lock "$f" || die "$(tl "mesaj yazılamadı: gelen kutusunu şu an başka bir işlem yazıyor; biraz sonra yeniden gönder" "the message was not written: another process is writing the inbox; send it again in a moment")"
   n="$(msgs_full "$p" | awk -F'|' '{ x = substr($3, 2) + 0; if (x > m) m = x } END { print m + 0 }')"
   id="M$(( n + 1 ))"
   if [ ! -f "$f" ]; then
@@ -338,7 +341,8 @@ msg_add() {  # msg_add <project> <text>: a new message from the owner, state "op
   fi
   n="$(now)"
   printf '\n## %s · %s %s · open\n**%s:** %s\n**Reply:**\n' "$id" "$(fmt_day "$n")" "$(fmt_local "$n" | cut -c7-)" "$OWNER_NAME" "$text" >> "$f" \
-    || die "could not write $f"
+    || { file_unlock "$f"; die "could not write $f"; }
+  file_unlock "$f"
   log_ev MSG-ADDED "project=$p id=$id"
   echo "ADDED|$id"
 }
@@ -487,7 +491,7 @@ reviewer_fire() {  # reviewer_fire <project>: start the project's scheduled revi
     *)
       kv_set "$cf" pending ""
       log_ev REVIEWER-FIRE-FAILED "project=$p http=$(clean "$code")"
-      echo "FIRE-FAILED|$code|$(printf '%s' "$body" | tr '|' '/' | cut -c1-200)"
+      echo "FIRE-FAILED|$code|$(printf '%s' "$body" | tr '|' '/' | cut_text 200)"
       return 1 ;;
   esac
 }
@@ -511,7 +515,7 @@ fire_setup() {  # fire_setup <project> <fire url> (token on stdin) | fire_setup 
   d="$(dirname "$tf")"
   if ! { mkdir -p "$d" && chmod 700 "$d"; }; then die "cannot write $d"; fi
   if ! { ( umask 077; printf '%s\n' "$tok" > "$tf" ) && chmod 600 "$tf"; }; then die "cannot write $tf"; fi
-  mkdir -p "$STATE/reviewer"; kv_set "$(fire_conf "$p")" url "$url"
+  mkdir -p "$STATE/reviewer"; kv_must "$(fire_conf "$p")" url "$url"
   log_ev REVIEWER-FIRE-SETUP "project=$p"
   echo "FIRE-SET $p"
 }

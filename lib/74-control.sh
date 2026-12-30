@@ -47,7 +47,7 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
       fi
       v="${v%\%}"
       case " $AUDIT_PCT_CHOICES " in
-        *" $v "*) kv_set "$f" audit_pct "$v" ;;
+        *" $v "*) kv_must "$f" audit_pct "$v" ;;
         *) die "audit: the share of its accepted tasks picked, one of ${AUDIT_PCT_CHOICES// /, } (percent)" ;;
       esac
       log_ev PROJECT-SET "project=$p audit=$v"
@@ -59,7 +59,7 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         die "appraise is $OWNER_NAME's setting: a run of $FL_P never changes it"
       fi
       case " off $APPRAISE_EVERY " in
-        *" $v "*) [ "$v" = off ] && v=""; kv_set "$f" appraise "$v"; v="${v:-off}" ;;
+        *" $v "*) [ "$v" = off ] && v=""; kv_must "$f" appraise "$v"; v="${v:-off}" ;;
         *) die "appraise: off or every ${APPRAISE_EVERY// /, } days (Codex scores the project at night)" ;;
       esac ;;
     prio)   # 3.0.131 (the owner, 30 Dec 2026: "each project's priority set from the settings page"): 1 goes first in the
@@ -71,23 +71,24 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
       fi
       [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the priority of $p is set on $OWNER_NAME's machine (the app's settings), not from a mounted view"
       case "$v" in 1|2|3) ;; *) die "prio: 1 (first), 2 (normal) or 3 (last)" ;; esac
+      projects_lock
       awk -F'|' -v n="$p" -v v="$v" 'BEGIN { OFS = "|" }
         !/^[ \t]*#/ && NF >= 2 { k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k); if (k == n && !done) { $2 = " " v " "; done = 1 } }
         { print }
-        END { exit !done }' "$PROJECTS" > "$PROJECTS.tmp.$$" || { rm -f "$PROJECTS.tmp.$$"; die "no line for $p in $PROJECTS"; }
-      mv "$PROJECTS.tmp.$$" "$PROJECTS" || die "could not write $PROJECTS" ;;
+        END { exit !done }' "$PROJECTS" > "$PROJECTS.tmp.$$" || { rm -f "$PROJECTS.tmp.$$"; projects_unlock; die "no line for $p in $PROJECTS, or it cannot be written: the priority stands"; }
+      projects_put "$PROJECTS.tmp.$$" "the priority of $p stands" ;;
     cap)
-      case "$v" in off) kv_set "$f" cap "" ;; *) is_num "$v" || die "cap: a number of tasks a day, or off"; kv_set "$f" cap "$v" ;; esac ;;
+      case "$v" in off) kv_must "$f" cap "" ;; *) is_num "$v" || die "cap: a number of tasks a day, or off"; kv_must "$f" cap "$v" ;; esac ;;
     hours)
       case "$v" in
-        off) kv_set "$f" hours "" ;;
+        off) kv_must "$f" hours "" ;;
         *-*)
           { is_num "${v%-*}" && is_num "${v#*-}" && [ "${v%-*}" -le 24 ] && [ "${v#*-}" -le 24 ]; } || die "hours: like 9-18 (local hours), or off"
-          kv_set "$f" hours "$v" ;;
+          kv_must "$f" hours "$v" ;;
         *) die "hours: like 9-18 (local hours), or off" ;;
       esac ;;
     dryrun)
-      case "$v" in on) kv_set "$f" dryrun 1 ;; off) kv_set "$f" dryrun 0 ;; *) die "dryrun: on or off" ;; esac ;;
+      case "$v" in on) kv_must "$f" dryrun 1 ;; off) kv_must "$f" dryrun 0 ;; *) die "dryrun: on or off" ;; esac ;;
     agent|executor)   # executor (M1, architecture §6): the same setting, by its role's name
       # who does a project's tasks is the owner's choice: never from inside a run (M1: a run that moved itself to a
       # motor with no guard would leave the guard out of the next one)
@@ -96,14 +97,14 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         die "the executor of $p is $OWNER_NAME's setting: a run of $FL_P never changes it"
       fi
       case "$v" in
-        claude) kv_set "$f" agent "$v" ;;
+        claude) kv_must "$f" agent "$v" ;;
         codex)   # no pre-tool guard: protected files are not stopped before a step, only its write profile keeps it to
           # this project and Flarmony's state (M2). The owner's choice for this project (3.0.99: no machine-wide switch)
-          kv_set "$f" agent "$v"
+          kv_must "$f" agent "$v"
           echo "note: Codex has no check before a step: $p's protected files are not stopped before a step; its write profile keeps it to $p and Flarmony's state" >&2 ;;
         agy)   # the Antigravity CLI (M3): its runs carry the guard; none starts until its probe passed (doctor says so);
           # the drill too (3.0.93: drill start --agent agy tests its guard end to end)
-          kv_set "$f" agent "$v" ;;
+          kv_must "$f" agent "$v" ;;
         *) die "$k: ${MOTOR_NAMES// / or }" ;;
       esac ;;
     model)   # the model all its tasks run on (3.0.133), for the motor that does them now; default: the reviewer's choice
@@ -115,10 +116,10 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
       local mo; mo="$(agent_of "$p")"
       case "$v" in
         "") die "model: a model name (opus, sonnet, haiku, gpt-…), or default" ;;
-        default) kv_set "$f" executor_model "" ;;
+        default) kv_must "$f" executor_model "" ;;
         *) [ "$mo" != agy ] || die "model: the Antigravity CLI does $p's tasks on its own default model"
            printf '%s' "$v" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' || die "model: a model name like opus or gpt-5.1-codex (letters, digits, . _ : -)"
-           kv_set "$f" executor_model "$v"; kv_set "$f" executor_model_for "$mo" ;;
+           kv_must "$f" executor_model "$v"; kv_must "$f" executor_model_for "$mo" ;;
       esac ;;
     reviewer)   # which motor reviews the project (M2, architecture §6): the owner's setting, never from inside a run
       if [ -n "${FL_P:-}" ]; then
@@ -126,18 +127,18 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         die "the reviewer of $p is $OWNER_NAME's setting: a run of $FL_P never changes it"
       fi
       case "$v" in
-        claude) kv_set "$f" reviewer "" ;;
+        claude) kv_must "$f" reviewer "" ;;
         codex)   # like the Codex executor: no pre-tool guard, the owner's choice for this project; on this machine only
           [ "$(reviewer_runner "$p")" = local ] || die "reviewer codex: its reviewer runs in Claude's cloud; first: flarmony reviewer runner $p local"
-          kv_set "$f" reviewer codex
+          kv_must "$f" reviewer codex
           echo "note: Codex has no check before a step: only its write profile keeps the reviewer to $p and Flarmony's state" >&2 ;;
         *) die "reviewer: claude or codex" ;;
       esac ;;
     second)   # who gives a second opinion on its risky tasks (3.0.99: the motor; on is Codex, as before)
       case "$v" in
-        off|"") kv_set "$f" second off; v=off ;;
-        on) kv_set "$f" second codex; v=codex ;;
-        claude|codex|agy) kv_set "$f" second "$v" ;;
+        off|"") kv_must "$f" second off; v=off ;;
+        on) kv_must "$f" second codex; v=codex ;;
+        claude|codex|agy) kv_must "$f" second "$v" ;;
         *) die "second: off, claude, codex or agy (a read-only review of its risky tasks)" ;;
       esac ;;
     sandbox|outside|net|nosandbox|shared-ports)
@@ -149,12 +150,12 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
       case "$k" in
         sandbox)
           # Claude Code's OS sandbox for the run's Bash commands (3.0.11; lib/72-guard.sh guard_sandbox)
-          case "$v" in on|off) kv_set "$f" sandbox "$v" ;; *) die "sandbox: on or off (Bash in Claude Code's OS sandbox)" ;; esac ;;
+          case "$v" in on|off) kv_must "$f" sandbox "$v" ;; *) die "sandbox: on or off (Bash in Claude Code's OS sandbox)" ;; esac ;;
         outside)
           # folders outside the project its runs may write (3.0.16, the owner: "block it; define allowed folders"):
           # absolute or ~/, separated by ":"; the guard lets writes there through, the sandbox too
           case "$v" in
-            off|"") kv_set "$f" outside "" ;;
+            off|"") kv_must "$f" outside "" ;;
             *) local d ok="" rest="$v:"
                while [ -n "$rest" ]; do
                  d="${rest%%:*}"; rest="${rest#*:}"; [ -n "$d" ] || continue
@@ -164,32 +165,32 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
                  case "$d" in /|"~/"|"$HOME"|"$HOME/") die "outside: not a whole disk or home folder" ;; esac
                  ok="$ok${ok:+:}$d"
                done
-               kv_set "$f" outside "$ok" ;;
+               kv_must "$f" outside "$ok" ;;
           esac ;;
         nosandbox)
           # commands that run outside the sandbox (3.0.19, S50: git push could not read the keychain in it), as
           # Claude Code's sandbox.excludedCommands: patterns separated by ",", each a whole command ("git push *");
           # the guard still reads them
           case "$v" in
-            off|"") kv_set "$f" nosandbox "" ;;
+            off|"") kv_must "$f" nosandbox "" ;;
             *) printf '%s' "$v" | grep -Eq '^[A-Za-z0-9 ._*:/-]+(,[A-Za-z0-9 ._*:/-]+)*$' || die "nosandbox: command patterns separated by , (git push *,git fetch *)"
                printf '%s' "$v" | grep -Eq '(^|,)[[:space:]]*\*' && die "nosandbox: a pattern names its command (not * alone)"
-               kv_set "$f" nosandbox "$v" ;;
+               kv_must "$f" nosandbox "$v" ;;
           esac ;;
         shared-ports)
           # ports another project lists that this one's own tools use too (3.0.97; the owner, followup K60 and K67:
           # chromedriver's 4444, on qrdump's line): the guard lets this project name them. Numbers or ranges, by ","
           case "$v" in
-            off|"") kv_set "$f" sharedports "" ;;
+            off|"") kv_must "$f" sharedports "" ;;
             *) printf '%s' "$v" | grep -Eq '^[0-9]{1,5}(-[0-9]{1,5})?(,[0-9]{1,5}(-[0-9]{1,5})?)*$' || die "shared-ports: ports or ranges separated by , (4444,9515)"
-               kv_set "$f" sharedports "$v" ;;
+               kv_must "$f" sharedports "$v" ;;
           esac ;;
         net)
           # the hosts the sandboxed Bash may reach (3.0.16): domains separated by "," (github.com,*.github.com)
           case "$v" in
-            off|"") kv_set "$f" net "" ;;
+            off|"") kv_must "$f" net "" ;;
             *) printf '%s' "$v" | grep -Eq '^[A-Za-z0-9*.-]+(,[A-Za-z0-9*.-]+)*$' || die "net: domains separated by , (github.com,*.githubusercontent.com)"
-               kv_set "$f" net "$v" ;;
+               kv_must "$f" net "$v" ;;
           esac ;;
       esac ;;
     *) die "usage: flarmony project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | executor claude|codex|agy | model <model>|default | reviewer claude|codex | second off|claude|codex|agy | sandbox on|off | outside <dir>[:<dir>]|off | net <domain>[,<domain>]|off | nosandbox <command pattern>[,…]|off | shared-ports <port>[,…]|off | auditor owner|claude|codex|agy|off [--model <model>|--model default] | audit 1|2|5|10|20|50|100 | appraise off|7|14|30 | show" ;;
@@ -229,8 +230,8 @@ proj_auditor_set() {  # proj_auditor_set <project> owner|<AI>|off [--model <mode
   elif [ "$a" != off ] && model_kept "$f" "$a"; then
     m="$(projset_get "$p" auditor_model)"   # an AI keeps only its own model; another starts on its default (M2)
   fi
-  kv_set "$f" auditor "$a"; kv_set "$f" auditor_model "$m"
-  case "$a" in off|owner) ;; *) kv_set "$f" auditor_model_for "$a" ;; esac
+  kv_must "$f" auditor "$a"; kv_must "$f" auditor_model "$m"
+  case "$a" in off|owner) ;; *) kv_must "$f" auditor_model_for "$a" ;; esac
   log_ev AUDITOR-SET "project=$p auditor=$a model=$(clean "${m:--}")"
   echo "SET $p auditor $a${m:+ $m}"
 }
@@ -241,7 +242,8 @@ cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anyw
   local p keep=0 n=0
   [ "${1:-}" = --keep-running ] && keep=1
   mkdir -p "$STATE"
-  halted || printf 'since=%s\nbudget=%s\n' "$(now)" "$(budget_mode)" > "$STATE/halt"
+  halted || { printf 'since=%s\nbudget=%s\n' "$(now)" "$(budget_mode)" > "$STATE/halt"; } 2> /dev/null ||
+    die "$(tl "DURDURULAMADI: $STATE/halt yazılamıyor" "NOT HALTED: $STATE/halt cannot be written")"
   cmd_budget stop > /dev/null
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then   # from a chat (3.0.1): the Mac stops the running runs at its next dispatch
     [ "$keep" = 0 ] && : > "$STATE/halt.stop-runs"
@@ -277,35 +279,38 @@ cmd_resume() {  # resume: undo halt (back to the budget mode it had before)
   echo "RESUMED (budget $b)"
 }
 
+queue_lock() { printf '%s/queue/.order' "$(reports_dir "$1")"; }   # what a reorder and a promotion lock (file_lock, 3.0.139)
 cmd_queue() {  # queue <project> | queue move <project> <task id> <position>: the queued prompts and their order
-  local sub="${1:-}" p id pos f list n i ren b new
+  local sub="${1:-}" p id pos f list n i b new w t bad="" lk
   case "$sub" in
     move)
       p="${2:-}"; id="${3:-}"; pos="${4:-}"; need_proj "$p"
       { is_num "$pos" && [ "$pos" -ge 1 ]; } || die "usage: flarmony queue move <project> <task id> <position from 1>"
+      [ -n "$(queue_files "$p")" ] || die "$id is not in $p's queue"
+      lk="$(queue_lock "$p")"
+      file_lock "$lk" || die "$(tl "sıra şu an değişiyor; biraz sonra yeniden dene" "the queue is being changed now: try again in a moment")"
       list="$(queue_files "$p")"
       f="$(printf '%s\n' "$list" | grep -E "/[0-9]+_${id}\\.md$" | head -n 1)"
-      [ -n "$f" ] || die "$id is not in $p's queue"
+      [ -n "$f" ] || { file_unlock "$lk"; die "$id is not in $p's queue"; }
       list="$(printf '%s\n' "$list" | grep -v -x -F "$f")"
       n="$(printf '%s\n' "$list" | grep -c .)"; [ "$pos" -gt $(( n + 1 )) ] && pos=$(( n + 1 ))
       new="$(printf '%s\n' "$list" | awk -v f="$f" -v pos="$pos" 'NF { c++; if (c == pos) print f; print } END { if (pos > c) print f }')"
-      # renumber 10, 20, 30…; through .ren names first, so no two files ever share a name
-      # (paths can hold spaces, "~/Lets Work/…": one path per line, never split on blanks)
-      ren=""; i=0
+      # renumber 10, 20, 30… (three digits from ten prompts on: "100_" sorts before "20_"). Each prompt goes straight to its
+      # new name and is a *.md at every moment: before 3.0.139 all went through .ren names first, and a move that stopped
+      # half way left prompts nobody saw any more. The name holds the task's id, so another file has the new name only when
+      # one id is queued twice: then the next number. (Paths can hold spaces, "~/Lets Work/…": one path per line.)
+      i=0; w=2; [ "$n" -ge 9 ] && w=3
       while IFS= read -r f; do
         [ -n "$f" ] || continue
-        i=$(( i + 1 )); mv "$f" "$f.ren.$i" || die "could not rename $f"; ren="$ren$f.ren.$i"$'\n'
+        i=$(( i + 1 )); b="$(basename "$f")"; b="${b#*_}"; n=$(( i * 10 ))
+        t="$(dirname "$f")/$(printf '%0*d' "$w" "$n")_$b"
+        while [ "$t" != "$f" ] && [ -e "$t" ]; do n=$(( n + 1 )); t="$(dirname "$f")/$(printf '%0*d' "$w" "$n")_$b"; done
+        [ "$t" = "$f" ] || mv "$f" "$t" || bad=1
       done <<QUEUE_ORDER
 $new
 QUEUE_ORDER
-      i=0
-      while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        i=$(( i + 1 )); b="$(basename "${f%.ren.*}")"; b="${b#*_}"
-        mv "$f" "$(dirname "$f")/$(printf '%02d' $(( i * 10 )))_$b"
-      done <<QUEUE_RENAMED
-$ren
-QUEUE_RENAMED
+      file_unlock "$lk"
+      [ -z "$bad" ] || die "$(tl "sıra tam değişmedi (bir dosyanın adı değiştirilemedi); hiçbir görev kaybolmadı, sıraya bakıp yeniden dene" "the order did not change fully (a file could not be renamed); no task is lost: look at the queue and try again")"
       log_ev QUEUE-MOVED "project=$p task=$id to=$pos"
       queue_files "$p" | sed 's#.*/##' ;;
     *)
@@ -353,7 +358,7 @@ cmd_diff() {  # diff <project> <task> [--stat|--full]: what the task changed (it
   git -C "$dir" diff "$a" "$b" > "$d" 2> "$e" || rc=$?
   if [ "$rc" != 0 ]; then
     [ "${3:-}" = --full ] && cat "$d"
-    echo "# could not read the diff (git: $(head -n 1 "$e" | tr -d '\r' | cut -c1-200))"
+    echo "# could not read the diff (git: $(head -n 1 "$e" | tr -d '\r' | cut_text 200))"
     rm -f "$d" "$e"; return 1
   fi
   if [ "${3:-}" = --full ]; then cat "$d"; rm -f "$d" "$e"; return 0; fi
@@ -388,10 +393,10 @@ notes_entry() {  # notes_entry <project> <task>: the last review_notes.md entry 
     { flush() }
     END { flush(); gsub(/[|\r]/, "/", last); print last }' "$(reports_dir "$1")/review_notes.md" 2>/dev/null
 }
-reason_cut() {  # reason_cut: a reason of at most 1200 characters, cut at the end of a sentence when it is longer
-  awk '{ if (length($0) <= 1200) { print; next }
-         s = substr($0, 1, 1200); i = 0
-         for (k = 1199; k > 400; k--) if (substr(s, k, 2) ~ /^[.;] $/) { i = k; break }
+reason_cut() {  # reason_cut [n]: a reason of at most n (1200) bytes, cut at the end of a sentence when it is longer
+  awk -v n="${1:-1200}" "$UCUT_AWK"'{ if (length($0) <= n) { print; next }
+         s = ucut($0, n); i = 0
+         for (k = n - 1; k > n / 3; k--) if (substr(s, k, 2) ~ /^[.;] $/) { i = k; break }
          print (i ? substr(s, 1, i) : s) " …" }'
 }
 reasons_fill() {  # reasons_fill <project> <run> <ids> <--reasons text> [backfill]: every outcome gets a reason (3.0.3)
@@ -419,7 +424,8 @@ reasons_backfill() {  # once (3.0.8): outcomes logged before reasons_fill get th
   # (and lost K131, whose entry starts with a question): those are all taken again, from whole entries (3.0.8)
   for f in "$STATE"/reasons/*; do
     [ -f "$f" ] || continue
-    grep -v '^[^|]*|[^|]*|(review_notes) ' "$f" > "$f.tmp.$$"; mv "$f.tmp.$$" "$f"
+    grep -v '^[^|]*|[^|]*|(review_notes) ' "$f" > "$f.tmp.$$"
+    if [ $? -le 1 ]; then mv "$f.tmp.$$" "$f"; else rm -f "$f.tmp.$$"; fi   # 2: it could not be read
   done
   awk '$3 == "REVIEW-OUTCOME" { p = t = r = ""
       for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^task=/) t = substr($i, 6); if ($i ~ /^run=/) r = substr($i, 5) }
@@ -473,7 +479,7 @@ reasons_add() {  # reasons_add <project> <run> "<id>: <text>; <id>: <text>"
   mkdir -p "$STATE/reasons"
   printf '%s\n' "$s" | tr ';' '\n' | while IFS= read -r item; do
     id="$(printf '%s' "$item" | sed -n 's/^[[:space:]]*\([A-Za-z0-9]*\)[[:space:]]*:.*/\1/p')"
-    txt="$(printf '%s' "$item" | sed 's/^[^:]*:[[:space:]]*//' | tr '|\r\n' '/  ' | cut -c1-300)"
+    txt="$(printf '%s' "$item" | sed 's/^[^:]*:[[:space:]]*//' | tr '|\r\n' '/  ' | cut_text 300)"
     [ -n "$id" ] && [ -n "$txt" ] && printf '%s|%s|%s\n' "$id" "$rn" "$txt" >> "$(reasons_file "$p")"
   done
 }

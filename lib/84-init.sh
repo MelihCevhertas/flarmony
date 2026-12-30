@@ -6,6 +6,19 @@
 # agents/ where this folder has one: the owner's own; the public tree has none, 3.0.102), runs
 # doctor and says what is left: the projects, their reviewer tasks, the app. Running it again changes nothing that
 # is already right. The owner's own work (projects.conf, policy.conf) comes with the repo; nothing in it is overwritten.
+init_link() {  # the app and every project's rules call Flarmony as ~/flarmony: an install in another folder (install.sh --to)
+  # gets a link of that name (3.0.139: the app found no Flarmony there); a folder that is there is never touched
+  local d="$HOME/flarmony" here
+  here="$(cd "$ROOT" && pwd -P)"
+  [ "$(cd "$d" 2> /dev/null && pwd -P)" = "$here" ] && return 0
+  if [ -e "$d" ]; then
+    echo "WARN  $d is not this Flarmony ($here): the app and the projects' rules use $d. Keep one of the two"
+  else
+    [ -L "$d" ] && rm -f "$d"   # a link to a folder that is gone
+    if ln -s "$here" "$d" 2> /dev/null; then echo "OK    link: $d -> $here (the app and the projects' rules use this name)"
+    else echo "WARN  no link $d -> $here: the app and the projects' rules look for Flarmony there"; fi
+  fi
+}
 cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   local sched=1 agents=1 app="" t0 cb cx n w rc l bd
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "init runs on the machine itself (not from a mounted view)"
@@ -16,6 +29,7 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   t0="$(date +%s)"
   echo "Flarmony $VERSION on $(plat_os): $ROOT"
   mkdir -p "$STATE" || die "cannot make $STATE"; echo "OK    state: $STATE"
+  init_link
   [ -f "$PROJECTS" ] || { : > "$PROJECTS"; echo "OK    projects: a new, empty $PROJECTS"; }
   w="$(public_origin_tend)"; [ -n "$w" ] && echo "OK    repo: Flarmony's public repository moved; updates come from $w"
   n="$(proj_names | grep -c .)"; [ "$n" -gt 0 ] && echo "OK    projects: $n registered ($(proj_names | tr '\n' ' ' | sed 's/ $//'))"

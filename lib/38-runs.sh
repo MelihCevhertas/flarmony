@@ -66,7 +66,7 @@ cmd_reviewer() {  # reviewer start|end <project> [summary] | reviewer fire <proj
           *) break ;;
         esac
       done
-      sm="$(printf '%s' "$*" | tr '|\r\n' '/  ' | cut -c1-300)"
+      sm="$(printf '%s' "$*" | tr '|\r\n' '/  ' | cut_text 300)"
       rn="$(kv_get "$f" count)"
       for t in $(printf '%s' "$acc" | tr ',;' '  '); do
         case "$t" in -|*[!A-Za-z0-9_.-]*) continue ;; esac

@@ -274,6 +274,14 @@ class HumanEvent {
         return ('dice', L('${v('task')} denetime seçildi', '${v('task')} picked for the audit'), Tone.calm);
       case 'AUDIT-START':
         return ('sparkles', L('${auditorName(v('auditor'))} ${v('task')} görevini puanlıyor', '${auditorName(v('auditor'))} is rating ${v('task')}'), Tone.calm);
+      case 'AUDIT-END' when v('rating') == 'limit':
+        return (
+          'hourglass',
+          L('${auditorName(v('auditor'))} limiti doldu; ${v('task')} limit açılınca puanlanacak', "${auditorName(v('auditor'))}'s limit is used up; ${v('task')} is rated once it is open again"),
+          Tone.warn
+        );
+      case 'APPRAISE-WAIT' when v('reason') == 'limit':
+        return ('hourglass', L('Codex puanlaması Codex limitinin açılmasını bekliyor', "The Codex appraisal waits for Codex's limit to open"), Tone.warn);
       case 'AUDIT-END':
         final r = v('rating');
         final rated = good.contains(r);

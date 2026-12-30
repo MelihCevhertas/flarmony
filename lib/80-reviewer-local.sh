@@ -311,8 +311,8 @@ cmd_reviewer_runner() {  # reviewer runner <project> [local|cloud] [--minute M]
   if [ -z "$v" ]; then echo "$(reviewer_runner "$p") minute=$(reviewer_minute "$p")"; return 0; fi
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the reviewer's runner is set on the Mac"
   case "$v" in local|cloud) ;; *) die "reviewer runner <project> local|cloud [--minute M]" ;; esac
-  mkdir -p "$STATE/projset"; kv_set "$(projset_file "$p")" runner "$v"
-  if [ -n "$m" ]; then { is_num "$m" && [ "$m" -lt 60 ]; } || die "--minute: 0-59"; kv_set "$(projset_file "$p")" runner_minute "$m"; fi
+  mkdir -p "$STATE/projset"; kv_must "$(projset_file "$p")" runner "$v"
+  if [ -n "$m" ]; then { is_num "$m" && [ "$m" -lt 60 ]; } || die "--minute: 0-59"; kv_must "$(projset_file "$p")" runner_minute "$m"; fi
   log_ev REVIEWER-RUNNER "project=$p runner=$v"
   echo "REVIEWER $p runs $( [ "$v" = local ] && echo "on $(plat_machine) at :$(printf '%02d' "$(reviewer_minute "$p")") of every reviewer hour (pause its scheduled task)" || echo "as a scheduled task in Claude's cloud")"
 }

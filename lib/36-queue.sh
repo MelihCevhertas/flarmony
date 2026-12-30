@@ -173,7 +173,7 @@ held_after() {  # held_after <project>: "<task>|<status>|<ended>" of the last ta
 }
 
 promote_next() {  # promote_next <project>: the first queued prompt becomes next_prompt.md when the executor may take it
-  local p="$1" rd pf f first hd today ds qf
+  local p="$1" rd pf f first hd today ds qf lk
   rd="$(reports_dir "$p")"; pf="$rd/next_prompt.md"; f="$EXECS/$p"
   [ -e "$pf" ] && return 0
   # the first prompt in name order whose "# depends: <id>, <id>" tasks are all done (queue_first; Let's Work's queue
@@ -213,9 +213,13 @@ promote_next() {  # promote_next <project>: the first queued prompt becomes next
     fi
     return 0
   fi
+  # not while the owner reorders the queue (3.0.139): the first one is asked for again under the lock
+  lk="$(queue_lock "$p")"; file_lock "$lk" || return 0
+  if [ "$(queue_first "$p")" != "$qf" ]; then file_unlock "$lk"; return 0; fi   # another one leads now: the next look takes it
   # ln fails when next_prompt.md appeared meanwhile (a reviewer chat wrote one): never overwrite it
-  ln "$first" "$pf" 2>/dev/null || return 0
-  if ! rm -f "$first"; then rm -f "$pf"; return 0; fi
+  if ! ln "$first" "$pf" 2>/dev/null; then file_unlock "$lk"; return 0; fi
+  if ! rm -f "$first"; then rm -f "$pf"; file_unlock "$lk"; return 0; fi
+  file_unlock "$lk"
   [ -f "$f" ] && kv_set "$f" queue_held ""
   log_ev PROMPT-PROMOTED "project=$p file=$(basename "$first") left=$(queue_files "$p" | grep -c .)"
 }

@@ -24,7 +24,7 @@ GUARD_BLOCK_PATTERNS='.env .env.* *.env */.env */.env.* *.pem *.key *.p12 *.p8 *
 jstr() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }   # a JSON string
 # the word of a command a block is about, as the run and the events can show it (3.0.27, LS60: a sed on its own test
 # file was refused and nobody could tell which word did it): at most 60 characters, known token forms masked
-guard_word() { printf '%s' "$1" | sed -E "s/$SECRET_RE/[secret]/g" | tr '\n\r\t' '   ' | cut -c1-60; }
+guard_word() { printf '%s' "$1" | sed -E "s/$SECRET_RE/[secret]/g" | tr '\n\r\t' '   ' | cut_text 60; }
 guard_sandbox() {  # guard_sandbox <project>: the "sandbox" block of its settings (project set <p> sandbox on, 3.0.11)
   # Claude Code runs every Bash command of the run in the OS sandbox (macOS Seatbelt): it writes only in the project,
   # the temp folder and Flarmony's state (its own commands keep locks and events there), it cannot read the other
@@ -615,9 +615,9 @@ out+=[e.get(keys[0]) for e in (t.get("edits") or []) if isinstance(e,dict) and i
 print("\n".join(out))' "$1" "$2" 2>/dev/null
 }
 ask_written() {  # ask_written <old text file> <new text file>: what the new text answers for the owner, else nothing
-  awk "$ASK_AWK"'
+  awk "$ASK_AWK$UCUT_AWK"'
     { k = fieldkey($0); old = (FILENAME == ARGV[1])
-      if (k == "Answer" && FVAL != "") { v = clean(FVAL); if (old) A[v] = 1; else if (!(v in A)) { print "an answer (" substr(v, 1, 60) ")"; exit } }
+      if (k == "Answer" && FVAL != "") { v = clean(FVAL); if (old) A[v] = 1; else if (!(v in A)) { print "an answer (" ucut(v, 60) ")"; exit } }
       if ($0 ~ /^## Q[0-9]+[ \t].*·[ \t]*replied[ \t]*$/) { h = trim($0); if (old) H[h] = 1; else if (!(h in H)) { print "the state \"replied\""; exit } } }' "$1" "$2"
 }
 cmd_guard() {  # _guard <project>: the hook (stdin: Claude Code's PreToolUse JSON)

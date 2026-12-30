@@ -42,6 +42,13 @@ proj_names() {
     printf '%s\n' "$_pn_n"
   done < "$PROJECTS"
 }
+# projects.conf has one writer at a time (3.0.139): projects_lock; the new list into a file beside it; projects_put
+projects_lock() { file_lock "$PROJECTS" || die "$(tl "proje listesini şu an başka bir işlem yazıyor; biraz sonra yeniden dene" "another process is writing the project list: try again in a moment") ($PROJECTS)"; }
+projects_unlock() { file_unlock "$PROJECTS"; }
+projects_put() {  # projects_put <new list> <what stays when it fails>: in its place, the lock given back
+  if mv "$1" "$PROJECTS"; then projects_unlock; return 0; fi
+  rm -f "$1"; projects_unlock; die "could not write $PROJECTS: $2"
+}
 need_proj() { proj_get "${1:-}" 1 >/dev/null || die "unknown project '${1:-}' (register it in $PROJECTS)"; }
 base_v() {  # base_v <var> <path>: basename's answer, no program (trailing slashes ignored; "/" stays "/")
   local _bv_p="$2"

@@ -6867,6 +6867,12 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.137: a new Mac's first step: the ready app, on every Mac (test/t137.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t137.sh"
+# 3.0.138: half a letter in a file stops nothing, and Flarmony writes none (test/t138.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t138.sh"
+# 3.0.139: what the hunt for defects found: nothing is confirmed that was not written (test/t139.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t139.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

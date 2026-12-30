@@ -10,7 +10,7 @@ cmd_lessons() {  # lessons add <project> <text> | lessons [list] [n]
       p="${2:-}"; need_proj "$p"; shift 2
       [ -n "$*" ] || die "usage: flarmony lessons add <project> <text>"
       mkdir -p "$STATE"
-      printf '%s|%s|%s\n' "$(now)" "$p" "$(text_nfc "$*" | tr '|\r\n' '/  ' | cut -c1-400)" >> "$f"
+      printf '%s|%s|%s\n' "$(now)" "$p" "$(text_nfc "$*" | tr '|\r\n' '/  ' | cut_text 400)" >> "$f"
       log_ev LESSON "project=$p"
       echo "ADDED" ;;
     list)
@@ -87,9 +87,9 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
     echo "$(tl "Seni bekleyen soru" "Questions waiting for you"): $(printf '%s\n' "$q" | grep -c .)"
     # a question open for more than a day says so: nothing waits on the owner silently (27 Nov). Counted from when
     # Flarmony first saw it, not from when it was shown (3.0.41: the time held for its hour did not count)
-    ql="$(printf '%s\n' "$q" | awk -F'|' -v n="$n" -v seen="$fs" -v wt="$wt" 'BEGIN { m = split(seen, S, " "); for (i = 1; i + 2 <= m; i += 3) F[S[i] "|" S[i + 1]] = S[i + 2] }
+    ql="$(printf '%s\n' "$q" | awk -F'|' -v n="$n" -v seen="$fs" -v wt="$wt" "$UCUT_AWK"'BEGIN { m = split(seen, S, " "); for (i = 1; i + 2 <= m; i += 3) F[S[i] "|" S[i + 1]] = S[i + 2] }
       { t = ((($2 "|" $3) in F) ? F[$2 "|" $3] : $15); a = (t ~ /^[0-9]+$/) ? int((n - t) / 86400) : 0
-      printf "- %s %s: %s%s\n", $2, $3, substr($7, 1, 160), (a >= 1 ? " (" a " " wt ")" : "") }')"
+      printf "- %s %s: %s%s\n", $2, $3, ucut($7, 160), (a >= 1 ? " (" a " " wt ")" : "") }')"
     printf '%s\n' "$ql"
   elif [ -n "$un" ]; then
     tl "Görebildiğim projelerde seni bekleyen soru yok." "No question waits for you in the projects I can see."; echo
@@ -115,7 +115,7 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
       # its age too, from when Flarmony first saw it (3.0.41: the held list had none)
       t="$(printf '%s\n' "$fs" | tr ' ' '\n' | paste - - - 2>/dev/null | awk -v p="$p" -v q="$qid" '$1 == p && $2 == q { print $3; exit }')"
       a=""; is_num "$t" && [ $(( (n - t) / 86400 )) -ge 1 ] && a="; $(( (n - t) / 86400 )) $wt"
-      printf -- '- %s %s: %s (%s%s)\n' "$p" "$qid" "$(printf '%s' "$qt" | cut -c1-120)" "$(if is_num "$hu"; then fmt_local "$hu"; else tl yakında soon; fi)" "$a"
+      printf -- '- %s %s: %s (%s%s)\n' "$p" "$qid" "$(printf '%s' "$qt" | cut_text 120)" "$(if is_num "$hu"; then fmt_local "$hu"; else tl yakında soon; fi)" "$a"
     done
   fi
   # 3.0.56 (no digest was reconciled against the open questions): what a mounted view's digest (the
@@ -132,7 +132,7 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
     END { for (i = 1; i <= n; i++) if (L[i] != "" && !(L[i] in K)) printf "%s%s", (c++ ? " " : ""), L[i] }')"
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
     t="$(printf '%s\n' "$li" | grep . | head -n 60 | paste -s -d, -)"
-    log_ev DIGEST "listed=$(printf '%s\n' "$li" | grep -c .) old=$(( od + $(printf '%s\n' "$ql" | grep -c "$wt") )) missing=$(printf '%s' "$mi" | wc -w | tr -d ' ') ids=${t:--}${mi:+ not_in_files=$(printf '%s' "$mi" | tr ' ' ',' | cut -c1-300)}"
+    log_ev DIGEST "listed=$(printf '%s\n' "$li" | grep -c .) old=$(( od + $(printf '%s\n' "$ql" | grep -c "$wt") )) missing=$(printf '%s' "$mi" | wc -w | tr -d ' ') ids=${t:--}${mi:+ not_in_files=$(printf '%s' "$mi" | tr ' ' ',' | cut_text 300)}"
   fi
   if [ -f "$(quota_now)" ]; then
     awk -F'|' -v n="$n" -v trk="$trk" '$1 == "W" && ($2 == "five_hour" || $2 == "seven_day") {

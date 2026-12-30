@@ -245,7 +245,8 @@ task_costs() {  # C|project|task|start|end|status|$|from|to|method for the last 
         } else for (x = int(R[r, 4] / 600); x <= int(R[r, 5] / 600); x++) c += B[R[r, 2], x]
         printf "C|%s|%s|%s|%s|%s|%.2f|%s|%s|%s\n", R[r, 2], R[r, 3], R[r, 4], R[r, 5], R[r, 6], c / 1e6, R[r, 7], R[r, 8], m
       } }' "$b" "$k" > "$STATE/task_costs.tmp.$$"
-  mv "$STATE/task_costs.tmp.$$" "$STATE/task_costs"
+  # shellcheck disable=SC2181  # the awk above is many lines
+  if [ $? = 0 ]; then mv "$STATE/task_costs.tmp.$$" "$STATE/task_costs"; else rm -f "$STATE/task_costs.tmp.$$"; fi   # else the last good one stays (3.0.139)
   rm -f "$b" "$k"
   cat "$STATE/task_costs"
 }
@@ -304,9 +305,9 @@ cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the rece
 # title is the prompt's "# Task <id> — <title>"; brief its "Brief:" line (a sentence in Turkish for the owner, when the
 # reviewer wrote one); goal the prompt's text before its first "## " section; result the report's Results section
 # (else its last Progress line).
-WORK_AWK='
+WORK_AWK="$UCUT_AWK"'
 function clean(s) { gsub(/\|/, "/", s); gsub(/\r/, "", s); gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
-function cut(s, n) { return (length(s) > n) ? substr(s, 1, n - 1) "…" : s }
+function cut(s, n) { return (length(s) > n) ? ucut(s, n - 1) "…" : s }
 function prompt(f,   l, n, hdr, intro) {
   ID = ""; T = ""; BR = ""; PR = ""; MD = ""; WH = ""; DP = ""; GO = ""; n = 0; hdr = 1; intro = 1
   while ((getline l < f) > 0) {

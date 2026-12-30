@@ -5,7 +5,7 @@
 ; Saved as UTF-8 with a BOM (makensis reads Turkish text right only with it).
 Unicode true
 Target amd64-unicode
-!define VERSION "0.4.2"
+!define VERSION "0.4.3"
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\Flarmony"
 !define PS "$WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 

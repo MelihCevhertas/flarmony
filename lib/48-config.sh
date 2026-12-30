@@ -16,13 +16,13 @@ config_known() {  # NAME=default for every setting bin/flarmony defines
 config_errors() {  # config_errors [policy.conf] [projects.conf]
   local pf="${1:-$CONF_DIR/policy.conf}" jf="${2:-$PROJECTS}"
   if [ -f "$pf" ]; then
-    CK="$(config_known)" awk '
+    CK="$(config_known)" awk "$UCUT_AWK"'
       BEGIN { n = split(ENVIRON["CK"], K, "\n")
         for (i = 1; i <= n; i++) { k = K[i]; sub(/=.*/, "", k); d = substr(K[i], length(k) + 2); gsub(/"/, "", d)
           kind[k] = (d ~ /^[0-9]+$/) ? "number" : ((d == "on" || d == "off") ? "onoff" : "text") } }
       { line = $0; sub(/[ \t]+#.*$/, "", line); sub(/^[ \t]+/, "", line); sub(/[ \t\r]+$/, "", line) }
       line == "" || line ~ /^#/ { next }
-      line !~ /^[A-Z][A-Z0-9_]*=/ { printf "ERROR policy.conf:%d is not a KEY=value line: %s\n", FNR, substr(line, 1, 60); next }
+      line !~ /^[A-Z][A-Z0-9_]*=/ { printf "ERROR policy.conf:%d is not a KEY=value line: %s\n", FNR, ucut(line, 60); next }
       { k = line; sub(/=.*/, "", k); v = substr(line, length(k) + 2); gsub(/^"|"$/, "", v) }
       # gone in 3.0.99 (each project chooses its motors): read nowhere, no error (doctor says so)
       k == "CODEX_EXECUTOR" || k == "CODEX_REVIEWER" { next }

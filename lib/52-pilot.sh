@@ -111,17 +111,17 @@ cmd_pilot() {  # pilot [status] | pilot on|off | pilot week on|off | pilot reser
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the pilot is set on the Mac (not from a mounted view)"
   mkdir -p "$STATE"
   case "${1:-}" in
-    on|off) kv_set "$f" on "$1"; log_ev PILOT-SET "on=$1"; echo "PILOT $1" ;;
-    week) case "${2:-}" in on|off) kv_set "$f" week "$2"; log_ev PILOT-SET "week=$2"; echo "WEEK $2" ;; *) die "usage: flarmony pilot week on|off" ;; esac ;;
+    on|off) kv_must "$f" on "$1"; log_ev PILOT-SET "on=$1"; echo "PILOT $1" ;;
+    week) case "${2:-}" in on|off) kv_must "$f" week "$2"; log_ev PILOT-SET "week=$2"; echo "WEEK $2" ;; *) die "usage: flarmony pilot week on|off" ;; esac ;;
     reserve)
       { is_num "${2:-}" && [ "$2" -le 60 ]; } || die "usage: flarmony pilot reserve N (0-60, % of the 5-hour window)"
-      kv_set "$f" reserve "$2"; log_ev PILOT-SET "reserve=$2"; echo "RESERVE $2" ;;
+      kv_must "$f" reserve "$2"; log_ev PILOT-SET "reserve=$2"; echo "RESERVE $2" ;;
     share)
       need_proj "${2:-}"
       case "${3:-}" in
-        off) kv_set "$f" "share.$2" ""; log_ev PILOT-SET "share.$2=off"; echo "SHARE $2 off" ;;
+        off) kv_must "$f" "share.$2" ""; log_ev PILOT-SET "share.$2=off"; echo "SHARE $2 off" ;;
         *) { is_num "${3:-}" && [ "$3" -ge 1 ] && [ "$3" -le 100 ]; } || die "usage: flarmony pilot share <project> N|off (1-100, % of the weekly limit)"
-           kv_set "$f" "share.$2" "$3"; log_ev PILOT-SET "share.$2=$3"; echo "SHARE $2 $3" ;;
+           kv_must "$f" "share.$2" "$3"; log_ev PILOT-SET "share.$2=$3"; echo "SHARE $2 $3" ;;
       esac ;;
     *) die "usage: flarmony pilot [status] | on|off | week on|off | reserve N | share <project> N|off" ;;
   esac

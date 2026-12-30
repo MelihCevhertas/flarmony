@@ -89,9 +89,9 @@ pappraise_fail() {  # pappraise_fail <project> <id> <reason>: it did not start
 }
 
 pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting request to Codex
-  local p="$1" d dp id m cb rs w tmp rc sha pid path lo md
+  local p="$1" d dp id m cb rs w tmp rc sha pid path lo md via
   d="$(appraise_dir)"; dp="$(pappraise_dir "$p")"
-  id="$(kv_get "$dp/request" id)"; m="$(kv_get "$dp/request" model)"
+  id="$(kv_get "$dp/request" id)"; m="$(kv_get "$dp/request" model)"; via="$(kv_get "$dp/request" via)"
   rm -f "$dp/request"
   case "$id" in ""|*[!A-Za-z0-9_-]*) log_ev APPRAISE-REFUSED "project=$p reason=bad-id"; return 0 ;; esac
   proj_get "$p" 1 > /dev/null 2>&1 || { log_ev APPRAISE-REFUSED "id=$id project=$p reason=no-project"; return 0; }
@@ -113,7 +113,7 @@ pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting
   md="$(proj_appraise_model "$p" "$m")"
   mkdir -p "$dp"; rm -f "$dp/$id.md"
   pid="$(appraise_launch "$cb" "$tmp" "$dp/$id.md" "$md" "$id" "$(pappraise_prompt)" "$rs" "$p")"
-  printf 'pid=%s\nid=%s\ndir=%s\nsha=%s\nproject=%s\n' "$pid" "$id" "$tmp" "$sha" "$p" > "$d/current"
+  printf 'pid=%s\nid=%s\ndir=%s\nsha=%s\nproject=%s\nmodel=%s\nvia=%s\n' "$pid" "$id" "$tmp" "$sha" "$p" "$m" "$via" > "$d/current"
   printf '%s\n' "$id" > "$dp/last"
   kv_set "$dp/state" try_t "$(now)" || :
   log_ev APPRAISE-START "id=$id project=$p sha=${sha:--} model=$(clean "${md:--}") left_out=${lo:-0} sandbox=$(printf '%s' "$rs" | tr ' ' ':')"

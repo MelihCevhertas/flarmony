@@ -6,7 +6,8 @@ cmd_budget() {
     "") budget_mode ;;
     normal|tight|stop)
       local old; old="$(budget_mode)"
-      mkdir -p "$STATE"; echo "$1" > "$BUDGET"
+      mkdir -p "$STATE"
+      { echo "$1" > "$BUDGET"; } 2> /dev/null || die "$(tl "kaydedilemedi: $BUDGET yazılamıyor; eski mod duruyor" "not saved: $BUDGET cannot be written; the old mode stands") ($old)"
       [ "$old" != "$1" ] && log_ev BUDGET "mode=$1 from=$old"
       echo "budget $1" ;;
     *) die "usage: flarmony budget [normal|tight|stop]" ;;
@@ -252,17 +253,22 @@ cmd_project() {
       [ -n "$emu" ] || emu=-; [ -n "$sim" ] || sim=-; [ -n "$ports" ] || ports=-; [ -n "$note" ] || note=-
       # shellcheck disable=SC2088
       case "$path" in "$HOME"/*) path="~/${path#"$HOME"/}" ;; esac
-      bak="$PROJECTS.bak.$$"
-      if [ -f "$PROJECTS" ]; then cp "$PROJECTS" "$bak"; else : > "$bak"; fi
-      printf '%s | %s | %s | %s | %s | %s | %s | %s\n' "$name" "$prio" "$path" "$reports" "$emu" "$sim" "$ports" "$note" >> "$PROJECTS"
-      errs="$(conf_errors "$PROJECTS")"
+      # the new list beside the old one, checked, then put in its place under the list's lock (3.0.139: a priority set in
+      # the same moment put its older copy over the line just added)
+      projects_lock
+      if proj_get "$name" 1 > /dev/null; then projects_unlock; die "project '$name' is already registered"; fi
+      bak="$PROJECTS.tmp.$$"
+      if ! { { [ ! -e "$PROJECTS" ] || awk 1 "$PROJECTS"; } && printf '%s | %s | %s | %s | %s | %s | %s | %s\n' "$name" "$prio" "$path" "$reports" "$emu" "$sim" "$ports" "$note"; } > "$bak"; then
+        rm -f "$bak"; projects_unlock; die "could not write $PROJECTS: $name is not added"
+      fi
+      errs="$(conf_errors "$bak")"
       if [ -n "$errs" ]; then
-        mv "$bak" "$PROJECTS"
+        rm -f "$bak"; projects_unlock
         echo "$errs"
         echo "NOT ADDED: fix the values above" >&2
         return 1
       fi
-      rm -f "$bak"
+      projects_put "$bak" "$name is not added"
       dir="$(project_files "$name")"
       log_ev PROJECT-ADD "project=$name prio=$prio"
       echo "ADDED $name"
@@ -278,7 +284,11 @@ cmd_project() {
       [ -n "$name" ] || die "usage: flarmony project rm <name>"
       need_proj "$name"
       [ "$(kv_get "$EXECS/$name" state 2>/dev/null)" = working ] && echo "WARN $name is working on $(kv_get "$EXECS/$name" task)"
-      awk -F'|' -v n="$name" '{ k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k) } k != n' "$PROJECTS" > "$PROJECTS.tmp.$$" && mv "$PROJECTS.tmp.$$" "$PROJECTS"
+      projects_lock
+      if ! awk -F'|' -v n="$name" '{ k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k) } k != n' "$PROJECTS" > "$PROJECTS.tmp.$$"; then
+        rm -f "$PROJECTS.tmp.$$"; projects_unlock; die "could not write $PROJECTS: $name is not removed"
+      fi
+      projects_put "$PROJECTS.tmp.$$" "$name is not removed"
       log_ev PROJECT-RM "project=$name"
       echo "REMOVED $name (its files in rollout/$name stay)"
       return 0 ;;
