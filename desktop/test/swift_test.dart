@@ -352,6 +352,12 @@ void main() {
     final g = ScoreInfo.parse(fixture('score-audit')).rows['gamma']!;
     expect(g.good + g.okay + g.bad, greaterThanOrEqualTo(g.aiGood + g.aiOkay));
     expect(records(fixture('auditor-models')).where((f) => at(f, 0) == 'M').map((f) => at(f, 1)), contains('gpt-5.1-codex'));
+    // 3.0.136: the models each tool can be given, Claude Code's with what an older one lacks
+    final c = ModelMenu.parse(fixture('models-claude'));
+    expect(c.version, '2.1.326');
+    expect(c.models.where((m) => m.alias).map((m) => m.name), ['opus', 'sonnet', 'haiku', 'fable']);
+    expect(c.models.firstWhere((m) => m.name == 'claude-opus-5-6').needs, '2.1.354');
+    expect(c.models.firstWhere((m) => m.name == 'claude-opus-5-5').old, isFalse);
   }, skip: skip);
 
   test('usage: every value the CLI printed (3.0.64)', () {

@@ -6858,6 +6858,9 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.135: the time Flarmony worked on a project and the tokens spent, in all (test/t135.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t135.sh"
+# 3.0.136: the models to choose from, Claude's versions too (test/t136.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t136.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

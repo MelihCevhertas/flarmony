@@ -286,9 +286,6 @@ class ProjectRoleRows extends StatelessWidget {
   }
 }
 
-/// Claude Code's model aliases, offered where Claude does a role (M2; the tasks since 3.0.133).
-const claudeModelAliases = ['opus', 'sonnet', 'haiku'];
-
 /// The model of one of a project's roles: a box to type it in, the tool's models to choose from, Save (the auditor's
 /// since 3.0.73; 3.0.133: one box for the auditor and for who does the tasks). Empty: what the hint says.
 class ModelBox extends StatefulWidget {
@@ -314,7 +311,7 @@ class ModelBox extends StatefulWidget {
 
 class _ModelBoxState extends State<ModelBox> {
   late final text = TextEditingController(text: widget.value);
-  List<String> codexModels = [];
+  ModelMenu menu = const ModelMenu();
 
   @override
   void initState() {
@@ -322,11 +319,11 @@ class _ModelBoxState extends State<ModelBox> {
     _load();
   }
 
-  /// Codex's models come from its own list on this machine; Claude Code's are its aliases.
+  /// The tool's models on this machine (3.0.136: Claude Code's versions too, not only opus, sonnet and haiku).
   void _load() {
-    if (widget.tool != 'codex' || codexModels.isNotEmpty) return;
-    widget.model.auditorModels().then((l) {
-      if (mounted) setState(() => codexModels = l);
+    final tool = widget.tool;
+    widget.model.modelMenu(tool).then((l) {
+      if (mounted && widget.tool == tool) setState(() => menu = l);
     });
   }
 
@@ -335,7 +332,28 @@ class _ModelBoxState extends State<ModelBox> {
     super.didUpdateWidget(old);
     // another tool, or another model saved meanwhile: the box shows it; what is being typed stays otherwise
     if (old.value != widget.value || old.tool != widget.tool) text.text = widget.value;
-    if (old.tool != widget.tool) _load();
+    if (old.tool != widget.tool) {
+      menu = const ModelMenu();
+      _load();
+    }
+  }
+
+  /// One model of the menu: an alias says what it is, one this Claude Code is too old for says what it needs.
+  PopupMenuItem<String> _item(BuildContext context, ModelChoice c) {
+    final more = modelChoiceNote(c, menu.version);
+    const style = TextStyle(fontSize: Fonts.body);
+    return PopupMenuItem<String>(
+      value: c.name,
+      height: 28,
+      enabled: !c.old,
+      child: more.isEmpty
+          ? Text(c.name, style: style)
+          : Text.rich(
+              TextSpan(text: c.name, style: style, children: [TextSpan(text: ' · $more', style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context)))]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+    );
   }
 
   @override
@@ -346,19 +364,22 @@ class _ModelBoxState extends State<ModelBox> {
 
   @override
   Widget build(BuildContext context) {
-    final menu = widget.tool == 'claude' ? claudeModelAliases : codexModels;
     final typed = text.text.trim();
     final id = '${widget.role}-model';
-    return Row(children: [
+    final warn = modelTypedNote(typed, menu);
+    final row = Row(children: [
       Expanded(child: MacField(key: Key('$id-${widget.project}'), controller: text, onChanged: (_) => setState(() {}), hint: widget.hint)),
-      if (menu.isNotEmpty) ...[
+      if (menu.models.isNotEmpty) ...[
         const SizedBox(width: 8),
         PopupMenuButton<String>(
           key: Key('${id}s-${widget.project}'),
           tooltip: '',
+          constraints: const BoxConstraints(minWidth: 160, maxWidth: 460),
           onSelected: (s) => setState(() => text.text = s),
           itemBuilder: (c) => [
-            for (final s in menu) PopupMenuItem<String>(value: s, height: 28, child: Text(s, style: const TextStyle(fontSize: Fonts.body))),
+            for (final m in menu.models.where((m) => m.alias)) _item(context, m),
+            if (menu.models.any((m) => m.alias)) const PopupMenuDivider(),
+            for (final m in menu.models.where((m) => !m.alias)) _item(context, m),
             const PopupMenuDivider(),
             PopupMenuItem<String>(value: '', height: 28, child: Text(L('Varsayılan', 'The default'), style: const TextStyle(fontSize: Fonts.body))),
           ],
@@ -367,6 +388,12 @@ class _ModelBoxState extends State<ModelBox> {
       ],
       const SizedBox(width: 8),
       MacButton(L('Kaydet', 'Save'), key: Key('${widget.role}-save-${widget.project}'), onPressed: typed == widget.value ? null : () => widget.onSave(typed)),
+    ]);
+    if (warn.isEmpty) return row;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      row,
+      const SizedBox(height: 6),
+      KeyedSubtree(key: Key('$id-warn-${widget.project}'), child: _caption(context, warn, orange: true)),
     ]);
   }
 }

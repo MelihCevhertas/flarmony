@@ -128,6 +128,56 @@ proj_exec_model() {  # proj_exec_model <project> <motor>: the model the owner ch
   [ -z "$m" ] || [ "$w" != "$2" ] || printf '%s\n' "$m"
   return 0
 }
+# ---- the models a role can be given (3.0.136; the owner, 30 Dec 2026: "for Codex it even says astra 6.2, for Claude only
+# opus"). Codex keeps the list of its own picker on this machine (audit_models). Claude Code has no command and no file
+# that lists its models, so the versions in use are here, each with the Claude Code it needs ("-": no newer than any in
+# use; code.claude.com/docs/en/model-config and its changelog, 30 Dec 2026). A new model is added here with a release;
+# any other name can be typed. The aliases come first: each is the newest of its family that this Claude Code knows.
+CLAUDE_ALIASES="opus sonnet haiku fable"
+CLAUDE_MODELS="claude-opus-5-6 2.1.354
+claude-opus-5-5 -
+claude-sonnet-5-6 2.1.354
+claude-sonnet-5-5 -
+claude-haiku-5-5 2.1.293
+claude-fable-5-2 2.1.321"
+ver_ge() {  # ver_ge <a> <b>: version a (1.2.3) is b or newer
+  local a="$1." b="$2." x y
+  while [ -n "$a$b" ]; do
+    x="${a%%.*}"; y="${b%%.*}"; a="${a#*.}"; b="${b#*.}"
+    is_num "$x" || x=0; is_num "$y" || y=0
+    [ "$x" -eq "$y" ] || { [ "$x" -gt "$y" ]; return; }
+  done
+  return 0
+}
+claude_version() {  # this machine's Claude Code (2.1.326), or nothing; asked once per installed binary
+  local cb f="$STATE/claude_version" key v
+  if [ -z "${FLARMONY_MOUNT_ROOT:-}" ] && cb="$(claude_bin)"; then
+    key="$(printf '%s %s' "$cb" "$(mtime "$cb")" | tr '=' '_')"
+    if [ "$(kv_get "$f" key 2>/dev/null)" != "$key" ]; then
+      v="$("$cb" --version < /dev/null 2>/dev/null | head -n 1 | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')"
+      mkdir -p "$STATE"; kv_set "$f" version "$v"; kv_set "$f" key "$key"
+    fi
+  fi
+  kv_get "$f" version 2>/dev/null
+}
+cmd_models() {  # models claude|codex: M|<model>|alias|-, M|<model>|ok|-, or M|<model>|old|<the Claude Code it needs>;
+  # then V|<this machine's version>, when known (Claude Code)
+  local m need v
+  case "${1:-}" in
+    codex) audit_models | sed 's/$/|ok|-/' ;;
+    claude)
+      v="$(claude_version)"
+      for m in $CLAUDE_ALIASES; do printf 'M|%s|alias|-\n' "$m"; done
+      while read -r m need; do
+        if [ "$need" = - ] || [ -z "$v" ] || ver_ge "$v" "$need"; then printf 'M|%s|ok|-\n' "$m"; else printf 'M|%s|old|%s\n' "$m" "$need"; fi
+      done <<EOF_CM
+$CLAUDE_MODELS
+EOF_CM
+      [ -z "$v" ] || printf 'V|%s\n' "$v" ;;
+    *) die "usage: flarmony models claude|codex" ;;
+  esac
+}
+
 reviewer_motor() {  # reviewer_motor <project>: claude, or codex where the owner set it (M2; 3.0.99 without a switch of
   # its own). On this machine only: a reviewer in Claude's cloud is Claude
   case "$(projset_get "$1" reviewer)" in

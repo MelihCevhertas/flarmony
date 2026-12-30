@@ -266,6 +266,33 @@ class ProjectTotals {
       );
 }
 
+/// One model a tool can be given (`flarmony models claude|codex`: "M|model|alias|-", "M|model|ok|-", "M|model|old|needs").
+class ModelChoice {
+  const ModelChoice(this.name, {this.alias = false, this.needs = ''});
+  final String name;
+  final bool alias; // the newest of its family that this Claude Code knows (opus, sonnet, haiku, fable)
+  final String needs; // the Claude Code version it needs, when this machine's is older ("": it runs here)
+  bool get old => needs.isNotEmpty;
+}
+
+/// A tool's models on this machine, and its version there ("V|2.1.326"; "": not known).
+class ModelMenu {
+  const ModelMenu({this.models = const [], this.version = ''});
+  final List<ModelChoice> models;
+  final String version;
+
+  static ModelMenu parse(String out) {
+    final f = records(out);
+    return ModelMenu(
+      models: [
+        for (final r in f)
+          if (at(r, 0) == 'M' && at(r, 1).isNotEmpty) ModelChoice(at(r, 1), alias: at(r, 2) == 'alias', needs: at(r, 2) == 'old' ? at(r, 3) : ''),
+      ],
+      version: f.where((r) => at(r, 0) == 'V').map((r) => at(r, 1)).firstOrNull ?? '',
+    );
+  }
+}
+
 /// A project's own settings (brief "ps|p|cap|hours|dryrun|agent|second|runner|auditor|model|reviewer|share").
 class ProjSet {
   const ProjSet({this.cap, this.hours = '', this.dryRun = false, this.agent = 'claude', this.second = 'off',

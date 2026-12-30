@@ -531,8 +531,8 @@ extension ModelActions on Model {
 
   /// flarmony appraise request --project <p> (3.0.74): one appraisal, when no other runs.
   /// The models Codex offers here (`flarmony auditor models`, M|name records): the auditor's "Seç" menu.
-  Future<List<String>> auditorModels() async =>
-      [for (final f in records((await cli.run(['auditor', 'models'])).out)) if (at(f, 0) == 'M') at(f, 1)];
+  /// The models a tool can be given on this machine (3.0.136): `flarmony models claude|codex`.
+  Future<ModelMenu> modelMenu(String tool) async => ModelMenu.parse((await cli.run(['models', tool])).out);
 
   Future<void> requestProjectAppraisal(String project) => act(['appraise', 'request', '--project', project],
       success: L('$project: Codex puanlaması istendi; başka puanlama yoksa sıradaki kontrolde başlar.',

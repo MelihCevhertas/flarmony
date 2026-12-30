@@ -147,6 +147,27 @@ String motorCanText(MotorInfo m) {
   return t;
 }
 
+/// Beside a model in the menu (3.0.136): what an alias is, or what keeps a version from running here.
+String modelChoiceNote(ModelChoice c, String here) => c.alias
+    ? L("bu Claude Code'un en yenisi", 'the newest this Claude Code has')
+    : c.old
+        ? L('Claude Code ${c.needs} ister${here.isEmpty ? '' : ', buradaki $here'}', 'needs Claude Code ${c.needs}${here.isEmpty ? '' : ', here $here'}')
+        : '';
+
+/// Under the box, for the model written in it: it cannot run here yet, or it may cost money of its own.
+String modelTypedNote(String typed, ModelMenu menu) {
+  for (final c in menu.models) {
+    if (c.name == typed && c.old) {
+      return L("$typed için Claude Code ${c.needs} gerekir${menu.version.isEmpty ? '' : '; buradaki ${menu.version}'}. Terminal'de: claude update",
+          "$typed needs Claude Code ${c.needs}${menu.version.isEmpty ? '' : '; here it is ${menu.version}'}. In a terminal: claude update");
+    }
+  }
+  if (typed == 'fable' || typed.startsWith('claude-fable')) {
+    return L('Fable, planına göre limitinden değil ayrıca ödenen kullanım kredisinden düşebilir.', 'Depending on your plan, Fable may be billed to usage credits instead of your limits.');
+  }
+  return '';
+}
+
 /// Under the model of who does a project's tasks (3.0.133): what an empty or a filled box means.
 String agentModelNote(ProjSet ps, {required bool interactive}) {
   final a = ps.agentModel.isNotEmpty

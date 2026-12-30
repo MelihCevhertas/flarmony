@@ -13,6 +13,9 @@ import 'fakes.dart';
 
 const now = 1796083200 + 8 * 3600; // 2026-12-01 08:00 UTC
 
+/// `flarmony models claude` on a machine whose Claude Code is older than the newest models.
+const claudeMenu = 'M|opus|alias|-\nM|sonnet|alias|-\nM|claude-opus-5-6|old|2.1.354\nM|claude-opus-5-5|ok|-\nV|2.1.326\n';
+
 Future<Model> page(WidgetTester tester, FakeCli cli, {String section = 'general'}) async {
   final m = fakeModel(cli);
   m.prefs.projectSection = section;
@@ -332,6 +335,7 @@ void main() {
       brief: ['m|gamma|headless', 'ps|gamma|-|-|0|claude|off|cloud|off|-|claude|5|-'],
       motors: ['M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes'],
     ));
+    cli.answers['models'] = const CliResult(0, claudeMenu);
     final m = await page(tester, cli, section: 'settings');
     expect(find.byKey(const Key('executor-model-gamma')), findsOneWidget);
     expect(find.byKey(const Key('auditor-model-gamma')), findsNothing, reason: 'no auditor: no model of its own');
@@ -341,7 +345,7 @@ void main() {
     await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
     expect(calls(cli, 'project', 'set'), isEmpty, reason: 'nothing typed: nothing to save');
     await tapShown(tester, find.byKey(const Key('executor-models-gamma')));
-    await tester.tap(find.text('opus').last);
+    await tester.tap(find.text('opus · the newest this Claude Code has').last);
     await tester.pumpAndSettle();
     expect(calls(cli, 'project', 'set'), isEmpty, reason: 'a pick fills the box; Save saves it');
     await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
@@ -349,9 +353,36 @@ void main() {
     expect(m.message, 'gamma: its tasks run on opus from now on.');
   });
 
+  uiTest("Claude's versions to choose from, as Codex's are; one this Claude Code is too old for says so (3.0.136; the owner, 30 Dec)", (tester) async {
+    final cli = FakeCli(snap(
+      brief: ['m|gamma|headless', 'ps|gamma|-|-|0|claude|off|cloud|off|-|claude|5|-'],
+      motors: ['M|claude|Claude Code|/x/claude|in|-|yes|executor reviewer second-opinion auditor|yes'],
+    ));
+    cli.answers['models'] = const CliResult(0, claudeMenu);
+    await page(tester, cli, section: 'settings');
+    expect(calls(cli, 'models').first, ['models', 'claude']);
+    await tapShown(tester, find.byKey(const Key('executor-models-gamma')));
+    await tester.tap(find.text('claude-opus-5-6 · needs Claude Code 2.1.354, here 2.1.326'));
+    await tester.pumpAndSettle();
+    expect(find.text('claude-opus-5-5'), findsOneWidget, reason: 'one that cannot run here is not picked: the menu stays');
+    await tester.tap(find.text('claude-opus-5-5'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('executor-model-warn-gamma')), findsNothing);
+    await tapShown(tester, find.byKey(const Key('executor-save-gamma')));
+    expect(calls(cli, 'project', 'set').single, ['project', 'set', 'gamma', 'model', 'claude-opus-5-5']);
+    // written by hand: said under the box
+    final box = find.descendant(of: find.byKey(const Key('executor-model-gamma')), matching: find.byType(EditableText));
+    await tester.enterText(box, 'claude-opus-5-6');
+    await tester.pumpAndSettle();
+    expect(find.text('claude-opus-5-6 needs Claude Code 2.1.354; here it is 2.1.326. In a terminal: claude update'), findsOneWidget);
+    await tester.enterText(box, 'claude-fable-5-2');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Fable may be billed to usage credits'), findsOneWidget);
+  });
+
   uiTest("… one chosen: said; emptied: the default again; Codex's own list; the Antigravity CLI has none", (tester) async {
     final cli = FakeCli(snap(brief: ['m|gamma|interactive', 'ps|gamma|-|-|0|codex|off|cloud|off|-|claude|5|gpt-6.2-astra']));
-    cli.answers['auditor'] = const CliResult(0, 'M|gpt-6.2-astra\nM|gpt-6.2-mini');
+    cli.answers['models'] = const CliResult(0, 'M|gpt-6.2-astra|ok|-\nM|gpt-6.2-mini|ok|-\n');
     final m = await page(tester, cli, section: 'settings');
     expect(find.textContaining('Every task runs on gpt-6.2-astra'), findsOneWidget);
     expect(find.textContaining('Only for tasks run in the background'), findsOneWidget, reason: "a Terminal session's model is its own");
@@ -372,7 +403,7 @@ void main() {
       brief: ['ps|gamma|-|-|0|codex|off|cloud|codex|-|claude|10'],
       motors: ['M|codex|Codex|/x/codex|in|-|no|executor reviewer second-opinion auditor appraisal|yes'],
     ));
-    cli.answers['auditor'] = const CliResult(0, 'M|gpt-6.2-astra\nM|gpt-6.2-mini');
+    cli.answers['models'] = const CliResult(0, 'M|gpt-6.2-astra|ok|-\nM|gpt-6.2-mini|ok|-\n');
     await page(tester, cli, section: 'settings');
     expect(find.text("Codex also does this project's tasks: this is no outside look."), findsOneWidget);
     expect(find.byKey(const Key('audit-gamma')), findsOneWidget);

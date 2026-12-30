@@ -299,6 +299,7 @@ EOF
   project set <p> prio 1|2|3|cap N|hours H-H|dryrun on|off|executor claude|codex|agy|sandbox on|off
                                          a project's own limits; which motor runs its tasks (agent: the same;
                                          Codex has no check before a step, only its write profile)
+  models claude|codex                    the models to choose from here (records: alias, ok, or old and the version it needs)
   project set <p> model <model>|default  the model all its tasks run on, for the tool that does them now (opus, sonnet,
                                          haiku, gpt-…); default: the reviewer picks one per task, else the tool's own
   project set <p> second off|claude|codex|agy

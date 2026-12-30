@@ -3,6 +3,14 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.136 — 30 December 2026
+Plan: the versions of Claude's models can be chosen, as Codex's can.
+- `flarmony models claude|codex`, and the menu beside the model box (the tasks' and the auditor's): for Claude Code the
+  aliases (each the newest of its family) and the versions in use; for Codex the list of its own picker, as before. Claude
+  Code has no command that lists its models, so its list comes with Flarmony; any other name can be typed.
+- A model this machine's Claude Code is too old for is greyed out and says which version it needs. Fable says that it may
+  be billed to usage credits, depending on the plan.
+
 ## 3.0.135 — 30 December 2026
 Plan: how long Flarmony has worked on each project in all, and the tokens spent on it.
 - A project's page (General, Usage) shows the time worked in all and the tokens in all, with their parts: tasks, reviewer
