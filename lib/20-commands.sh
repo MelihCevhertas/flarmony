@@ -6,9 +6,10 @@
 cmd_acquire() {
   [ $# -ge 3 ] || die "usage: flarmony acquire <project> <task> <step> [--wait D] [--prio N] [--max D]"
   local p="$1" task step wait_s=$(( WAIT_MIN * 60 )) prio="" max="$MAX_HOLD_MIN" token since t0 n deadline
-  local new=0 logged=0 last_log got waited holder
+  local new=0 logged=0 last_log got waited holder kept=1 nap
   need_proj "$p"; task="$(clean "$2")"; step="$(clean "$3")"; shift 3
   while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "acquire: $1 needs a value"
     case "$1" in
       --wait) wait_s="$(parse_dur "${2:-}")" || exit 2; shift 2 ;;
       --prio) is_num "${2:-}" || die "bad --prio"; prio="$2"; shift 2 ;;
@@ -27,7 +28,7 @@ cmd_acquire() {
   SLEEP_PID=""
   trap 'kill "$SLEEP_PID" 2>/dev/null; ticket_park "$p"; exit 143' TERM INT HUP
   while :; do
-    ticket_write "$p" "$task" "$step" "$prio" "$since" waiting
+    ticket_write "$p" "$task" "$step" "$prio" "$since" waiting 2> /dev/null || kept=0
     got=0; TAKEN_FROM=""
     if head_ok "$p"; then
       if take "$p" "$task" "$step" "$prio" "$max" "$token"; then got=1
@@ -56,7 +57,8 @@ cmd_acquire() {
       ticket_park "$p"; trap - TERM INT HUP
       [ "$wait_s" -gt 0 ] && log_ev WAIT-PARKED "project=$p task=$task step=$step waited=$(( n - since )) holder=[$holder]"
       if [ -d "$LOCK" ]; then lock_line; else echo "FREE but queued behind $(queue_ahead "$p")"; fi
-      echo "QUEUED position=$(queue_pos "$p") waited=$(( n - since )) (place kept; call again within ${PARK_TTL_MIN} min)"
+      if [ "$kept" = 1 ]; then echo "QUEUED position=$(queue_pos "$p") waited=$(( n - since )) (place kept; call again within ${PARK_TTL_MIN} min)"
+      else echo "QUEUED waited=$(( n - since )) (place NOT kept: $QUEUE cannot be written; is the disk full?)"; fi
       [ "$(field project "$holder")" = "$p" ] && echo "NOTE the lock is held by this project ($p): release it if that step is over"
       return 1
     fi
@@ -64,15 +66,24 @@ cmd_acquire() {
       log_ev WAITING "project=$p task=$task step=$step waited=$(( n - since )) holder=[$holder]"
       last_log="$n"
     fi
-    sleep "$POLL_SEC" & SLEEP_PID=$!
+    nap="$POLL_SEC"; [ $(( deadline - n )) -ge "$nap" ] || nap=$(( deadline - n ))   # not past its --wait (3.0.141)
+    sleep "$nap" & SLEEP_PID=$!
     wait "$SLEEP_PID"
   done
 }
 
 cmd_refresh() {
   [ $# -ge 1 ] || die "usage: flarmony refresh <project> [--token T]"
+  need_proj "$1"
+  local g="" rc
+  [ -d "$LOCK" ] && heavy_gate && g=1
+  refresh_in ${1+"$@"}; rc=$?
+  [ -z "$g" ] || heavy_gate_end
+  return "$rc"
+}
+refresh_in() {  # cmd_refresh, inside the gate
   local p="$1" token="" l t m n
-  need_proj "$p"; shift
+  shift
   [ "${1:-}" = --token ] && token="${2:-}"
   [ -d "$LOCK" ] || { echo "not held" >&2; return 1; }
   l="$(lock_line)"
@@ -87,13 +98,21 @@ cmd_refresh() {
     echo "OVERDUE: held $(fmt_dur $(( n - t ))) > max ${m}m; not refreshed, stale after ${STALE_MIN} more minutes" >&2
     return 1
   fi
-  touch "$OWNER"
+  touch -c "$OWNER"   # -c: never makes one
 }
 
 cmd_release() {
   [ $# -ge 1 ] || die "usage: flarmony release <project> [--token T]"
+  need_proj "$1"
+  local g="" rc
+  [ -d "$LOCK" ] && heavy_gate && g=1
+  release_in ${1+"$@"}; rc=$?
+  [ -z "$g" ] || heavy_gate_end
+  return "$rc"
+}
+release_in() {  # cmd_release, inside the gate
   local p="$1" token="" l t held=""
-  need_proj "$p"; shift
+  shift
   [ "${1:-}" = --token ] && token="${2:-}"
   if [ ! -d "$LOCK" ]; then echo "not held" >&2; return 1; fi
   l="$(lock_line)"
@@ -112,16 +131,33 @@ cmd_release() {
   echo "RELEASED"
 }
 
-own_locale() {  # own_locale <command…>: becomes the command, in its caller's locale (flarmony itself runs in none, 3.0.138)
-  [ -z "$OWN_LANG" ] || export LANG="$OWN_LANG"
-  [ -z "$OWN_CTYPE" ] || export LC_CTYPE="$OWN_CTYPE"
+own_locale() {  # own_locale <command…>: becomes the command, in its caller's locale (flarmony itself runs in none, 3.0.138):
+  # every one of its variables as it was, set or not (3.0.141: LC_ALL, LC_MESSAGES, LC_NUMERIC and LC_COLLATE were lost)
+  local l
+  unset LC_NUMERIC LC_COLLATE
+  while IFS= read -r l; do [ -z "$l" ] || export "${l?}"; done <<EOF_LOC
+$OWN_LOCALE
+EOF_LOC
   exec "$@"
+}
+run_cancel() {  # cmd_run's end by a signal: what it started stops first, with everything that started, then the lock is given back
+  # (3.0.141: only its own child got the signal and the lock went at once; a build that was still ending ran beside the
+  # next project's heavy step. Between the lock's coming and the child's start nothing caught the signal at all)
+  trap '' TERM INT HUP
+  if [ -n "$apid" ]; then kill "$apid" 2> /dev/null; wait "$apid" 2> /dev/null; fi
+  [ -n "$token" ] || token="$(sed -n 's/^token=\([^ ]*\).*/\1/p' "$out" 2> /dev/null)"
+  [ -z "$keeper" ] || kill "$keeper" 2> /dev/null
+  [ -z "$child" ] || stop_tree "$child" "${FLARMONY_STOP_SEC:-10}"
+  [ -z "$token" ] || "$SELF" release "$p" --token "$token" >&2
+  rm -f "$out"
+  exit 143
 }
 cmd_run() {
   [ $# -ge 3 ] || die "usage: flarmony run <project> <task> <step> [--wait D] [--prio N] [--max D] -- <command…>"
-  local p="$1" task="$2" step="$3" w="${WAIT_MIN}" pr="" mx="${MAX_HOLD_MIN}" out rc token keeper child apid
+  local p="$1" task="$2" step="$3" w="${WAIT_MIN}" pr="" mx="${MAX_HOLD_MIN}" out rc token="" keeper="" child="" apid="" in3=""
   need_proj "$p"; shift 3
   while [ $# -gt 0 ] && [ "$1" != -- ]; do
+    case "$1" in --*) [ $# -ge 2 ] || die "run: $1 needs a value" ;; esac   # (3.0.141: it looped for ever)
     case "$1" in
       --wait) w="${2:-}"; shift 2 ;;
       --prio) pr="${2:-}"; shift 2 ;;
@@ -134,19 +170,21 @@ cmd_run() {
   [ $# -ge 1 ] || die "run: no command after --"
   [ -n "$pr" ] || pr="$(default_prio "$p")"
   # acquire runs as our child in the background: a TERM while we wait stops it, and a lock it got just before that
-  # is released again.
+  # is released again (run_cancel, from here to the end).
   mkdir -p "$STATE" || die "cannot create $STATE"
   out="$STATE/.run.$$"
-  "$SELF" acquire "$p" "$task" "$step" --wait "$w" --prio "$pr" --max "$mx" > "$out" 2>&1 &
+  # the command reads what was piped or sent from a file into `flarmony run`, said outright (3.0.141): bash may give a
+  # command it starts in the background nothing to read, and an import from a pipe would then end well with no rows
+  if [ -p /dev/stdin ] || [ -f /dev/stdin ]; then exec 3<&0; in3=1; fi
+  trap run_cancel TERM INT HUP
+  "$SELF" acquire "$p" "$task" "$step" --wait "$w" --prio "$pr" --max "$mx" > "$out" 2>&1 3<&- &
   apid=$!
-  trap 'kill "$apid" 2>/dev/null; wait "$apid" 2>/dev/null; token="$(sed -n "s/^token=\([^ ]*\).*/\1/p" "$out")";
-        [ -n "$token" ] && "$SELF" release "$p" --token "$token" >&2; rm -f "$out"; exit 143' TERM INT HUP
-  wait "$apid"; rc=$?
-  trap - TERM INT HUP
+  wait "$apid"; rc=$?; apid=""
   cat "$out" >&2
   token="$(sed -n 's/^token=\([^ ]*\).*/\1/p' "$out")"
   rm -f "$out"
   if [ "$rc" -ne 0 ]; then
+    trap - TERM INT HUP
     if [ "$rc" = 1 ]; then echo "NOT-RUN: heavy lock not acquired within --wait $w; the command did not run" >&2; return 75; fi
     return "$rc"
   fi
@@ -159,11 +197,11 @@ cmd_run() {
       wait "$s"
       "$SELF" refresh "$p" --token "$token" || exit 0
     done
-  ) >/dev/null 2>&1 &
+  ) >/dev/null 2>&1 3<&- &
   keeper=$!
-  own_locale "$@" &
+  if [ -n "$in3" ]; then own_locale "$@" <&3 3<&- & else own_locale "$@" & fi
   child=$!
-  trap 'kill "$child" 2>/dev/null; kill "$keeper" 2>/dev/null; "$SELF" release "$p" --token "$token" >&2; exit 143' TERM INT HUP
+  [ -z "$in3" ] || exec 3<&-
   wait "$child"; rc=$?
   trap - TERM INT HUP
   kill "$keeper" 2>/dev/null; wait "$keeper" 2>/dev/null
@@ -179,17 +217,28 @@ cmd_task() {
   [ -n "$sub" ] && [ -n "$p" ] && [ -n "${3:-}" ] || die "usage: flarmony task start|done <project> <task> [--prio N | --status S]"
   need_proj "$p"; id="$(clean "$3")"; shift 3
   while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "task: $1 needs a value"
     case "$1" in
       --prio) is_num "${2:-}" || die "bad --prio"; prio="$2"; shift 2 ;;
-      --status) status="$(clean "${2:-}")"; said="$status"; shift 2 ;;
+      # "Done", "done — …" are done, everywhere the same word (3.0.141: "Done" went past the project's test gate)
+      --status) status="$(clean "${2:-}")"; said="$status"; status_ok "$status" && status="done"; shift 2 ;;
       *) die "task: unknown option $1" ;;
     esac
   done
   mkdir -p "$EXECS"; f="$EXECS/$p"; n="$(now)"
   case "$sub" in
     start)
-      busy="$(busy_list "$p")"; cnt="$(count_words "$busy")"; local sl; sl="$(slots_now)"
+      # what stopped or paused everything since its prompt was offered (3.0.141)
+      if halted; then echo "HOLD reason=halt"; return 1; fi
+      if proj_dryrun "$p"; then echo "HOLD reason=dryrun"; return 1; fi
+      local sl hd0 tr0 sid=""
+      hd0="$(task_head "$(proj_path "$p")")"; tr0="$(task_tree "$(proj_path "$p")" "$(reports_dir "$p")")"   # 3.0.59: limit_requeue
+      [ -f "$(runs_dir "$p")/current" ] && sid="$(kv_get "$(runs_dir "$p")/current" sid)"
+      # the count of the slots and the taking of one are one step (3.0.141: two projects could take the last one)
+      file_lock "$STATE/slots" || { echo "HOLD reason=busy (another task is starting; try again)"; return 1; }
+      busy="$(busy_list "$p")"; cnt="$(count_words "$busy")"; sl="$(slots_now)"
       if [ "$cnt" -ge "$sl" ]; then
+        file_unlock "$STATE/slots"
         if [ "$(kv_get "$f" held_task)" != "$id" ]; then
           log_ev WAIT-SLOT "project=$p task=$id busy=$(echo "$busy" | tr ' ' ',')"
           kv_set "$f" held_task "$id"
@@ -199,12 +248,11 @@ cmd_task() {
       fi
       [ -n "$prio" ] || prio="$(kv_get "$f" pending_prio)"
       is_num "$prio" || prio="$(proj_prio "$p")"
-      kv_set "$f" state working; kv_set "$f" task "$id"; kv_set "$f" prio "$prio"; kv_set "$f" since "$n"
-      kv_set "$f" last_activity "$n"; kv_set "$f" pending_prio ""; kv_set "$f" held_task ""
-      kv_set "$f" start_head "$(task_head "$(proj_path "$p")")"
-      kv_set "$f" start_tree "$(task_tree "$(proj_path "$p")" "$(reports_dir "$p")")"   # 3.0.59: limit_requeue
-      local sid=""; [ -f "$(runs_dir "$p")/current" ] && sid="$(kv_get "$(runs_dir "$p")/current" sid)"
-      kv_set "$f" session "$sid"
+      if ! kv_set "$f" state working task "$id" prio "$prio" since "$n" last_activity "$n" pending_prio "" held_task "" \
+                       start_head "$hd0" start_tree "$tr0" session "$sid"; then
+        file_unlock "$STATE/slots"; echo "HOLD reason=state-not-written"; return 1   # (3.0.141: STARTED was said)
+      fi
+      file_unlock "$STATE/slots"
       log_ev TASK-START "project=$p task=$id prio=$prio${sid:+ session=$sid}"
       echo "STARTED task=$id prio=$prio"
       ;;
@@ -217,6 +265,13 @@ cmd_task() {
       if [ -n "$rs" ] && ! status_ok "$rs" && status_ok "$status"; then
         status="$(printf '%s' "$rs" | LC_ALL=C tr '[:upper:]' '[:lower:]' | sed 's/^[^a-z]*//; s/[^a-z-].*//')"; [ -n "$status" ] || status=unclear
       fi
+      if [ "$(kv_get "$f" state)" = working ] && [ -n "$(kv_get "$f" task)" ] && [ "$(kv_get "$f" task)" != "$id" ]; then
+        echo "NOT-RECORDED: $p is working on $(kv_get "$f" task), not on $id" >&2; return 1   # a late end of an older task (3.0.141)
+      fi
+      # said again (3.0.141, a task: the same end twice in half a minute, counted as two tasks)
+      if [ "$(kv_get "$f" state)" != working ] && [ "$(kv_get "$f" last_task)" = "$id" ] && [ "$(kv_get "$f" last_status)" = "$status" ]; then
+        echo "DONE task=$id (already recorded)"; return 0
+      fi
       h0="$(kv_get "$f" start_head)"; h1="$(task_head "$(proj_path "$p")")"; sid="$(kv_get "$f" session)"
       # 3.0.16: HEAD did not move, yet the task may have committed on another branch (S45 on savas-hazirligi)
       if [ -n "$h0" ] && [ "$h0" = "$h1" ]; then
@@ -226,8 +281,8 @@ cmd_task() {
       fi
       # its own file first, one writer (this task's end), so the queue's hold stands if the next writes fail (3.0.47)
       mkdir -p "$STATE/tasks" && printf '%s %s %s\n' "$id" "$status" "$n" > "$STATE/tasks/$p.last.tmp.$$" && mv "$STATE/tasks/$p.last.tmp.$$" "$STATE/tasks/$p.last"
-      kv_set "$f" state idle; kv_set "$f" task ""; kv_set "$f" last_activity "$n"; kv_set "$f" session ""
-      kv_set "$f" last_task "$id"; kv_set "$f" last_status "$status"; kv_set "$f" last_done_at "$n"; kv_set "$f" last_head "$h1"
+      kv_set "$f" state idle task "" last_activity "$n" session "" last_task "$id" last_status "$status" last_done_at "$n" last_head "$h1" ||
+        { echo "NOT-RECORDED: $f could not be written; run flarmony task done $p $id again" >&2; return 1; }
       # the commit the nightly push may send (3.0.60): with a gate, once it passes (gate_record); without, a task done
       [ -z "$(gate_cmd "$p")" ] && status_ok "$status" && ok_head_set "$p" "$h1"
       log_ev TASK-DONE "project=$p task=$id status=$status took=$(( n - s ))${h0:+ from=$h0}${h1:+ to=$h1}${sid:+ session=$sid}${said:+ said=$said}"
@@ -260,6 +315,13 @@ cmd_tick() {
   kv_set "$f" last_tick "$n"
   la="$(kv_get "$f" last_activity)"; is_num "$la" || la="$n"
   state="$(kv_get "$f" state)"
+  # an interactive session that ended in the middle of a task (3.0.141: its next one was told CONTINUE for ever)
+  if [ "$state" = working ] && ! run_active "$p"; then
+    prev="$(kv_get "$f" since)"
+    if is_num "$prev" && [ $(( n - prev )) -ge $(( WORKING_TTL_MIN * 60 )) ]; then
+      cmd_task "done" "$p" "$(kv_get "$f" task)" --status incomplete > /dev/null; state="$(kv_get "$f" state)"
+    fi
+  fi
   if is_night "$n"; then base="$TICK_NIGHT_MIN"; else base="$TICK_DAY_MIN"; fi
   ov="$(resident_overdue "$p")"
   [ -n "$ov" ] && notes="$notes note=resident-overdue:$ov"
@@ -300,6 +362,7 @@ cmd_tick() {
     pp="$(prompt_prio "$prompt" "$p")"; b="$(budget_now)"
     if secret_held "$p"; then dir="HOLD reason=secret"
     elif gate_pending "$p"; then dir="HOLD reason=gate"
+    elif projset_unread "$p" || policy_unread; then dir="PAUSED reason=settings"; iv="$TICK_PAUSED_MIN"
     elif prompt_night "$prompt" && ! is_night "$n"; then dir="PAUSED reason=night"; iv="$TICK_PAUSED_MIN"
     elif ! proj_in_hours "$p" "$n"; then dir="PAUSED reason=hours"; iv="$TICK_PAUSED_MIN"
     elif halted; then dir="PAUSED reason=halt"; iv="$TICK_PAUSED_MIN"
@@ -347,14 +410,21 @@ cmd_resident() {
   esac
   [ -n "$p" ] && [ -n "${3:-}" ] || die "usage: flarmony resident $sub <project> <what> ..."
   need_proj "$p"; what="$(clean "$3")"; shift 3
-  f="$RESID/${p}__$what"; n="$(now)"
+  f="$RESID/${p}__${what//\//_}"; n="$(now)"
+  # web's "api__db" and web__api's "db" have one file name (3.0.141)
+  if [ -f "$f" ] && { [ "$(kv_get "$f" project)" != "$p" ] || [ "$(kv_get "$f" what)" != "$what" ]; }; then
+    [ "$sub" = add ] || { echo "not registered: $p $what" >&2; return 1; }
+    die "resident: $what has the same file as $(kv_get "$f" project)'s $(kv_get "$f" what): give it another name"
+  fi
   if [ "$sub" = rm ]; then
     [ -f "$f" ] || { echo "not registered: $p $what" >&2; return 1; }
     s="$(kv_get "$f" since)"; is_num "$s" || s="$n"
+    file_gone "$f" || die "resident: $f cannot be removed: $p $what is still registered"
     log_ev RESIDENT-RM "project=$p what=$what up=$(( n - s ))"
-    rm -f "$f"; echo "REMOVED $p $what"; return 0
+    echo "REMOVED $p $what"; return 0
   fi
   while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "resident: $1 needs a value"
     case "$1" in
       --until) until_s="$(parse_dur "${2:-}")" || exit 2; shift 2 ;;
       --note) note="${2:-}"; shift 2 ;;
@@ -364,13 +434,11 @@ cmd_resident() {
   done
   [ -n "$until_s" ] || die "resident add needs --until (how long it may stay up)"
   mkdir -p "$RESID"
-  if [ -f "$f" ]; then
-    log_ev RESIDENT-EXTEND "project=$p what=$what until=$(( n + until_s ))"
-  else
-    kv_set "$f" project "$p"; kv_set "$f" what "$what"; kv_set "$f" since "$n"
-    log_ev RESIDENT-ADD "project=$p what=$what until=$(( n + until_s ))"
-  fi
-  kv_set "$f" until $(( n + until_s )); kv_set "$f" note "$(printf '%s' "$note" | tr '\n' ' ')"; kv_set "$f" overdue_logged 0
-  [ -n "$stopcmd" ] && kv_set "$f" stop "$(printf '%s' "$stopcmd" | tr '\n' ' ')"
+  u=ADD; s="$n"
+  if [ -f "$f" ]; then u=EXTEND; s="$(kv_get "$f" since)"; [ -n "$stopcmd" ] || stopcmd="$(kv_get "$f" stop)"; fi
+  # one write, then it is said (3.0.141: a record without its end was "registered" and never stopped)
+  kv_set "$f" project "$p" what "$what" since "$s" until $(( n + until_s )) note "$note" overdue_logged 0 stop "$stopcmd" \
+    || die "resident: $f cannot be written: $p $what is not registered"
+  log_ev "RESIDENT-$u" "project=$p what=$what until=$(( n + until_s ))"
   echo "REGISTERED $p $what until $(fmt_local $(( n + until_s )))"
 }

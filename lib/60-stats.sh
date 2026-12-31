@@ -27,7 +27,8 @@ stats_records() {
       r7[p]++; q7[p] += q; s7[p] += d
       if (t >= n - 86400) { r1[p]++; q1[p] += q; s1[p] += d }
       next }
-    $3 == "TASK-DONE" { done[p]++; next }
+    # only the ones that ended well (3.0.140: "10 done" beside a score card with 6 of 10)
+    $3 == "TASK-DONE" { for (i = 4; i <= NF; i++) if ($i ~ /^status=/ && tolower(substr($i, 8)) ~ /^done/) { done[p]++; break }; next }
     $3 == "REVIEW-OUTCOME" { k = ""; r = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^task=/) k = substr($i, 6); if ($i ~ /^result=/) r = substr($i, 8) }
       R[p "|" k] = r; next }
     $3 == "ASK-ANSWERED" { v = "app"; q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^via=/) v = substr($i, 5); if ($i ~ /^q=/) q = substr($i, 3) }
@@ -69,5 +70,5 @@ cmd_stats() {  # stats [--records]: reviewer runs, accepted and rejected tasks, 
     $1 == "R" { printf "%-14s reviewer 24 h: %d runs (%d empty), %d min · 7 d: %d runs (%d empty), %d min\n", $2, $3, $4, $5, $6, $7, $8 }
     $1 == "O" { t = $4 + $5; printf "%-14s tasks 7 d: %d done · reviewed: %d accepted, %d rejected%s\n", $2, $3, $4, $5, (t ? sprintf(" (%d%% accepted)", $4 * 100 / t) : "") }
     $1 == "F" { printf "%-14s questions 7 d: %d new · answered %d by " own ", %d by default, %d from a chat · average wait %s min · open %d (oldest %s min)\n", $2, $3, $4, $5, $6, $7, $8, $9 }
-    $1 == "X" { printf "other use (claude.ai chats and the reviewers, an upper bound for the reviewers): 5 h %s%%, week %s%%\n", $2, $3 }'
+    $1 == "X" { printf "other use (claude.ai chats, reviewers in the cloud, everything off this machine): 5 h %s%%, week %s%%\n", $2, $3 }'
 }

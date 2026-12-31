@@ -5,7 +5,27 @@
 
 lock_line() { if [ -f "$OWNER" ]; then head -n 1 "$OWNER"; else echo "(lock without owner.txt)"; fi; }
 lock_age() { if [ -f "$OWNER" ]; then age "$OWNER"; else age "$LOCK"; fi; }
-lock_stale() { [ -d "$LOCK" ] && [ "$(lock_age)" -gt $(( STALE_MIN * 60 )) ]; }
+lock_stale() {  # not refreshed for STALE_MIN minutes of the time this machine was awake (3.0.141: after a sleep the lock of a
+  # step that was still going looked stale, and a waiting project could take it before its keeper had refreshed it)
+  local a z=0
+  [ -d "$LOCK" ] || return 1
+  a="$(lock_age)"
+  [ "$a" -gt $(( STALE_MIN * 60 )) ] || return 1
+  if sched_installed; then asleep_since_v z "$(( $(now) - a ))" "$(now)"; fi
+  [ $(( a - z )) -gt $(( STALE_MIN * 60 )) ]
+}
+# The heavy lock changes hands, is refreshed and is given back one at a time (3.0.141: a refresh or a release that came
+# while a takeover moved the lock could refresh, or move aside, the next holder's). A gate left by a process that died
+# in it is over after two minutes; nobody waits for it longer than 5 s
+heavy_gate() {
+  local i=0
+  while ! mkdir_excl "$TAKEOVER" .claim; do
+    [ "$(age "$TAKEOVER")" -gt 120 ] && rm -rf "$TAKEOVER"
+    i=$(( i + 1 )); [ "$i" -lt 50 ] || return 1
+    sleep 0.1
+  done
+}
+heavy_gate_end() { rm -rf "$TAKEOVER"; }   # not rmdir: .claim is in it
 
 take() {  # take <project> <task> <step> <prio> <max_min> <token>: 0 when we created the lock
   mkdir_excl "$LOCK" .claim || return 1   # .claim: only one of two racing takers has it (mkdir_excl, 3.0.103)
@@ -94,13 +114,14 @@ busy_list() {  # executors working on a task (other than $1), as "name name"
   local f n s out=""
   n="$(now)"
   [ -d "$EXECS" ] || return 0
-  for f in "$EXECS"/*; do
-    [ -f "$f" ] || continue
-    [ "$(basename "$f")" = "${1:-}" ] && continue
-    [ "$(kv_get "$f" state)" = working ] || continue
-    s="$(kv_get "$f" since)"; is_num "$s" || s=0
+  # by the projects' names, not by what lies in the folder (3.0.141: half a write left by a crash counted as an executor
+  # at work, for a day)
+  for f in $(proj_names); do
+    [ "$f" = "${1:-}" ] && continue
+    [ "$(kv_get "$EXECS/$f" state 2> /dev/null)" = working ] || continue
+    s="$(kv_get "$EXECS/$f" since)"; is_num "$s" || s=0
     [ $(( n - s )) -lt $(( WORKING_TTL_MIN * 60 )) ] || continue
-    out="$out $(basename "$f")"
+    out="$out $f"
   done
   # a headless run launched but not yet at its task start counts too: two runs launched in one dispatch could
   # otherwise take more slots than there are (3.0.0; seen in the Claude drill: WAIT-SLOT after a run was started)
@@ -124,11 +145,12 @@ default_prio() {  # the prio of the task being worked on, else the project's
 }
 budget_mode() {
   local b=normal
-  [ -f "$BUDGET" ] && b="$(head -n 1 "$BUDGET")"
+  # there and unreadable or empty (a disk that was full): not "normal" (3.0.141: a "stop" was then no stop)
+  if [ -e "$BUDGET" ]; then if [ -f "$BUDGET" ] && [ -r "$BUDGET" ] && [ -s "$BUDGET" ]; then b="$(head -n 1 "$BUDGET")"; else b=stop; fi; fi
   case "$b" in normal|tight|stop) ;; *) b=normal ;; esac
   echo "$b"
 }
-prompt_complete() { [ "$(awk 'NF { l = $0 } END { sub(/[ \t\r]+$/, "", l); print l }' "$1")" = "# end of prompt" ]; }
+prompt_complete() { [ "$(awk '{ sub(/[ \t\r]+$/, "") } NF { l = $0 } END { print l }' "$1")" = "# end of prompt" ]; }   # (Windows line ends too)
 prompt_prio() {  # 1 when the prompt header says "Priority: P1", else the project's prio
   if head -n 15 "$1" | grep -Eiq '^Priority: *P1([^0-9]|$)'; then echo 1; else proj_prio "$2"; fi
 }
@@ -139,6 +161,7 @@ resident_overdue() {  # names of $1's residents past their until; logs RESIDENT-
   [ -d "$RESID" ] || return 0
   for f in "$RESID/$1"__*; do
     [ -f "$f" ] || continue
+    [ "$(kv_get "$f" project)" = "$1" ] || continue   # web's, not web__api's (3.0.141)
     u="$(kv_get "$f" until)"; is_num "$u" || continue
     [ "$n" -gt "$u" ] || continue
     out="$out,$(kv_get "$f" what)"

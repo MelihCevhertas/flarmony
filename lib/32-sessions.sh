@@ -57,7 +57,7 @@ session_files() {  # session_files <project>: write rollout/<p>/start_session.co
   dir="$CONF_DIR/rollout/$p"
   sqz() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
   sq_path="$(sqz "$(proj_path "$p")")"; sq_self="$(sqz "$SELF")"; sq_dir="$(sqz "$dir")"
-  cat > "$dir/start_session.command" <<CMD
+  cat <<CMD | put_whole "$dir/start_session.command" || return 1
 #!$(plat_zsh)
 # flarmony: the interactive executor session of "$p" (written by flarmony; do not edit).
 # When flarmony restarts the session (the app's "Oturumu yenile", or every $SESSION_MAX_HOURS hours) claude ends at an idle
@@ -65,18 +65,19 @@ session_files() {  # session_files <project>: write rollout/<p>/start_session.co
 cd $sq_path || { echo "folder not found: $(proj_path "$p")"; exit 1; }
 CS=$sq_self
 DIR=$sq_dir
+[ -z "\${ZSH_VERSION:-}" ] || setopt shwordsplit   # \$ARGS is split at its spaces in zsh too; Windows Terminal runs this in bash
 CLAUDE_BIN="\$(command -v claude 2>/dev/null)"
 if [ -z "\$CLAUDE_BIN" ]; then
   for c in "\$HOME/.local/bin/claude" "\$HOME/.claude/local/claude" $(mac_claude_paths | tr '\n' ' ' | sed 's/ $//'); do
     if [ -x "\$c" ]; then CLAUDE_BIN="\$c"; break; fi
   done
 fi
-if [ -z "\$CLAUDE_BIN" ]; then echo "claude not found in PATH"; exec $(plat_zsh) -il; fi
+if [ -z "\$CLAUDE_BIN" ]; then echo "claude not found in PATH"; exec \${SHELL:-/bin/sh} -il; fi
 while true; do
   /bin/bash "\$CS" _session-start $p \$\$
   ARGS="\$(cat "\$DIR/start_args.txt" 2>/dev/null)"
   PROMPT="\$(/bin/bash "\$CS" _render $p start_prompt.txt)"
-  "\$CLAUDE_BIN" \${=ARGS} "\$PROMPT"
+  "\$CLAUDE_BIN" \$ARGS "\$PROMPT"
   rc=\$?
   if /bin/bash "\$CS" _session-ended $p \$\$ \$rc; then
     echo

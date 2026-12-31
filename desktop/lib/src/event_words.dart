@@ -136,6 +136,8 @@ class HumanEvent {
         return ('checkmark.bubble', L("${v('q')}: kararı senin verdiğini söyledin", '${v('q')}: you said the decision was yours'), Tone.mine);
       case 'ASK-REOPENED': // … or the tool: the question is open again
         return ('arrow.uturn.backward.circle', L("${v('q')}: kararı sen vermemiştin, soru yeniden açıldı", '${v('q')}: the decision was not yours, the question is open again'), Tone.mine);
+      case 'ASK-UNCLEAR': // 3.0.140
+        return ('questionmark.bubble', L("${v('q')}: cevabından seçimin anlaşılmadı, soru yeniden açıldı", '${v('q')}: your answer did not name a choice, the question is open again'), Tone.mine);
       case 'PILOT':
         final p = PilotInfo(mode: v('mode'), slots: int.tryParse(v('slots')) ?? 2, why: v('why'));
         return (

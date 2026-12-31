@@ -45,16 +45,30 @@ dep_accepted() {  # dep_accepted <project> <task>: the reviewers' latest word on
 dep_ok() {  # dep_ok <project> <task>: a "# depends:" task is done: its report says so, or a reviewer accepted it (3.0.107)
   status_ok "$(task_status "$1" "$2")" || dep_accepted "$1" "$2"
 }
+# The ids in a "# depends:" line, comma-separated: words that name no task are none ("none", "yok", "-"), and a remark in
+# parentheses is no id (3.0.140, field cases of 18 and 31 Dec: a prompt with "# depends: none" waited for a task "none"
+# until its reviewer looked again and rewrote it).
+# shellcheck disable=SC2034  # also read in lib/54-tasks.sh
+DEPS_AWK='function depids(l,   n, w, i, o) {
+  sub(/^# depends:[ \t]*/, "", l); gsub(/\([^)]*\)/, " ", l); n = split(l, w, /[ \t,;]+/); o = ""
+  for (i = 1; i <= n; i++) { sub(/[.:]+$/, "", w[i])
+    if (w[i] !~ /^[A-Za-z0-9]/ || tolower(w[i]) ~ /^(none|no|nothing|nil|yok|n\/a|and|ve|task|tasks)$/) continue
+    o = o (o == "" ? "" : ",") w[i] }
+  return o }
+'
+deps_of() {  # deps_of <prompt file>: the tasks in its "# depends:" lines, one per line
+  awk "$DEPS_AWK"'/^# depends:/ { n = split(depids($0), w, ","); for (i = 1; i <= n; i++) print w[i] }' "$1" 2> /dev/null
+}
 deps_missing() {  # deps_missing <project> <prompt file>: the tasks in its "# depends:" lines that are not done (dep_ok)
   local d
-  for d in $(sed -n 's/^# depends:[ ]*//p' "$2" | tr ',' ' '); do
+  for d in $(deps_of "$2"); do
     dep_ok "$1" "$d" || printf '%s\n' "$d"
   done
   return 0
 }
 deps_done() {  # deps_done <project> <prompt file>: every task in its "# depends:" lines is done (dep_ok)
   local d
-  for d in $(sed -n 's/^# depends:[ ]*//p' "$2" | tr ',' ' '); do
+  for d in $(deps_of "$2"); do
     dep_ok "$1" "$d" || return 1
   done
   return 0

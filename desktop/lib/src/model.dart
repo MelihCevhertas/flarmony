@@ -606,6 +606,7 @@ class Model extends ChangeNotifier {
       return (L('$name: deneme modunda; görev başlamadı, yalnız kaydedildi.', '$name: in trial mode; the task did not start, it was only recorded.'), false);
     }
     if (out.contains('reason=hours')) return (L('$name: çalışma saatleri dışında.', '$name: outside its working hours.'), false);
+    if (out.contains('reason=settings')) return (L('$name: ayar dosyası okunamıyor; okunana kadar görev başlamaz.', '$name: its settings cannot be read; no task starts until they can.'), true);
     if (out.contains('reason=halt')) return (L('$name: her şey durduruldu; önce devam et.', '$name: everything is stopped; resume first.'), false);
     if (out.contains('HOLD')) return (L('$name: görev yerleri dolu; sıra gelince başlar.', '$name: all task slots are taken; it starts when its turn comes.'), false);
     if (out.contains('flarmony:')) return (out.replaceAll('flarmony: ', ''), true);

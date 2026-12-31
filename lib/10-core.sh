@@ -98,24 +98,44 @@ mkdir_excl() {  # mkdir_excl <folder> [<file>]: 0 when this process made <folder
   # before 0.11.0 (Ubuntu 26.04's) says "made" to both of two callers racing for one folder; only one of them makes
   # the file. The other leaves the folder alone: it is the first one's (3.0.103: on GitHub's Ubuntu 26.04 two takers
   # both took one stale heavy lock, two kv_set writers both wrote, an answer was lost)
+  # A mounted view's process id says nothing on the machine itself: written as m<id>, judged by age alone (3.0.141)
   mkdir "$1" 2> /dev/null || return 1
-  ( set -C; printf '%s\n' "$$" > "$1/${2:-pid}" ) 2> /dev/null
+  ( set -C; printf '%s\n' "${FLARMONY_MOUNT_ROOT:+m}$$" > "$1/${2:-pid}" ) 2> /dev/null
+}
+lock_rm() {  # lock_rm <lock folder>: gone. Where this view may not delete (a chat that sees the machine's folders mounted),
+  # it is renamed out of the way, <lock>.gone.<n>, for the dispatch to clear (gone_tend). 3.0.141: the lock stayed, so
+  # the second answer such a chat wrote in one project failed after 20 s
+  rm -rf "$1" 2> /dev/null
+  [ -d "$1" ] || return 0
+  mv "$1" "$1.gone.$$.$RANDOM" 2> /dev/null
+}
+file_gone() {  # file_gone <file>: removed, or renamed out of the way as lock_rm does; 1 when it is still there
+  rm -f "$1" 2> /dev/null
+  [ -e "$1" ] || return 0
+  mv "$1" "$1.gone.$$.$RANDOM" 2> /dev/null
 }
 lock_reclaim() {  # lock_reclaim <lock folder>: remove it when its writer is gone: at once when its process id is not
   # running; with no process id, 10 s old; a minute old and its process younger than the lock (the id was reused); an
   # unknown process age, five minutes. One rule for kv_set and file_lock (3.0.47: file_lock kept a lock with no
   # id or a reused one for good, and every answer of that project failed with "try again")
-  local lk="$1" w la pa=""
+  # 3.0.141: a mounted view sees no process of the machine, so every lock is one "with no process id" to it (it took a
+  # live writer's lock at once, and one of two answers could be lost); and one reclaims at a time (<lock>.re): of two
+  # that had found the same writer gone, the second removed the lock a new writer had just made
+  local lk="$1" w la pa="" v
   [ -d "$lk" ] || return 0
-  w="$(cat "$lk/pid" 2>/dev/null)"; la="$(age "$lk")"
-  is_num "$w" && [ "${la:-0}" -gt 60 ] && pa="$(proc_age "$w")"
-  if { is_num "$w" && ! kill -0 "$w" 2>/dev/null; } || { ! is_num "$w" && [ "${la:-0}" -gt 10 ]; } ||
-     { [ -n "$pa" ] && [ "$pa" -lt "$la" ]; } || { is_num "$w" && [ -z "$pa" ] && [ "${la:-0}" -gt 300 ]; }; then
-    [ "$(cat "$lk/pid" 2>/dev/null)" = "$w" ] && rm -rf "$lk" 2>/dev/null   # still that writer's lock
+  w="$(cat "$lk/pid" 2>/dev/null)"; la="$(age "$lk")"; v="$w"
+  [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || v=""
+  is_num "$v" && [ "${la:-0}" -gt 60 ] && pa="$(proc_age "$v")"
+  if { is_num "$v" && ! kill -0 "$v" 2>/dev/null; } || { ! is_num "$v" && [ "${la:-0}" -gt 10 ]; } ||
+     { [ -n "$pa" ] && [ "$pa" -lt "$la" ]; } || { is_num "$v" && [ -z "$pa" ] && [ "${la:-0}" -gt 300 ]; }; then
+    if mkdir "$lk.re" 2> /dev/null; then
+      [ "$(cat "$lk/pid" 2>/dev/null)" = "$w" ] && lock_rm "$lk"   # still that writer's lock
+      lock_rm "$lk.re"
+    elif [ "$(age "$lk.re")" -gt 60 ]; then lock_rm "$lk.re"; fi
   fi
   return 0
 }
-kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten atomically, one writer at a time
+kv_set() {  # kv_set <file> <key> <value> [<key> <value>…]: one key=value per line, rewritten atomically, one writer at a time
   # (3.0.37: the dispatch's tick and a gate's end rewrote executors/<p> in the same second; the gate's pass was
   # lost and a false GATE-TIMEOUT followed). The lock is a folder beside the file (mkdir: atomic, bash 3.2, no flock
   # on macOS) with its writer's process id in it: a lock whose writer is gone is taken at once (3.0.38: by
@@ -124,10 +144,16 @@ kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten ato
   # by a new process, its writer is gone (3.0.43: by age alone a live writer's lock could still be taken). Else
   # a live writer's lock is not taken: after 20 s the write fails (rc 1, the file as it was) instead of racing it.
   # A file that is there and cannot be read is not rewritten with this key alone (3.0.139: grep's 1 is "no other line",
-  # its 2 a read that failed).
-  local tmp="$1.tmp.$$" lk="$1.lock" i=0 got="" rc=1 g=1
-  if [ ! -d "${1%/*}" ]; then case "$1" in */*)   # no folder for it: said too (3.0.50)
-    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=- reason=no-folder\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" >> "${LOG:-/dev/null}" 2>/dev/null
+  # its 2 a read that failed). Several keys are one write, all or none (3.0.141: a task's start was eight).
+  local _kf="$1" tmp="$1.tmp.$$" i=0 got="" rc=1 g=1 k1="$2" lines="" lk="$1.lock" np=0
+  local -a pats
+  shift
+  while [ $# -ge 2 ]; do
+    pats[np]=-e; pats[np+1]="^$1="; np=$(( np + 2 ))
+    lines="$lines$1=${2//$'\n'/ }"$'\n'; shift 2
+  done
+  if [ ! -d "${_kf%/*}" ]; then case "$_kf" in */*)   # no folder for it: said too (3.0.50)
+    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=- reason=no-folder\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${_kf##*/}" "$k1" >> "${LOG:-/dev/null}" 2>/dev/null
     return 1 ;; esac; fi
   while [ "$i" -lt "${FLARMONY_KV_TRIES:-400}" ]; do   # 400 x 0.05 s; fewer in tests
     if mkdir_excl "$lk"; then got=1; break; fi
@@ -137,15 +163,15 @@ kv_set() {  # kv_set <file> <key> <value>: one key=value per line, rewritten ato
   done
   # a live writer still holds it after 20 s: no racing write, and the record says so (3.0.46: it gave up silently)
   if [ -z "$got" ]; then
-    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" "$(cat "$lk/pid" 2>/dev/null || echo -)" >> "${LOG:-/dev/null}" 2>/dev/null
+    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${_kf##*/}" "$k1" "$(cat "$lk/pid" 2>/dev/null || echo -)" >> "${LOG:-/dev/null}" 2>/dev/null
     return 1
   fi
-  if { if [ -e "$1" ]; then grep -v "^$2=" "$1"; g=$?; fi; [ "$g" -le 1 ] && printf '%s=%s\n' "$2" "$3"; } > "$tmp" && mv "$tmp" "$1"; then rc=0
+  if { if [ -e "$_kf" ]; then grep -v "${pats[@]}" "$_kf"; g=$?; fi; [ "$g" -le 1 ] && printf '%s' "$lines"; } > "$tmp" && mv "$tmp" "$_kf"; then rc=0
   else   # disk full or no permission: the old file stays as it was, and the record says so (3.0.48)
     rm -f "$tmp"
-    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=-\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${1##*/}" "$2" >> "${LOG:-/dev/null}" 2>/dev/null
+    printf '%s t=%s STATE-WRITE-FAILED file=%s key=%s held_by=-\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date +%s)" "${_kf##*/}" "$k1" >> "${LOG:-/dev/null}" 2>/dev/null
   fi
-  [ -n "$got" ] && rm -rf "$lk" 2>/dev/null
+  file_unlock "$_kf"
   return "$rc"
 }
 
@@ -163,7 +189,7 @@ parse_dur() {  # N (minutes), Ns, Nm, Nh -> seconds
     *) n="$v" ;;
   esac
   is_num "$n" || die "bad duration '$v' (use N minutes, Ns, Nm or Nh)"
-  echo $(( n * mult ))
+  echo $(( 10#$n * mult ))   # 010m is ten minutes, not eight (3.0.141)
 }
 
 fmt_dur() {
@@ -208,7 +234,12 @@ file_lock() {  # file_lock <file>: one writer at a time for a read-modify-write 
   done
   return 1
 }
-file_unlock() { rm -rf "$1.lock" 2>/dev/null; }
+file_unlock() {  # file_unlock <file>: this process's own lock is given back, never one another writer has made since (3.0.141)
+  local w=""
+  { IFS= read -r w < "$1.lock/pid"; } 2> /dev/null
+  [ "$w" = "${FLARMONY_MOUNT_ROOT:+m}$$" ] && lock_rm "$1.lock"
+  return 0
+}
 
 log_ev() {  # log_ev EVENT key=value ...
   mkdir -p "$STATE" 2>/dev/null

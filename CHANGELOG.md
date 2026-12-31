@@ -3,6 +3,37 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.141 — 31 December 2026
+Plan: the first part of a hunt for defects through all of the code: the core (locks, tasks, projects, the dispatch job).
+- A second answer from a chat no longer fails: a chat that may not delete on this machine could not give its lock back. Nor
+  does it take the lock of a process it cannot see.
+- "Start now" and the dispatch job in the same second start a prompt once, not twice.
+- The heavy lock: the time the machine slept does not make a running step's lock stale; a release, a refresh and a takeover
+  take turns; a cancelled step gives the lock back when everything it started has ended.
+- `task done` said twice counts once, a late end of an older task does not close the newer one, and "Done" does not go past
+  the test gate. `task start` says HOLD when it could not be written, after "stop everything" and in a trial mode.
+- A full disk does not turn the budget from "stop" to "normal"; a `policy.conf` that cannot be read starts nothing.
+- `project add`: a relative path is kept whole, a link to a project's folder is that folder, and another project's reports
+  folder, a line end in a value and a broken port range are refused. A running project is stopped before it is removed.
+- The dispatch job follows a changed interval or a moved folder; spaces, `&` and `%` in paths work; a job that could not be
+  removed is not said to be. Windows: each distribution has its own launcher, a disabled task is seen in every language.
+- An option without its value ends the command instead of looping; `--wait 2s` takes two seconds; `010m` is ten minutes.
+
+## 3.0.140 — 31 December 2026
+Plan: stopped means stopped, none means none (the second round of the hunt for defects).
+- "Stop everything" also stops a run that is just starting: it waits for its process, and names the project when it could
+  not stop one (the next dispatch does). A run that comes to its start after the stop does not start.
+- `# depends: none` (or "yok", "-", a remark in brackets) waits for nothing: the prompt used to wait for a task named "none".
+- The scan for secrets counts as clean only when every step of it finished.
+- The guard no longer takes a member of a value in a script's text (`super.key`, `e.key`, `entry.key`) for a key file.
+  `server.key`, and any such file that is there, stay protected.
+- A project whose settings cannot be read starts nothing until they can: its trial mode, hours or cap may be in there.
+- An appraisal that was asked for is asked for again when the machine slept or went off while it was made ready.
+- Your answer to a permission or an audit question is read as words: letters outside ASCII are letters ("amaç" is not
+  "ama"), capitals count. One that names none of the choices opens the question again and says so; it stayed answered and
+  nothing happened.
+- `stats` counts only tasks that ended "done" as done. The app no longer says that every reviewer runs in Claude's cloud.
+
 ## 3.0.139 — 30 December 2026
 Plan: nothing is confirmed that was not written (what a hunt for defects through the code found).
 - A setting that could not be written (another process held its file, or it cannot be written) says so and the old one

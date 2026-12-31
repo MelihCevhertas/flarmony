@@ -206,6 +206,7 @@ launch_agy() {  # launch_agy <project>: `agy -p` on the project's next prompt, i
   render_prompt "$p" "$dir/headless_prompt.txt" > "$runs/$ts.prompt"
   : > "$runs/$ts.guard"
   printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=agy\ntree=%s\n' "$ts" "$(now)" "$log" "$(agy_tree "$p")" > "$runs/current"
+  if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   shell="$(plat_run_shell)"
   # through the user's login shell, as Claude Code's runs (its commands find what a terminal finds); every permission
   # granted, the guard decides; no slash commands from the prompt's text

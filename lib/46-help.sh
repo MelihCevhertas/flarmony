@@ -62,6 +62,7 @@ cmd_doctor() {
         *) bad "$p: its tasks run on agy, which is not found here: $(motor_install_hint agy)" ;;
       esac
     fi
+    projset_unread "$p" && bad "$p: its settings cannot be read ($STATE/projset/$p): no new task starts until they can"
     if [ -d "$path" ]; then
       # a project that is off (3.0.7): no executor and no reviewer runs there, so its leftovers wait for it to be
       # turned on (its migration task and cleanups run then): noted, not counted as warnings

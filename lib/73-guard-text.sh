@@ -244,6 +244,15 @@ guard_scripts() {  # guard_scripts <command> <cwd> <root>: "sh|<file>", "src|<fi
   done
   set +f
 }
+code_member() {  # code_member <word>: Dart's {super.key}, a map entry's e.key, "].key": a member of a value in the text a
+  # script writes, not a file of the *.key pattern (3.0.140: 180 of the Mac's 900 blocks). Only these names, only when no
+  # such file is there; h.key or server.key stays a key file
+  case "$1" in
+    .key|super.key|this.key|self.key|widget.key|child.key|parent.key|e.key|entry.key|item.key|kv.key|pair.key|node.key|element.key|pack.key) return 0 ;;
+    event.key|ev.key|error.key|err.key|row.key|col.key|column.key|option.key|opt.key|props.key|config.key|field.key|record.key) return 0 ;;
+  esac
+  return 1
+}
 script_names_why() {  # script_names_why <project> <shell text> <files an interpreter runs> <cwd> <root> <1: OS sandbox>:
   # why a script that writes files is blocked for a path it names, else nothing: a protected file (3.0.16: python3 -c
   # "open('db/migrations/…','w')"), Flarmony's own files (3.0.20: open('~/.flarmony-state/projset/gamma','a')
@@ -299,6 +308,7 @@ script_names_why() {  # script_names_why <project> <shell text> <files an interp
       set +f; echo "a script that writes files names $x, outside the project folder: only its allowed folders (project set $p outside)"; return 0
     fi
     [ "$a" != "${root%/}" ] || continue
+    code_member "$x" && [ ! -e "$a" ] && continue
     why="$(protected_undeclared "$p" "${a#"${root%/}"/}")"
     [ -z "$why" ] || { set +f; echo "a script that writes files names $x: $why"; return 0; }
   done

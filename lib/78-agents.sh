@@ -211,6 +211,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
   render_prompt "$p" "$dir/headless_prompt.txt" > "$runs/$ts.prompt"
   if [ "${wm%% *}" = profile ]; then cargs="$runs/$ts.cargs"; codex_write_args "$p" > "$cargs"; fi
   printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n' "$ts" "$(now)" "$log" > "$runs/current"
+  if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   # shellcheck disable=SC2016,SC2094  # the inner script expands its own variables; the log path is only written
   FL_P="$p" FL_PATH="$(proj_path "$p")" FL_BIN="$cb" FL_STATE="$STATE" FL_LAST="$runs/$ts.last" FL_CARGS="$cargs" \
   FL_PROMPT_FILE="$runs/$ts.prompt" FL_RUNS="$runs" FL_TS="$ts" FL_SELF="$SELF" FL_LOG="$log" FL_MODEL="$mdl" \

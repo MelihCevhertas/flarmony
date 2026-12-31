@@ -94,7 +94,7 @@ secret_hits() {  # secret_hits <dir> <from> <to>: "file:kind" per hit (never the
   return "$rc"
 }
 secret_scan_file() {  # secret_scan_file <patch file>: the hits in it; status 2 when a pass over it failed
-  local pf="$1" rc=0
+  local pf="$1" rc=0 j pl
   awk -v re="$SECRET_RE" '
     /^\+\+\+ / { f = substr($0, 7); next }
     /^\+/ && !/^\+\+\+/ { l = substr($0, 2)
@@ -107,7 +107,6 @@ secret_scan_file() {  # secret_scan_file <patch file>: the hits in it; status 2 
       else if (l ~ /sbp_/) k = "supabase-token"; else if (l ~ /sk-proj-/) k = "openai"; else if (l ~ /SG\./) k = "sendgrid"
       else if (l ~ /glpat-/) k = "gitlab"   # 3.0.11
       print f ":" k }' "$pf" > "$pf.k" || rc=2
-  sort -u "$pf.k"
   # a database or broker URL with a password in it (3.0.10), not a local one and not a placeholder (postgres:postgres
   # at 127.0.0.1 is Supabase's local default; ${PW}, <password>, %s are templates)
   awk '
@@ -121,12 +120,17 @@ secret_scan_file() {  # secret_scan_file <patch file>: the hits in it; status 2 
         if (h ~ /^(localhost|127\.0\.0\.1|0\.0\.0\.0|::1|host\.docker\.internal)$/) continue
         if (tolower(pw) ~ /^(postgres|password|pass|secret|changeme|example|test|x+|\*+)$/ || pw ~ /[$<{%]/) continue
         print f ":connection-string"; break } }' "$pf" > "$pf.u" || rc=2
-  sort -u "$pf.u"; rm -f "$pf.k" "$pf.u"
-  grep '^+' "$pf" | grep -o -E 'eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+' | while read -r j; do
+  # a service-role JWT (Supabase): the tokens first, each decoded after
+  awk '/^\+/ { l = $0
+      while (match(l, /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/)) { print substr(l, RSTART, RLENGTH); l = substr(l, RSTART + RLENGTH) } }' "$pf" > "$pf.j" || rc=2
+  while IFS= read -r j; do
     pl="$(printf '%s' "$j" | cut -d. -f2 | tr '_-' '/+')"
     while [ $(( ${#pl} % 4 )) -ne 0 ]; do pl="$pl="; done
-    if printf '%s' "$pl" | plat_base64_decode 2>/dev/null | grep -q '"role":"service_role"'; then echo "(jwt):service_role"; fi
-  done | sort -u
+    if printf '%s' "$pl" | plat_base64_decode 2>/dev/null | grep -q '"role":"service_role"'; then echo "(jwt):service_role"; break; fi
+  done < "$pf.j" > "$pf.s" || rc=2
+  # every pass wrote its whole result, or the scan did not finish (3.0.140: a full disk or a failed sort looked clean)
+  sort -u "$pf.k" "$pf.u" "$pf.s" || rc=2
+  rm -f "$pf.k" "$pf.u" "$pf.j" "$pf.s"
   return "$rc"
 }
 secret_check() {  # secret_check <project> <task> <from sha> <to sha>
@@ -284,12 +288,27 @@ gate_pending() {  # the last finished task waits for (or failed) its test gate
   local f="$EXECS/$1" lt r
   [ -n "$(gate_cmd "$1")" ] || return 1
   lt="$(kv_get "$f" last_task 2>/dev/null)"; [ -n "$lt" ] || return 1
-  [ "$(kv_get "$f" last_status)" = "done" ] || return 1
+  status_ok "$(kv_get "$f" last_status)" || return 1
   if [ "$(kv_get "$f" gate_task 2>/dev/null)" = "$lt" ]; then
     r="$(kv_get "$f" gate_result)"
     # a gate that could not run (command not found) or ran too long says nothing about the task: it holds nothing
     case "$r" in pass|broken|timeout) return 1 ;; esac
   fi
+  return 0
+}
+tree_pids() { local c; for c in $(pgrep -P "$1" 2> /dev/null); do tree_pids "$c"; done; printf '%s\n' "$1"; }   # a process and all it started
+stop_tree() {  # stop_tree <pid> <seconds>: TERM to it and everything it started; what is left after <seconds> is killed (3.0.141)
+  local all c i=0 on
+  all="$(tree_pids "$1")"; on="$all"
+  # shellcheck disable=SC2086  # process ids, one a word
+  kill $all 2> /dev/null
+  while [ "$i" -lt $(( $2 * 10 )) ]; do
+    on=""; for c in $all; do kill -0 "$c" 2> /dev/null && on="$on $c"; done
+    [ -n "$on" ] || return 0
+    sleep 0.1; i=$(( i + 1 ))
+  done
+  # shellcheck disable=SC2086
+  kill -KILL $on 2> /dev/null
   return 0
 }
 kill_tree() {  # kill_tree <pid>: TERM to the process and everything it started (children first)

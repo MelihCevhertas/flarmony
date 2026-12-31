@@ -95,6 +95,9 @@ struct HumanEvent: Identifiable {
         case "ASK-REOPENED":
             icon = "arrow.uturn.backward.circle"; tone = .mine
             text = L("\(v("q")): kararı sen vermemiştin, soru yeniden açıldı", "\(v("q")): the decision was not yours, the question is open again")
+        case "ASK-UNCLEAR":
+            icon = "questionmark.bubble"; tone = .mine
+            text = L("\(v("q")): cevabından seçimin anlaşılmadı, soru yeniden açıldı", "\(v("q")): your answer did not name a choice, the question is open again")
         case "PILOT":
             icon = "gauge.with.dots.needle.67percent"
             text = PilotInfo(mode: v("mode"), slots: Int(v("slots")) ?? 2, why: v("why")).acting

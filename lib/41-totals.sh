@@ -25,7 +25,7 @@ total_sum() {  # total_sum <project>: the log added up; under a lock, so a slowe
     { T[$2] += $3; if ($4 == "-") { u++; next } a += $4; b += $5; c += $6; d += $7 }
     END { printf "%s|%.0f|%.0f|%.0f|%.0f|%.0f|%.0f|%.0f|%d\n", s, T["task"], T["review"], T["test"], a, b, c, d, u }' \
     "$f.log" > "$f.tmp.$$" && mv "$f.tmp.$$" "$f"
-  rm -rf "$f.lock"
+  file_unlock "$f"
 }
 totals_tend() {  # dispatch: a project's count begins with the first dispatch that knows it; a log with lines its sum has
   # not (written from a mounted view, or while another sum held the lock) is added up. No program when nothing is new

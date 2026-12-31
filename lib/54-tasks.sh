@@ -305,7 +305,7 @@ cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the rece
 # title is the prompt's "# Task <id> — <title>"; brief its "Brief:" line (a sentence in Turkish for the owner, when the
 # reviewer wrote one); goal the prompt's text before its first "## " section; result the report's Results section
 # (else its last Progress line).
-WORK_AWK="$UCUT_AWK"'
+WORK_AWK="$UCUT_AWK$DEPS_AWK"'
 function clean(s) { gsub(/\|/, "/", s); gsub(/\r/, "", s); gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
 function cut(s, n) { return (length(s) > n) ? ucut(s, n - 1) "…" : s }
 function prompt(f,   l, n, hdr, intro) {
@@ -317,7 +317,7 @@ function prompt(f,   l, n, hdr, intro) {
     if (n <= 15 && match(l, /^Priority:[ ]*/)) { PR = substr(l, RLENGTH + 1); continue }
     if (n <= 15 && match(l, /^Model:[ ]*/)) { MD = substr(l, RLENGTH + 1); continue }
     if (n <= 15 && match(l, /^When:[ ]*/)) { WH = substr(l, RLENGTH + 1); continue }
-    if (match(l, /^# depends:[ ]*/)) { DP = DP (DP == "" ? "" : ",") substr(l, RLENGTH + 1); continue }
+    if (l ~ /^# depends:/) { l = depids(l); if (l != "") DP = DP (DP == "" ? "" : ",") l; continue }
     if (n <= 15 && l ~ /^Written by:/) continue
     if (l ~ /^## /) intro = 0
     if (intro && l !~ /^# end of prompt/) { sub(/^Context:[ ]*/, "", l); GO = GO " " l }

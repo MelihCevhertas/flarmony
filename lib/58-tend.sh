@@ -233,7 +233,7 @@ log_rotate() {  # events.log above LOG_MAX_MB: lines older than LOG_KEEP_DAYS mo
     # digest count open questions from the log, and a rotation would have dropped the oldest ones)
     if awk -v cut="$cut" -v old="$LOG.old" -v keep="$k" '
       function key(   i, p, q) { p = q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^q=/) q = substr($i, 3) } return p "|" q }
-      NR == FNR { if ($3 == "ASK-NEW") O[key()] = 1; else if ($3 == "ASK-ANSWERED") delete O[key()]; next }
+      NR == FNR { if ($3 ~ /^ASK-(NEW|REOPENED|UNCLEAR)$/) O[key()] = 1; else if ($3 == "ASK-ANSWERED") delete O[key()]; next }
       { t = $2; sub(/^t=/, "", t)
         if (t + 0 < cut && !(($3 == "ASK-NEW" || $3 == "ASK-SHOWN") && (key() in O))) print >> old; else print > keep }' "$r" "$r" &&
        { [ -f "$k" ] || : > "$k"; } && mv "$k" "$nw"; then
@@ -295,6 +295,17 @@ lost_tend() {  # lost_tend <project>: a run whose claude and wrapper are both go
   is_num "$wp" && kill -0 "$wp" 2>/dev/null && return 0   # the wrapper is about to report the end itself
   log_ev RUN-LOST "project=$p run=$(kv_get "$u" ts)"
   cmd_run_ended "$p" "$(kv_get "$u" ts)" 255 > /dev/null
+}
+
+gone_tend() {  # what a view that may not delete renamed out of the way (lock_rm, file_gone) is cleared here, once an hour (3.0.141)
+  local f="$STATE/gone.last" p d
+  [ "$(age "$f")" -lt 3600 ] && [ -f "$f" ] && return 0
+  : > "$f"
+  find "$STATE" -maxdepth 4 -name '*.gone.*' -prune -exec rm -rf {} + 2> /dev/null
+  for p in $(proj_names); do
+    d="$(reports_dir "$p")"; [ -d "$d" ] && find "$d" -maxdepth 2 -name '*.gone.*' -prune -exec rm -rf {} + 2> /dev/null
+  done
+  return 0
 }
 
 sleep_tend() {  # dispatch: a gap since the last dispatch over 10 minutes is the Mac asleep (SLEPT); every run going

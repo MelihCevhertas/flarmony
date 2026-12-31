@@ -26,6 +26,15 @@ wsl_has() { command -v "$1" > /dev/null 2>&1; }
 wsl_winpath() { "${FLARMONY_WSLPATH:-wslpath}" -w "$1" 2>/dev/null | tr -d '\r'; }
 wsl_unixpath() { "${FLARMONY_WSLPATH:-wslpath}" -u "$1" 2>/dev/null | tr -d '\r'; }
 
+wsl_unc() {  # wsl_unc <\\wsl.localhost\<distribution>\…>: its path here, when it is this distribution (3.0.141: another one's
+  # folder became the folder of that name in this one)
+  local r d
+  case "$1" in \\\\wsl*\\*) ;; *) return 1 ;; esac
+  r="${1#\\\\}"; r="${r#*\\}"; d="${r%%\\*}"; r="${r#"$d"}"
+  [ "$(printf '%s' "$d" | LC_ALL=C tr '[:upper:]' '[:lower:]')" = "$(wsl_distro | LC_ALL=C tr '[:upper:]' '[:lower:]')" ] || return 1
+  printf '%s' "${r:-\\}" | tr '\134' /
+}
+
 # keep Windows awake while the run goes: a PowerShell holds ES_CONTINUOUS | ES_SYSTEM_REQUIRED (0x80000001) until its
 # file is gone; Windows clears the request when that process ends
 wsl_awake_ps() {
@@ -49,7 +58,7 @@ wsl_awake() {  # wsl_awake <pid>
 wsl_idle_seconds() {  # seconds since the owner's last keyboard or mouse input on Windows (display only)
   local v
   wsl_has "$(wsl_ps)" || return 1
-  v="$("$(wsl_ps)" -NoProfile -NonInteractive -Command "Add-Type -Namespace Fl -Name Idle -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct L { public uint s; public uint t; } [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref L l);'; \$l = New-Object Fl.Idle+L; \$l.s = 8; [void][Fl.Idle]::GetLastInputInfo([ref]\$l); [int](([Environment]::TickCount - \$l.t) / 1000)" 2> /dev/null | tr -d '\r')"
+  v="$("$(wsl_ps)" -NoProfile -NonInteractive -Command "Add-Type -Namespace Fl -Name Idle -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct L { public uint s; public uint t; } [DllImport(\"user32.dll\")] public static extern bool GetLastInputInfo(ref L l);'; \$l = New-Object Fl.Idle+L; \$l.s = 8; [void][Fl.Idle]::GetLastInputInfo([ref]\$l); \$d = [int64][Environment]::TickCount - [int64]\$l.t; while (\$d -lt 0) { \$d += 4294967296 }; [int64][Math]::Floor(\$d / 1000)" 2> /dev/null | tr -d '\r')"
   is_num "$v" || return 1
   echo "$v"
 }
@@ -71,25 +80,37 @@ wsl_launcher_dir() {  # %LOCALAPPDATA%\Flarmony on the Windows side, as a WSL pa
   w="$(wsl_unixpath "$w")"; [ -n "$w" ] || return 1
   printf '%s/Flarmony' "$w"
 }
+wsl_vbs() {  # the launcher's name: this distribution's own (3.0.141: two distributions had one, so both tasks ran the second)
+  case "$(wsl_distro)" in Ubuntu) echo flarmony-dispatch.vbs ;; *) printf 'flarmony-dispatch-%s.vbs\n' "$(clean "$(wsl_distro)" | tr '/:' '--')" ;; esac
+}
+wsl_word() { case "$1" in *[!A-Za-z0-9_./:@+=-]*) printf '""%s""' "$1" ;; *) printf '%s' "$1" ;; esac; }   # one word of s.Run "…"
 wsl_task_current() {
+  local l; l="$(kv_get "$(wsl_task_record)" launcher 2> /dev/null)"
+  [ -n "$l" ] && [ -f "$l" ] || return 1
   [ "$(kv_get "$(wsl_task_record)" interval 2> /dev/null)" = "$DISPATCH_SEC" ] && [ "$(kv_get "$(wsl_task_record)" self 2> /dev/null)" = "$SELF" ]
 }
 wsl_task_active() {  # the task is there and not disabled
   local o
   wsl_has "${FLARMONY_SCHTASKS:-schtasks.exe}" || return 1
   o="$("${FLARMONY_SCHTASKS:-schtasks.exe}" /Query /TN "$(wsl_task_name)" /FO LIST 2> /dev/null | tr -d '\r')" || return 1
-  [ -n "$o" ] && ! printf '%s\n' "$o" | grep -qi 'disabled'
+  [ -n "$o" ] && ! printf '%s\n' "$o" | grep -qi 'disabled' || return 1
+  # the list's words are in Windows' language ("Devre Dışı"); the task's XML is not (3.0.141)
+  ! "${FLARMONY_SCHTASKS:-schtasks.exe}" /Query /TN "$(wsl_task_name)" /XML 2> /dev/null | tr -d '\r\000' | grep -qi '<Enabled>false</Enabled>'
 }
 wsl_task_install() {
-  local st="${FLARMONY_SCHTASKS:-schtasks.exe}" dir vbs m
+  local st="${FLARMONY_SCHTASKS:-schtasks.exe}" dir vbs m l e
   wsl_has "$st" || die "schtasks.exe is not reachable from WSL (Windows interop is off: /etc/wsl.conf [interop] enabled=true), so the dispatch job cannot be set up"
   dir="$(wsl_launcher_dir)" || die "cannot find %LOCALAPPDATA% on the Windows side (cmd.exe through WSL's interop)"
   mkdir -p "$dir" || die "cannot make $dir"
-  vbs="$dir/flarmony-dispatch.vbs"
+  vbs="$dir/$(wsl_vbs)"; e=""
+  while IFS= read -r l; do [ -z "$l" ] || e="$e $(wsl_word "$l")"; done <<EOF_ENV
+$(sched_env)
+EOF_ENV
+  [ -z "$e" ] || e=" /usr/bin/env$e"
   # the launcher, with no window (0) and no waiting (False): the hold (flarmony _wsl-hold: the distribution stays up while
   # a run goes; one at a time), then one dispatch
-  printf 'Set s = CreateObject("WScript.Shell")\r\ns.Run "wsl.exe -d %s -- /bin/bash %s _wsl-hold", 0, False\r\ns.Run "wsl.exe -d %s -- /bin/bash %s dispatch", 0, False\r\n' \
-    "$(wsl_distro)" "$SELF" "$(wsl_distro)" "$SELF" > "$vbs"
+  printf 'Set s = CreateObject("WScript.Shell")\r\ns.Run "wsl.exe -d %s --%s /bin/bash %s _wsl-hold", 0, False\r\ns.Run "wsl.exe -d %s --%s /bin/bash %s dispatch", 0, False\r\n' \
+    "$(wsl_word "$(wsl_distro)")" "$e" "$(wsl_word "$SELF")" "$(wsl_word "$(wsl_distro)")" "$e" "$(wsl_word "$SELF")" | put_whole "$vbs" || die "cannot write $vbs"
   m=$(( (DISPATCH_SEC + 59) / 60 )); [ "$m" -ge 1 ] || m=1
   "$st" /Create /F /TN "$(wsl_task_name)" /SC MINUTE /MO "$m" /TR "wscript.exe //B //Nologo \"$(wsl_winpath "$vbs")\"" > /dev/null 2>&1 \
     || die "schtasks.exe could not create the task \"$(wsl_task_name)\""
@@ -100,7 +121,9 @@ wsl_task_uninstall() {
   local l
   [ -f "$(wsl_task_record)" ] || return 0
   l="$(kv_get "$(wsl_task_record)" launcher 2> /dev/null)"
-  "${FLARMONY_SCHTASKS:-schtasks.exe}" /Delete /F /TN "$(wsl_task_name)" > /dev/null 2>&1
+  if ! "${FLARMONY_SCHTASKS:-schtasks.exe}" /Delete /F /TN "$(wsl_task_name)" > /dev/null 2>&1 && wsl_task_active; then
+    die "schtasks.exe could not delete the task \"$(wsl_task_name)\": it goes on"
+  fi
   [ -n "$l" ] && rm -f "$l"
   rm -f "$(wsl_task_record)"
   return 0

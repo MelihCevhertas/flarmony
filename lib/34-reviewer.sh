@@ -59,10 +59,11 @@ asks_unseen() {  # asks_unseen <project>: a mounted view that cannot see the pro
 }
 asks_log_open() {  # asks_log_open <project>: "Q<n>|<held until, or - once shown>|<first seen>" for the questions events.log has open:
   # what a mounted view without the project's folder can know (3.0.39: brief and stats said 0 while the Mac had 18)
-  awk -v p=" project=$1 " -v n="$(now)" 'index($0 " ", p) && ($3 == "ASK-NEW" || $3 == "ASK-SHOWN" || $3 == "ASK-ANSWERED") {
+  awk -v p=" project=$1 " -v n="$(now)" 'index($0 " ", p) && $3 ~ /^ASK-(NEW|SHOWN|ANSWERED|REOPENED|UNCLEAR)$/ {
       q = ""; h = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^q=/) q = substr($i, 3); if ($i ~ /^held_until=/) h = substr($i, 12) }
       if (q == "") next
-      if ($3 == "ASK-NEW") { O[q] = 1; H[q] = h; S[q] = 0; if (!(q in F)) F[q] = substr($2, 3) } else if ($3 == "ASK-SHOWN") S[q] = 1; else delete O[q] }
+      if ($3 == "ASK-NEW") { O[q] = 1; H[q] = h; S[q] = 0; if (!(q in F)) F[q] = substr($2, 3) } else if ($3 == "ASK-SHOWN") S[q] = 1; else if ($3 == "ASK-ANSWERED") delete O[q]
+      else { O[q] = S[q] = 1; F[q] = substr($2, 3) } }   # open again (3.0.140: a digest from the log left it out)
     END { for (q in O) print q "|" ((S[q] || H[q] == "" || H[q] + 0 <= n) ? "-" : H[q]) "|" F[q] }' "$LOG" 2>/dev/null
 }
 asks_in() {  # asks_in <project> <state> [noaudit]: questions in that state in <reports>/ASK_<OWNER>.md as
@@ -192,6 +193,21 @@ ask_kind() {  # ask_kind <project> <Qn>: "<state>|own" for a question Flarmony i
     /^## / { flush(); if ($0 ~ /^## Q[0-9]+[ \t]/) heading($0); next }
     QID != "" { body($0) }
     END { flush() }' "$f"
+}
+ask_fold() {  # ask_fold <answer>: its words in plain small letters, to be compared: Turkish letters as their Latin ones,
+  # signs as spaces, any other letter as x. 3.0.140: with no locale "ş" and "ç" are two bytes that are no letters, so
+  # "amaç" and "aşama" held the word "ama" (but), and an answer in capitals ("TAMAM") was no answer
+  printf '%s' "$1" | LC_ALL=C sed -e 's/ı/i/g; s/İ/i/g; s/ş/s/g; s/Ş/s/g; s/ğ/g/g; s/Ğ/g/g; s/ü/u/g; s/Ü/u/g; s/ö/o/g; s/Ö/o/g; s/ç/c/g; s/Ç/c/g; s/â/a/g; s/î/i/g' \
+    -e $'s/\xe2[\x80\x81]./ /g; s/\xc2./ /g' | LC_ALL=C tr 'A-Z\200-\377' 'a-zx'
+}
+ask_unclear() {  # ask_unclear <project> <Qn> <the choices>: the owner answered a question of Flarmony's own (a permission, an
+  # audit) and the answer names none of its choices ("neden?", "ver ama …"): the question is open again, its answer kept
+  # as the earlier one with the reason (3.0.140: it stayed answered, nothing was done and nobody said so)
+  local sf n
+  ( asks_reopen "$1" "$2" "($(tl "Flarmony bu cevaptan seçimini çıkaramadı; soru yeniden açıldı, cevabın $3 ile başlasın" "Flarmony could not tell your choice from this answer; the question is open again, start your answer with $3"), $(fmt_local "$(now)") $TZ_LABEL)" ) > /dev/null 2>&1 || return 1
+  sf="$(asks_seen_file "$1")"; n="$(now)"
+  kv_set "$sf" "$2" "$n"; kv_set "$sf" "$2.shown" "$n"; kv_set "$sf" "$2.tracked" ""
+  log_ev ASK-UNCLEAR "project=$1 q=$2"
 }
 ask_owner_only() {  # ask_owner_only <what>: these are the owner's own acts: never a run's, and from a mounted view only for
   # what they said in a chat (--from-chat). Sets ASK_VIA (app|chat); "$@" after <what> are the command's words from $2 on

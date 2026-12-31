@@ -134,6 +134,7 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
     esac
   fi
   printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=%s\n' "$ts" "$(now)" "$log" "$sid" > "$runs/current"
+  if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   # The run goes through the user's login shell so PATH (flutter, npx, docker, supabase) is the one a terminal has;
   # the wrapper records the pid, waits, and reports the exit status to `flarmony _run-ended`.
   # shellcheck disable=SC2016,SC2094  # the inner scripts expand their own variables; the log path is only written
@@ -497,14 +498,14 @@ dispatch_order() {  # the projects in the order dispatch offers them a free slot
 }
 
 cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prompt is ready (launchd every 2 minutes)
-  local only="" p d out=0
+  local only="" p d out=0 rl
   if [ "${1:-}" = --now ]; then only="${2:-}"; need_proj "$only"; fi
   local prev; prev="$(head -n 1 "$STATE/dispatch.last" 2>/dev/null)"
   mkdir -p "$STATE" && now > "$STATE/dispatch.last"
   [ -n "$only" ] || sleep_tend "$prev"
   quota_tend > /dev/null 2>&1 || true   # Claude's limits for the app (at most every QUOTA_SEC)
   if [ -z "$only" ]; then
-    halt_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
+    halt_tend; gone_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
     for p in $(proj_names); do lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
     drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
@@ -535,6 +536,14 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
     elif [ "$(run_fails "$p")" -ge "$RUN_FAILS_MAX" ]; then
       continue  # RUN-BACKOFF was logged; "Şimdi başlat" (dispatch --now) or a mode change tries again
     fi
+    # one start at a time (3.0.141): "Şimdi başlat" and the dispatch job in the same second both found the project free and
+    # started its prompt twice. The one that holds <runs>/starting looks again whether a run goes
+    rl="$(runs_dir "$p")/starting"; mkdir -p "$(runs_dir "$p")"
+    if ! { mkdir_excl "$rl" || { lock_reclaim "$rl"; mkdir_excl "$rl"; }; } || run_active "$p"; then
+      [ "$(cat "$rl/pid" 2> /dev/null)" = "$$" ] && lock_rm "$rl"
+      [ -n "$only" ] && { echo "$p: a run is already going"; out=1; }
+      continue
+    fi
     d="$(cmd_tick "$p" --dispatch)"
     case "$d" in
       TAKE*) launch_run "$p" || out=1 ;;
@@ -545,14 +554,18 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
       "IDLE interval="*) [ -n "$only" ] && { echo "$p: $d$(now_reviewer "$p")"; out=1; } ;;
       *) [ -n "$only" ] && { echo "$p: $d"; out=1; } ;;
     esac
+    lock_rm "$rl"
   done
   return "$out"
 }
 
 cmd_stop() {  # stop <project>: end its headless run (SIGTERM; claude kills its running commands and exits 143)
-  local p="${1:-}" pid
+  local p="${1:-}" pid i=0
   need_proj "$p"
   pid="$(kv_get "$(runs_dir "$p")/current" pid 2>/dev/null)"
+  while [ "$pid" = starting ] && [ "$i" -lt "${FLARMONY_START_TRIES:-25}" ]; do   # its wrapper writes the pid in a moment (3.0.140)
+    sleep 0.2; i=$(( i + 1 )); pid="$(kv_get "$(runs_dir "$p")/current" pid 2>/dev/null)"
+  done
   if ! is_num "$pid" || ! kill -0 "$pid" 2>/dev/null; then echo "no run going for $p" >&2; return 1; fi
   kill -TERM "$pid" && log_ev RUN-STOP "project=$p pid=$pid" && echo "STOPPING $p (pid $pid)"
 }

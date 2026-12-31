@@ -22,7 +22,13 @@ extension Model {
     // the owner's controls (2.5.2)
     func halt(stopRunning: Bool) {
         act(["halt"] + (stopRunning ? [] : ["--keep-running"]),
-            success: stopRunning ? L("Hepsi durdu: yeni görev başlamıyor, çalışanlar durduruldu.", "All stopped: no new task starts, the running ones were stopped.") : L("Yeni görev başlamıyor; çalışanlar bitince durur.", "No new task starts; it stops when the running ones end."))
+            success: stopRunning ? L("Hepsi durdu: yeni görev başlamıyor, çalışanlar durduruldu.", "All stopped: no new task starts, the running ones were stopped.") : L("Yeni görev başlamıyor; çalışanlar bitince durur.", "No new task starts; it stops when the running ones end.")) { ok, out in
+                // a run that was just starting is the next dispatch's to stop (3.0.140)
+                guard ok, let a = out.range(of: "not stopped yet, "), let b = out.range(of: "): ", range: a.upperBound..<out.endIndex),
+                      let c = out.range(of: " (flarmony resume", range: b.upperBound..<out.endIndex) else { return }
+                let left = String(out[b.upperBound..<c.lowerBound])
+                self.notify(L("Yeni görev başlamıyor. Şu an durdurulamayan: \(left); en geç 2 dakikada durdurulur.", "No new task starts. Not stopped yet: \(left); stopped within 2 minutes."), error: true)
+            }
     }
     func resume() { act(["resume"], success: L("Devam: görevler yeniden başlayabilir.", "Resumed: tasks can start again.")) }
     func rate(_ project: String, _ task: String, _ r: String) {
@@ -204,6 +210,7 @@ extension Model {
         if out.contains("reason=share") { return (L("\(name): haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.", "\(name): it reached its weekly share; only priority tasks start."), false) }
         if out.contains("reason=night") { return (L("\(name): görev gece çalışacak diye işaretli.", "\(name): the task is marked to run at night."), false) }
         if out.contains("reason=gate") { return (L("\(name): önce son görevin testleri çalışıyor.", "\(name): the last task's tests run first."), false) }
+        if out.contains("reason=settings") { return (L("\(name): ayar dosyası okunamıyor; okunana kadar görev başlamaz.", "\(name): its settings cannot be read; no task starts until they can."), true) }
         if out.contains("reason=dryrun") { return (L("\(name): deneme modunda; görev başlamadı, yalnız kaydedildi.", "\(name): in trial mode; the task did not start, it was only recorded."), false) }
         if out.contains("reason=hours") { return (L("\(name): çalışma saatleri dışında.", "\(name): outside its working hours."), false) }
         if out.contains("reason=halt") { return (L("\(name): her şey durduruldu; önce devam et.", "\(name): everything is stopped; resume first."), false) }

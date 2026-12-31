@@ -92,7 +92,7 @@ pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting
   local p="$1" d dp id m cb rs w tmp rc sha pid path lo md via
   d="$(appraise_dir)"; dp="$(pappraise_dir "$p")"
   id="$(kv_get "$dp/request" id)"; m="$(kv_get "$dp/request" model)"; via="$(kv_get "$dp/request" via)"
-  rm -f "$dp/request"
+  mv "$dp/request" "$dp/request.taken" || return 0   # appraise_taken_tend (3.0.140)
   case "$id" in ""|*[!A-Za-z0-9_-]*) log_ev APPRAISE-REFUSED "project=$p reason=bad-id"; return 0 ;; esac
   proj_get "$p" 1 > /dev/null 2>&1 || { log_ev APPRAISE-REFUSED "id=$id project=$p reason=no-project"; return 0; }
   cb="$(codex_bin)" || { pappraise_fail "$p" "$id" codex-not-found; return 0; }

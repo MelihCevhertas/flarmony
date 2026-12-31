@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:flarmony_desktop/src/app.dart';
+import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flutter/material.dart';
@@ -122,6 +123,20 @@ void main() {
     await tester.tap(find.byKey(const Key('halt')));
     await tester.pumpAndSettle();
     expect(cli.count('resume'), 1, reason: 'stopped: the same place resumes, without a question');
+  });
+
+  uiTest('Hepsini durdur: a run that could not be stopped at that moment is named, not "all stopped" (3.0.140)', (tester) async {
+    const out = 'HALTED: no new task starts; 1 running run(s) stopped; not stopped yet, the next dispatch stops it (2 minutes at most): gamma (flarmony resume goes on)\n';
+    expect(haltLeft(out), 'gamma');
+    expect(haltLeft('HALTED: no new task starts; 2 running run(s) stopped (flarmony resume goes on)'), '');
+    final cli = FakeCli(snap())..answers['halt'] = const CliResult(0, out);
+    final m = await open(tester, cli);
+    await tester.tap(find.byKey(const Key('halt')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('halt-all')));
+    await tester.pumpAndSettle();
+    expect(m.message, 'No new task starts. Not stopped yet: gamma; stopped within 2 minutes.');
+    expect(m.messageError, isTrue);
   });
 
   uiTest('what waits on the owner: one line per project (30 Nov)', (tester) async {

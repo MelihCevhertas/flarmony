@@ -3,8 +3,17 @@
 
 # ---- macOS (2.7.0, architecture §7): launchd, the Keychain, caffeinate, Terminal. Only lib/04-platform.sh calls these.
 mac_plist_path() { echo "${FLARMONY_LAUNCH_AGENTS:-$HOME/Library/LaunchAgents}/local.flarmony.dispatch.plist"; }
+xml_esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+xml_unesc() { sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'; }
 # since 1.2.0: without AbandonProcessGroup launchd kills the headless runs and opened windows when dispatch exits
-mac_launchd_current() { grep -q '<key>AbandonProcessGroup</key>' "$(mac_plist_path)" 2>/dev/null; }
+# and since 3.0.141 its interval and its script are looked at too: after a change of DISPATCH_SEC, or a moved folder,
+# init said "already installed" and nothing changed
+mac_launchd_current() {
+  local f; f="$(mac_plist_path)"
+  grep -q '<key>AbandonProcessGroup</key>' "$f" 2>/dev/null || return 1
+  grep -q "<integer>$DISPATCH_SEC</integer>" "$f" || return 1
+  sched_same "$(sed -n '/<key>ProgramArguments</,/<\/array>/s/.*<string>\(.*\)<\/string>.*/\1/p' "$f" | sed -n 2p | xml_unesc)"
+}
 
 mac_launchd_active() {  # the job is loaded in the owner's session (W1): its file alone does not say so
   "${FLARMONY_LAUNCHCTL:-launchctl}" print "gui/$(id -u)/local.flarmony.dispatch" > /dev/null 2>&1
@@ -20,9 +29,14 @@ mac_launchd_resume() {  # mac_launchd_resume <plist>
 }
 
 mac_launchd_install() {
-  local plist; plist="$(mac_plist_path)"
+  local plist l env=""; plist="$(mac_plist_path)"
   mkdir -p "$(dirname "$plist")"
-  cat > "$plist" <<PLIST
+  while IFS= read -r l; do [ -z "$l" ] || env="$env
+		<key>${l%%=*}</key>
+		<string>$(xml_esc "${l#*=}")</string>"; done <<EOF_ENV
+$(sched_env)
+EOF_ENV
+  cat > "$plist.tmp.$$" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -32,7 +46,7 @@ mac_launchd_install() {
 	<key>ProgramArguments</key>
 	<array>
 		<string>/bin/bash</string>
-		<string>$SELF</string>
+		<string>$(xml_esc "$SELF")</string>
 		<string>dispatch</string>
 	</array>
 	<key>StartInterval</key>
@@ -42,17 +56,18 @@ mac_launchd_install() {
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardOutPath</key>
-	<string>$STATE/dispatch.log</string>
+	<string>$(xml_esc "$STATE")/dispatch.log</string>
 	<key>StandardErrorPath</key>
-	<string>$STATE/dispatch.log</string>
+	<string>$(xml_esc "$STATE")/dispatch.log</string>
 	<key>EnvironmentVariables</key>
 	<dict>
 		<key>PATH</key>
-		<string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin</string>
+		<string>/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:$(xml_esc "$HOME")/.local/bin</string>$env
 	</dict>
 </dict>
 </plist>
 PLIST
+  { [ -s "$plist.tmp.$$" ] && mv "$plist.tmp.$$" "$plist"; } || { rm -f "$plist.tmp.$$"; die "cannot write $plist"; }
   "${FLARMONY_LAUNCHCTL:-launchctl}" bootout "gui/$(id -u)" "$plist" > /dev/null 2>&1
   if ! "${FLARMONY_LAUNCHCTL:-launchctl}" bootstrap "gui/$(id -u)" "$plist" 2>/dev/null; then
     "${FLARMONY_LAUNCHCTL:-launchctl}" load -w "$plist" || die "launchctl could not load $plist"
@@ -61,7 +76,7 @@ PLIST
 mac_launchd_uninstall() {
   local plist; plist="$(mac_plist_path)"
   [ -f "$plist" ] || return 0
-  mac_launchd_pause "$plist"
+  if ! mac_launchd_pause "$plist" && mac_launchd_active; then die "launchctl did not stop the dispatch job: $plist stays"; fi
   rm -f "$plist"
 }
 

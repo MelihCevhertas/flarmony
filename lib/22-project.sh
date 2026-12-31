@@ -7,15 +7,17 @@ cmd_budget() {
     normal|tight|stop)
       local old; old="$(budget_mode)"
       mkdir -p "$STATE"
-      { echo "$1" > "$BUDGET"; } 2> /dev/null || die "$(tl "kaydedilemedi: $BUDGET yazılamıyor; eski mod duruyor" "not saved: $BUDGET cannot be written; the old mode stands") ($old)"
+      # beside it, then in its place (3.0.141: a full disk left an empty file, and that read as "normal")
+      { echo "$1" > "$BUDGET.tmp.$$" && mv "$BUDGET.tmp.$$" "$BUDGET"; } 2> /dev/null || die "$(tl "kaydedilemedi: $BUDGET yazılamıyor; eski mod duruyor" "not saved: $BUDGET cannot be written; the old mode stands") ($old)"
       [ "$old" != "$1" ] && log_ev BUDGET "mode=$1 from=$old"
       echo "budget $1" ;;
     *) die "usage: flarmony budget [normal|tight|stop]" ;;
   esac
 }
 
-wait_table() {  # wait_table <from_epoch> <weeks>: per week and project, heavy waits from the log
+wait_table() {  # wait_table <from_epoch> <weeks>: per week and project, heavy waits from the log and what was rotated out of it
   [ -f "$LOG" ] || return 0
+  local old=/dev/null; [ -r "$LOG.old" ] && old="$LOG.old"   # (3.0.141: "report 8" said 0 for the older weeks)
   awk -v ws="$1" -v nw="$2" '
     $3 == "ACQUIRED" || $3 == "STALE-TAKEN" || $3 == "WAIT-ABANDONED" {
       t = substr($2, 3) + 0; w = int((t - ws) / 604800); if (t < ws || w >= nw) next
@@ -24,7 +26,7 @@ wait_table() {  # wait_table <from_epoch> <weeks>: per week and project, heavy w
       if (s < 0) s = 0
       tot[w, p] += s; all[w] += s; ev[w, p] = 1; if (s >= 60) cnt[w, p]++; if (s > mx[w, p]) mx[w, p] = s; seen[p] = 1 }
     END { for (w = 0; w < nw; w++) { printf "W %d %d\n", w, all[w] + 0
-            for (p in seen) if (ev[w, p]) printf "P %d %s %d %d %d\n", w, p, tot[w, p] + 0, cnt[w, p] + 0, mx[w, p] + 0 } }' "$LOG"
+            for (p in seen) if (ev[w, p]) printf "P %d %s %d %d %d\n", w, p, tot[w, p] + 0, cnt[w, p] + 0, mx[w, p] + 0 } }' "$old" "$LOG"
 }
 
 cmd_report() {
@@ -56,7 +58,11 @@ cmd_status() {
   local n l t m p busy f iv lt st pf pfs line ev rest eff since a x prio task step state touched pos=0 any s h
   n="$(now)"
   busy="$(busy_list "")"
-  echo "flarmony status — $(fmt_local "$n") $TZ_LABEL · budget $(budget_mode) · working $(count_words "$busy")/$MAX_ACTIVE · $OWNER_NAME: $(owner_activity)"
+  # what holds now, the pilot's when it is stricter, and beside it what is set (3.0.141: "working 1/2" while one slot was all)
+  s="$(slots_now)"; h="$(budget_now)"
+  [ "$h" = "$(budget_mode)" ] || h="$h (pilot; set: $(budget_mode))"
+  [ "$s" = "$MAX_ACTIVE" ] || s="$s (pilot; set: $MAX_ACTIVE)"
+  echo "flarmony status — $(fmt_local "$n") $TZ_LABEL · budget $h · working $(count_words "$busy")/$s · $OWNER_NAME: $(owner_activity)"
   echo
   echo "HEAVY LOCK"
   if [ -d "$LOCK" ]; then
@@ -145,6 +151,13 @@ conf_errors() {  # conf_errors <projects.conf>: ERROR lines for duplicate names,
               print "ERROR ports " rl[a] "-" rh[a] " (" rp[a] ") overlap " rl[b] "-" rh[b] " (" rp[b] ")" }' "$1"
 }
 
+ports_ok() {  # ports_ok <list>: numbers and ranges, each whole, 1 to 65535, a range upwards (3.0.141: "8000-" went in)
+  printf '%s\n' "$1" | awk -F, '{ for (i = 1; i <= NF; i++) {
+      if ($i !~ /^[0-9]+(-[0-9]+)?$/) exit 1
+      n = split($i, a, "-"); lo = a[1] + 0; hi = (n > 1 ? a[2] : a[1]) + 0
+      if (lo < 1 || hi > 65535 || lo > hi) exit 1 } }'
+}
+
 fill_template() {  # fill_template <template> <project>: <name> <emulator> <simulator> <ports> <path> <folder> <reports> <label> <owner> <asklang> <askfile> <askname> <decfile> <decname> <tzlabel> <designdoc> filled
   # Literal replacement in awk (values via ENVIRON, no escape processing): bash's ${var//pat/rep} treats quotes in the
   # replacement differently in 3.2 (kept) and 5.2 (removed, and & means the match).
@@ -178,13 +191,29 @@ fill_template() {  # fill_template <template> <project>: <name> <emulator> <simu
       print rep(l, "<askname>", substr(ENVIRON["FT_ASK"], 1, length(ENVIRON["FT_ASK"]) - 3)) }' "$1"
 }
 
+put_whole() {  # put_whole <file>: stdin becomes <file>, whole and not empty, or <file> stays as it was (1)
+  if cat > "$1.tmp.$$" && [ -s "$1.tmp.$$" ] && mv "$1.tmp.$$" "$1"; then return 0; fi
+  rm -f "$1.tmp.$$"; echo "flarmony: $1 could not be written; the one before stays" >&2; return 1
+}
+proj_overlap() {  # proj_overlap <folder>: a registered project whose folder is this one, in it or around it, as "name|folder"
+  # (by the folders themselves too, 3.0.141: a link to a project's folder went in as another project)
+  local p v vp ap
+  ap="$(cd "$1" 2> /dev/null && pwd -P)" || ap="$1"
+  for p in $(proj_names); do
+    v="$(proj_path "$p")"; vp="$(cd "$v" 2> /dev/null && pwd -P)" || vp="$v"
+    if under "$1" "$v" || under "$v" "$1" || under "$ap" "$vp" || under "$vp" "$ap"; then printf '%s|%s\n' "$p" "$v"; return 0; fi
+  done
+  return 1
+}
+
 project_files() {  # (re)write rollout/<name>/: CLAUDE_section.md, prompt_join.md; start_prompt.txt and start_args.txt once
-  local name="$1" dir="$CONF_DIR/rollout/$1"
+  local name="$1" dir="$CONF_DIR/rollout/$1" bad=0
   mkdir -p "$dir" || return 1
-  fill_template "$ROOT/rollout/CLAUDE_block.md" "$name" | awk '/^---$/ { n++; next } n == 1' | sed '1{/^$/d;}' > "$dir/CLAUDE_section.md"
-  fill_template "$ROOT/rollout/prompt_join_template.md" "$name" > "$dir/prompt_join.md"
-  fill_template "$ROOT/rollout/reviewer_scheduled_prompt.md" "$name" > "$dir/reviewer_prompt.md"
-  fill_template "$ROOT/rollout/ci_setup_task.md" "$name" > "$dir/ci_setup_task.md"   # with the owner's name (3.0.68)
+  # each beside the old one, then in its place (3.0.141: a missing template or a full disk left an empty prompt, and "OK")
+  fill_template "$ROOT/rollout/CLAUDE_block.md" "$name" | awk '/^---$/ { n++; next } n == 1' | sed '1{/^$/d;}' | put_whole "$dir/CLAUDE_section.md" || bad=1
+  fill_template "$ROOT/rollout/prompt_join_template.md" "$name" | put_whole "$dir/prompt_join.md" || bad=1
+  fill_template "$ROOT/rollout/reviewer_scheduled_prompt.md" "$name" | put_whole "$dir/reviewer_prompt.md" || bad=1
+  fill_template "$ROOT/rollout/ci_setup_task.md" "$name" | put_whole "$dir/ci_setup_task.md" || bad=1   # with the owner's name (3.0.68)
   if [ ! -f "$dir/start_prompt.txt" ]; then
     printf '%s\n' "Read CLAUDE.md first. If <reports>/HANDOFF_executor.md or <reports>/HANDOFF_claude_code.md exists, read it and follow it. Then set up the watch cron as CLAUDE.md \"Executor scheduling and the heavy-step lock\" says: run ~/flarmony/bin/flarmony tick $name now, act on its answer, and create the cron at the interval it prints. If CLAUDE.md has no such section yet, do nothing else and tell $OWNER_NAME the project has not joined flarmony yet." > "$dir/start_prompt.txt"
   fi
@@ -201,8 +230,9 @@ You are the executor of the project "$name", started by flarmony in headless mod
 HEADLESS
   fi
   [ -f "$dir/headless_args.txt" ] || printf '%s\n' "--permission-mode auto --permission-prompts none" > "$dir/headless_args.txt"
-  session_files "$name"
+  session_files "$name" || bad=1
   echo "$dir"
+  return "$bad"
 }
 
 session_of() {  # session_of <project>: "running <pid>" when the project's Claude Code session (scheduled_tasks.lock) is alive
@@ -235,21 +265,22 @@ cmd_project() {
         esac
         shift 2
       done
-      case "$name" in *[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ -" ;; esac
+      case "$name" in -*|*[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ - (not - first)" ;; esac
       proj_get "$name" 1 >/dev/null && die "project '$name' is already registered"
       [ -n "$path" ] && path="$(plat_path_in "$path")"   # ~, and a Windows path on WSL (3.0.112)
       [ -n "$path" ] && [ -d "$path" ] || die "--path: '$path' is not a folder"
       # one project's folder never inside or around another's (3.0.47: both registration paths)
       ap="$(cd "$path" 2> /dev/null && pwd)" || ap="$path"   # a relative --path compared as the folder it names
-      for p in $(proj_names); do
-        v="$(proj_path "$p")"
-        { under "$ap" "$v" || under "$v" "$ap"; } && die "--path: '$path' and the project $p's folder ($v) are one inside the other"
-      done
+      v="$(proj_overlap "$ap")" && die "--path: '$path' and the project ${v%%|*}'s folder (${v#*|}) are one inside the other"
+      path="$ap"   # what is kept is the whole path (3.0.141: "--path ." was another folder for the dispatch job)
       case "$prio" in 1|2|3) ;; *) die "--prio: 1, 2 or 3" ;; esac
       for v in "$path" "$reports" "$emu" "$sim" "$ports" "$note"; do
-        case "$v" in *"|"*) die "no | in values ('$v')" ;; esac
+        case "$v" in *"|"*) die "no | in values ('$v')" ;; *$'\n'*|*$'\r'*) die "no line end in values ('$v')" ;; esac   # (3.0.141: a second line became a project)
       done
-      case "$ports" in -) ;; *[!0-9,-]*) die "--ports: numbers and ranges like 56320-56390,8080" ;; esac
+      # the reports folder is one of the project's own (3.0.141: ../other/.flarmony-reports was another project's)
+      case "/$reports/" in */../*|*/./*|*[!A-Za-z0-9._/\ -]*) die "--reports: '$reports' is not a plain folder name in the project (letters, digits, . _ - and /)" ;; esac
+      case "$reports" in /*) die "--reports: '$reports' must be inside the project" ;; esac
+      case "$ports" in ""|-) ;; *) ports_ok "$ports" || die "--ports: numbers and ranges like 56320-56390,8080 (1 to 65535)" ;; esac
       [ -n "$emu" ] || emu=-; [ -n "$sim" ] || sim=-; [ -n "$ports" ] || ports=-; [ -n "$note" ] || note=-
       # shellcheck disable=SC2088
       case "$path" in "$HOME"/*) path="~/${path#"$HOME"/}" ;; esac
@@ -257,6 +288,7 @@ cmd_project() {
       # the same moment put its older copy over the line just added)
       projects_lock
       if proj_get "$name" 1 > /dev/null; then projects_unlock; die "project '$name' is already registered"; fi
+      if v="$(proj_overlap "$ap")"; then projects_unlock; die "--path: '$ap' and the project ${v%%|*}'s folder (${v#*|}) are one inside the other"; fi
       bak="$PROJECTS.tmp.$$"
       if ! { { [ ! -e "$PROJECTS" ] || awk 1 "$PROJECTS"; } && printf '%s | %s | %s | %s | %s | %s | %s | %s\n' "$name" "$prio" "$path" "$reports" "$emu" "$sim" "$ports" "$note"; } > "$bak"; then
         rm -f "$bak"; projects_unlock; die "could not write $PROJECTS: $name is not added"
@@ -283,6 +315,11 @@ cmd_project() {
     rm)
       [ -n "$name" ] || die "usage: flarmony project rm <name>"
       need_proj "$name"
+      # what still runs could not end properly once its project is gone: its lock would stay, its run be lost (3.0.141)
+      if run_active "$name"; then die "$(tl "$name şu an çalışıyor: önce durdur (Durdur düğmesi ya da flarmony stop $name), sonra kaldır" "$name is running now: stop it first (flarmony stop $name), then remove it")"; fi
+      if [ -d "$LOCK" ] && [ "$(field project "$(lock_line)")" = "$name" ] && ! lock_stale; then
+        die "$(tl "$name şu an ağır bir adımda ($(field step "$(lock_line)")): bitince kaldır" "$name is in a heavy step now ($(field step "$(lock_line)")): remove it when that is over")"
+      fi
       [ "$(kv_get "$EXECS/$name" state 2>/dev/null)" = working ] && echo "WARN $name is working on $(kv_get "$EXECS/$name" task)"
       projects_lock
       if ! awk -F'|' -v n="$name" '{ k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k) } k != n' "$PROJECTS" > "$PROJECTS.tmp.$$"; then
@@ -306,7 +343,7 @@ cmd_project() {
       return $? ;;
     new)   # 3.0.42 (the owner): a project that does not exist yet: its folder (in --in DIR, else NEW_PROJECT_DIR), git, add
       [ -n "$name" ] || die "usage: flarmony project new <name> [--in DIR] [the options of add]"
-      case "$name" in *[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ -" ;; esac
+      case "$name" in -*|*[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ - (not - first)" ;; esac
       proj_get "$name" 1 >/dev/null && die "project '$name' is already registered"
       shift 2; v="${NEW_PROJECT_DIR:-$HOME}"
       # shellcheck disable=SC2088  # a literal ~ in policy.conf, made the home folder here
@@ -320,14 +357,15 @@ cmd_project() {
       [ -e "$dir" ] && die "$dir already exists: add it as an existing project (flarmony project add $name --path $dir)"
       # never inside another project's folder (3.0.46: --in ~/qd made one whose sandbox and guard each claimed the other)
       for p in $(proj_names); do under "$dir" "$(proj_path "$p")" && die "$dir would be inside the project $p's folder: choose another place (--in)"; done
-      mkdir "$dir" || die "cannot make $dir"
+      errs="$(mktemp "${TMPDIR:-/tmp}/flarmony-new.XXXXXX")" || die "no temp file"   # before the folder (3.0.141: the folder stayed)
+      mkdir "$dir" || { rm -f "$errs"; die "cannot make $dir"; }
       command -v git > /dev/null 2>&1 && git -C "$dir" init -q > /dev/null 2>&1
       # in a subshell: a refused add (a port, a device, a bad option) takes the folder it was made for with it. Whether it
       # was added is read from projects.conf, not from the exit status (3.0.43: `project new x | head -n 1` ended
       # the add with SIGPIPE after its first line, and the registered project lost its folder)
-      errs="$(mktemp "${TMPDIR:-/tmp}/flarmony-new.XXXXXX")" || die "no temp file"
       ( cmd_project add "$name" --path "$dir" ${1+"$@"} ) > "$errs" 2>&1
-      if ! proj_get "$name" 1 > /dev/null 2>&1; then cat "$errs" >&2; rm -f "$errs"; rm -rf "${dir:?}"; echo "NOT MADE: $dir removed again" >&2; return 1; fi
+      # (and it is this folder that was added: another `project new` may have made the name its own meanwhile, 3.0.141)
+      if ! proj_get "$name" 1 > /dev/null 2>&1 || ! [ "$(proj_path "$name")" -ef "$dir" ]; then cat "$errs" >&2; rm -f "$errs"; rm -rf "${dir:?}"; echo "NOT MADE: $dir removed again" >&2; return 1; fi
       log_ev PROJECT-NEW "project=$name"
       cat "$errs"; rm -f "$errs"
       return 0 ;;
@@ -350,7 +388,7 @@ cmd_project() {
 cmd_progress() {  # progress <project> [n]: the newest task report — title, status and its last n Progress lines
   local p="${1:-}" n="${2:-8}" dir f
   need_proj "$p"; is_num "$n" || n=8
-  dir="$(proj_path "$p")/$(proj_get "$p" 4)"
+  dir="$(reports_dir "$p")"   # (3.0.141: a project still in .cc-reports, or with "-" there, showed no progress)
   # shellcheck disable=SC2012  # task_<id>.md names are plain; ls -t is the portable newest-first
   f="$(ls -t "$dir"/task_*.md 2>/dev/null | head -n 1)"
   [ -n "$f" ] || { echo "T|-|-|-|-"; return 0; }

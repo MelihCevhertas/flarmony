@@ -56,6 +56,17 @@ base_v() {  # base_v <var> <path>: basename's answer, no program (trailing slash
   case "$_bv_p" in /) ;; *) _bv_p="${_bv_p##*/}" ;; esac
   printf -v "$1" '%s' "$_bv_p"
 }
+mount_twin() {  # mount_twin <project> <folder name>: another project's folder has the same name
+  local _mt_n _mt_p _mt_b
+  while IFS= read -r _mt_n; do
+    [ "$_mt_n" != "$1" ] || continue
+    proj_get_v _mt_p "$_mt_n" 3; base_v _mt_b "$_mt_p"
+    [ "$_mt_b" != "$2" ] || return 0
+  done <<EOF_MT
+$(proj_names)
+EOF_MT
+  return 1
+}
 proj_path_v() {  # proj_path_v <var> <name>: proj_path into a variable
   local _pp_p _pp_b
   proj_get_v _pp_p "$2"  3
@@ -63,7 +74,11 @@ proj_path_v() {  # proj_path_v <var> <name>: proj_path into a variable
   # A folder inside the Mac's state folder (a drill's, 3.0.10) is there under the mounted state folder.
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
     case "$_pp_p" in */.flarmony-state/*) printf -v "$1" '%s/%s' "$STATE" "${_pp_p#*/.flarmony-state/}"; return 0 ;; esac
-    base_v _pp_b "$_pp_p"; printf -v "$1" '%s/%s' "$FLARMONY_MOUNT_ROOT" "$_pp_b"; return 0
+    base_v _pp_b "$_pp_p"
+    # two projects whose folders have one name look like one folder there: neither is read or written (3.0.141: an answer
+    # for one could go into the other's questions)
+    if mount_twin "$2" "$_pp_b"; then _pp_b="$_pp_b (two projects have a folder of this name)"; fi
+    printf -v "$1" '%s/%s' "$FLARMONY_MOUNT_ROOT" "$_pp_b"; return 0
   fi
   # shellcheck disable=SC2088
   case "$_pp_p" in "~/"*) _pp_p="$HOME/${_pp_p#\~/}" ;; esac
@@ -118,6 +133,11 @@ design_doc() {  # the design document of this install, as the executors' rules n
   if [ -f "$ROOT/DESIGN.md" ]; then echo DESIGN.md; else echo ARCHITECTURE.md; fi
 }
 
-render_prompt() {  # render_prompt <project> <file>: the file with <reports> replaced by the project's reports folder
-  sed "s#<reports>#$(rep_name "$1")#g" "$2"
+render_prompt() {  # render_prompt <project> <file>: the file with <reports> replaced by the project's reports folder, letter by
+  # letter (3.0.141: sed read a & or a # in its name)
+  [ -r "$2" ] || return 1
+  FT_REPORTS="$(rep_name "$1")" awk '
+    { out = ""; s = $0
+      while ((i = index(s, "<reports>")) > 0) { out = out substr(s, 1, i - 1) ENVIRON["FT_REPORTS"]; s = substr(s, i + 9) }
+      print out s }' "$2"
 }

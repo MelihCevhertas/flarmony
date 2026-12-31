@@ -397,7 +397,7 @@ cs budget normal > /dev/null
 reset
 printf '# Task L16\n# end of prompt\n' > "$PL"
 cs task start qrdump K16 > /dev/null; cs task start gamma G16 > /dev/null
-check "two executors working: a third prompt waits (HOLD)" 0 '^HOLD reason=slots busy=gamma,qrdump interval=[0-9]+$' cs tick letswork
+check "two executors working: a third prompt waits (HOLD)" 0 '^HOLD reason=slots busy=qrdump,gamma interval=[0-9]+$' cs tick letswork
 check "task start with no free slot: HOLD, exit 1"         1 '^HOLD slots=2/2' cs task start letswork L16
 cs task start letswork L16 > /dev/null 2>&1
 ok "WAIT-SLOT logged once"                                 '[ "$(events WAIT-SLOT)" = 1 ]'
@@ -2355,7 +2355,7 @@ mkdir -p "$FLARMONY_STATE_DIR/asks_seen"; printf 'Q3=%s\nQ4=%s\nQ5=%s\nQ3.shown=
 printf '# Ask Deniz — gamma\n\n## Q3 · 2026-11-16 · - · open\n**Question:** Which?\n' > "$GR/ASK_DENIZ.md"
 N1=$(( DAY + 15000 ))
 check "stats: reviewer runs (5, 2 empty, 5 min) in 24 h and 7 d" 0 '^R\|gamma\|5\|2\|5\|5\|2\|5$' at "$N1" stats --records
-check "… tasks done and what the reviewer said"              0 '^O\|gamma\|5\|3\|1$' at "$N1" stats --records
+check "… tasks that ended done and what the reviewer said"   0 '^O\|gamma\|4\|3\|1$' at "$N1" stats --records
 check "… questions: new, by Deniz (not the drill's, 3.0.7), by default, chat, wait, open, oldest" 0 "^F\\|gamma\\|3\\|1\\|1\\|0\\|50\\|1\\|$(( (N1 - DAY + 7200) / 60 ))\$" at "$N1" stats --records
 check "… a project with nothing"                             0 '^R\|qrdump\|0\|0\|0\|0\|0\|0$' at "$N1" stats --records
 check "… other use unknown without quota"                    0 '^X\|-\|-$' at "$N1" stats --records
@@ -2364,7 +2364,7 @@ check "… other use from quota.shares"                        0 '^X\|12\.5\|4$'
 dump stats at "$N1" stats --records
 check "stats: in words"                                      0 'gamma +reviewer 24 h: 5 runs \(2 empty\), 5 min' at "$N1" stats
 check "… accepted share"                                     0 'reviewed: 3 accepted, 1 rejected \(75% accepted\)' at "$N1" stats
-check "stats from a mounted view"                            0 '^O\|gamma\|5\|3\|1$' env FLARMONY_MOUNT_ROOT="$T/mnt" FLARMONY_NOW="$N1" "$CS" stats --records
+check "stats from a mounted view"                            0 '^O\|gamma\|4\|3\|1$' env FLARMONY_MOUNT_ROOT="$T/mnt" FLARMONY_NOW="$N1" "$CS" stats --records
 check "digest: the reviewers' day"                           0 '^Reviewer \(24 saat\): 5 tur, 2 boş, 5 dk$' at "$N1" digest --hours 24
 check "… their word on the tasks"                            0 '^Reviewer kararı \(7 gün\): 3 kabul, 1 geri \(%75 kabul\)$' at "$N1" digest --hours 24
 check "… the questions"                                      0 '^Sorular \(7 gün\): 3 geldi, 1 cevabın, 1 otomatik, ortalama bekleme 50 dk$' at "$N1" digest --hours 24
@@ -4154,7 +4154,7 @@ check "… with a note"                                       0 '^\*\*Answer:\*\
 check "… AUDIT-CLOSED via=rating"                           0 'AUDIT-CLOSED project=gamma q=Q90 task=A9 via=rating' cat "$LOGF"
 cs asks answer gamma Q91 "kötü ama neden böyle?" > /dev/null; cs dispatch > /dev/null 2>&1
 check "an answer with a condition or a question rates nothing" 1 '' grep -q 'RATING project=gamma task=A8 ' "$LOGF"
-check "… the question stays theirs"                           0 '^## Q91 · .* · replied$' cat "$GR/ASK_DENIZ.md"
+check "… the question is theirs again (3.0.140: it stayed answered, and nobody said so)" 0 '^## Q91 · .* · open$' cat "$GR/ASK_DENIZ.md"
 cs asks answer gamma Q91 "C) İyi." > /dev/null; cs dispatch > /dev/null 2>&1
 check "… their plain answer does (C = iyi)"                  0 'RATING project=gamma task=A8 rating=good by=owner via=ask q=Q91' cat "$LOGF"
 check "project set auditor owner (the model kept)"          0 '^SET gamma auditor owner gpt-test-1$' cs project set gamma auditor owner
@@ -4764,8 +4764,8 @@ check "… WSL 2 and its distribution"                        0 '^P\|wsl\|2\|Ubu
 check "… the dispatch job: a Windows scheduled task"        0 '^P\|scheduler\|schtasks\|not-installed$' WX "$CS" platform
 check "scheduler install on WSL"                            0 '^INSTALLED .*/schtasks\.task' WX "$CS" scheduler install
 check "… every 2 minutes, through a hidden launcher"        0 '^/Create /F /TN Flarmony dispatch \(Ubuntu\) /SC MINUTE /MO 2 /TR wscript\.exe //B //Nologo "W:.*/Flarmony/flarmony-dispatch\.vbs"$' cat "$W/schtasks.args"
-check "… the launcher: WSL runs one dispatch, no window"    0 'Run "wsl\.exe -d Ubuntu -- /bin/bash .*/bin/flarmony dispatch", 0, False' cat "$W/c/Users/deniz/AppData/Local/Flarmony/flarmony-dispatch.vbs"
-check "… and the hold first (3.0.78)"                        0 '^s\.Run "wsl\.exe -d Ubuntu -- /bin/bash .*/bin/flarmony _wsl-hold", 0, False' cat "$W/c/Users/deniz/AppData/Local/Flarmony/flarmony-dispatch.vbs"
+check "… the launcher: WSL runs one dispatch, no window"    0 'Run "wsl\.exe -d Ubuntu -- /usr/bin/env FLARMONY_STATE_DIR=.* /bin/bash .*/bin/flarmony dispatch", 0, False' cat "$W/c/Users/deniz/AppData/Local/Flarmony/flarmony-dispatch.vbs"
+check "… and the hold first (3.0.78)"                        0 '^s\.Run "wsl\.exe -d Ubuntu -- /usr/bin/env FLARMONY_STATE_DIR=.* /bin/bash .*/bin/flarmony _wsl-hold", 0, False' cat "$W/c/Users/deniz/AppData/Local/Flarmony/flarmony-dispatch.vbs"
 check "… installed, running, current"                       0 '^P\|scheduler\|schtasks\|current$' WX "$CS" platform
 printf 'Status:        Disabled\r\n' > "$W/task.on"
 check "… a disabled task: inactive"                         0 '^P\|scheduler\|schtasks\|inactive$' WX "$CS" platform
@@ -6066,6 +6066,8 @@ check "… \"Grant it\": granted"                            0 "PERMISSION-GRANT
 check "… a condition (\"yes, but …\"): still asked"         0 '^## P22 · 2026-11-27 · G90 · asked-Q[0-9]+$' cat "$PF"
 check "… \"No.\": denied"                                  0 "PERMISSION-DENIED project=gamma p=P23" cat "$LOGF"
 check "… \"don't grant it\": denied"                       0 "PERMISSION-DENIED project=gamma p=P24" cat "$LOGF"
+check "… the unclear ones are open questions again (3.0.140)" 0 '^3$' grep -c '^## Q[0-9]* .* · open$' "$GR/ASK_DENIZ.md"
+sed -i.bak 's/^\(## Q[0-9]* .*\) · open$/\1 · answered/' "$GR/ASK_DENIZ.md"; rm -f "$GR/ASK_DENIZ.md.bak"
 # 3.0.28: a folder a permission opened is a shared tool folder (a project's Flutter SDK cache), not the project's data
 check "a folder a permission opened stays readable for the other projects (3.0.28)" 0 '' guard qrdump Bash command 'ls ~/Library/Caches/pubx'
 cs project set gamma outside "~/Library/Caches/pubx:/srv/flvault" > /dev/null
@@ -6873,6 +6875,12 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.139: what the hunt for defects found: nothing is confirmed that was not written (test/t139.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t139.sh"
+# 3.0.140: the hunt's second round: stopped means stopped, none means none (test/t140.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t140.sh"
+# 3.0.141: what the hunt found in the core: locks, tasks, projects, the dispatch job (test/t141.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t141.sh"
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

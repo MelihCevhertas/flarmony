@@ -32,7 +32,7 @@ plat_path_in() {  # plat_path_in <path>: the folder a typed or picked path names
       [A-Za-z]:[\\/]*|\\\\*)
         q="$(wsl_unixpath "$p")"
         # \\wsl.localhost\<distro>\… (or \\wsl$\…) where wslpath cannot: the rest is this Linux's path
-        [ -n "$q" ] || case "$p" in \\\\wsl*) q="$(printf '%s' "$p" | sed -e 's#^\\\\[^\\]*\\[^\\]*##' | tr '\134' /)" ;; esac
+        [ -n "$q" ] || q="$(wsl_unc "$p")"
         [ -n "$q" ] && p="$q" ;;
     esac
   fi
@@ -71,6 +71,13 @@ plat_app_build() {
 
 # the dispatch job: a launchd agent (macOS), a systemd user timer (Linux, WSL with systemd) or a Windows scheduled task
 # that starts WSL (WSL without systemd, W1), every DISPATCH_SEC
+sched_same() { [ -n "$1" ] && { [ "$1" = "$SELF" ] || [ "$1" -ef "$SELF" ]; }; }   # the job starts this flarmony (a link to it too)
+# the folders this install was told to use, for a job that starts without them (3.0.141: a scheduler installed with
+# FLARMONY_STATE_DIR set ran on the default folder: another halt, another budget, another list)
+sched_env() {  # sched_env: KEY=value lines
+  [ -z "${FLARMONY_STATE_DIR:-}" ] || printf 'FLARMONY_STATE_DIR=%s\n' "$FLARMONY_STATE_DIR"
+  [ -z "${FLARMONY_CONF_DIR:-}" ] || printf 'FLARMONY_CONF_DIR=%s\n' "$FLARMONY_CONF_DIR"
+}
 plat_scheduler() {  # which one this Mac or machine uses
   if [ -n "${FLARMONY_LAUNCHCTL:-}${FLARMONY_LAUNCH_AGENTS:-}" ] || [ "$(plat_os)" = macos ]; then echo launchd
   elif plat_wsl; then echo schtasks   # WSL: a Windows task starts WSL (lib/07: systemd does not keep WSL running)
@@ -223,6 +230,7 @@ cmd_platform() {  # platform: what Flarmony uses here (P|key|value records)
   if [ -n "${FLARMONY_SECURITY:-}" ] || [ "$os" = macos ]; then sec=keychain
   elif [ "$os" = linux ] && linux_has_secret_tool; then sec=secret-service; else sec=none; fi
   if [ -n "${FLARMONY_CAFFEINATE:-}" ] || [ "$os" = macos ]; then awk_=caffeinate
+  elif plat_wsl && wsl_has "$(wsl_ps)"; then awk_=windows   # what _awake does there (3.0.141: "none", or systemd-inhibit)
   elif [ "$os" = linux ] && linux_has_inhibit; then awk_=systemd-inhibit; else awk_=none; fi
   if ! sched_installed; then st=not-installed; elif ! sched_active; then st=inactive; elif sched_current; then st=current; else st=outdated; fi
   printf 'P|os|%s\n' "$os"

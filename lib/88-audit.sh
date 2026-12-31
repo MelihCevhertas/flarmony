@@ -320,10 +320,11 @@ audit_ask() {  # audit_ask <project> <task> <auditor>: the AI said bad: The owne
 
 audit_answer_rating() {  # audit_answer_rating <text>: bad|ok|good from the owner's words (A/B/C or the word), else nothing
   # a condition or a question back ("kötü ama…", "neden?", "iyi değil") rates nothing: the question stays for them
-  printf '%s' "$1" | grep -Eiq '\?|(^|[^[:alnum:]])(ama|fakat|ancak|de(ğ|g)il|but|not|isn.t)([^[:alnum:]]|$)' && return 0
-  if printf '%s' "$1" | grep -Eq '^[[:space:]]*([Aa]([).:]|[[:space:]]|$)|[Kk](ö|o)t(ü|u)|[Bb]ad)'; then echo bad
-  elif printf '%s' "$1" | grep -Eq '^[[:space:]]*([Bb]([).:]|[[:space:]]|$)|(İ|I|i)dare|[Oo][Kk]([[:space:].,!]|ay|$)|[Ff]ine)'; then echo ok
-  elif printf '%s' "$1" | grep -Eq '^[[:space:]]*([Cc]([).:]|[[:space:]]|$)|(İ|I|i)yi|[Gg]ood)'; then echo good
+  local a; a="$(ask_fold "$1")"
+  printf '%s' "$a" | grep -Eq '\?|(^|[^a-z0-9])(ama|fakat|ancak|degil|but|not|isn.t)([^a-z0-9]|$)' && return 0
+  if printf '%s' "$a" | grep -Eq '^[[:space:]]*(a([).:,]|[[:space:]]|$)|kotu|bad)'; then echo bad
+  elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(b([).:,]|[[:space:]]|$)|idare|ok([[:space:].,!]|ay|$)|fine)'; then echo ok
+  elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(c([).:,]|[[:space:]]|$)|iyi|good)'; then echo good
   fi
   return 0
 }
@@ -354,7 +355,7 @@ ask_close() {  # ask_close <project> <Qn> <note>: Flarmony's own question is set
 }
 
 audit_answers_tend() {  # the owner's answer to an Audit question is their rating; one the owner rated in the app meanwhile is closed
-  local p q t at via ans r c
+  local p q t at ta via ans r c
   awk '$3 == "AUDIT-ASKED" || $3 == "AUDIT-CLOSED" { p = t = q = ""
          for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^task=/) t = substr($i, 6); if ($i ~ /^q=/) q = substr($i, 3) }
          if (p == "" || q == "") next
@@ -368,12 +369,17 @@ audit_answers_tend() {  # the owner's answer to an Audit question is their ratin
       continue
     fi
     # only the owner's answer: one recorded by Flarmony through the app or their chat
-    via="$(awk -v p="$p" -v q="$q" -v from="$at" '$3 == "ASK-ANSWERED" && substr($2, 3) + 0 >= from && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
-        for (i = 4; i <= NF; i++) if ($i ~ /^via=/) v = substr($i, 5) } END { print v }' "$LOG" 2>/dev/null)"
+    via="$(awk -v p="$p" -v q="$q" -v from="$at" '$3 ~ /^ASK-(ANSWERED|REOPENED|UNCLEAR)$/ && substr($2, 3) + 0 >= from && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
+        v = ""; for (i = 4; i <= NF; i++) if ($3 == "ASK-ANSWERED" && $i ~ /^via=/) v = substr($i, 5) " " substr($2, 3) } END { print v }' "$LOG" 2>/dev/null)"
+    ta="${via#* }"; via="${via%% *}"
     case "$via" in app|chat) ;; *) continue ;; esac
     ans="$(awk -v q="$q" '/^## Q[0-9]+ /{c=($2==q)} c && /^\*\*Answer:\*\*/{sub(/^\*\*Answer:\*\*[ \t]*/,""); print; exit}' "$(reports_dir "$p")/$ASK_FILE" 2>/dev/null)"
+    [ -n "$ans" ] || continue   # open again, or its answer taken out
     r="$(audit_answer_rating "$ans")"
-    [ -n "$r" ] || continue
+    if [ -z "$r" ]; then   # an old one was settled another way
+      [ $(( $(now) - ta )) -ge 86400 ] || ask_unclear "$p" "$q" "A / B / C"
+      continue
+    fi
     ask_close "$p" "$q" "" || continue   # its answer was read from the file just now: it is there
     log_ev RATING "project=$p task=$t rating=$r by=owner via=ask q=$q"
     log_ev AUDIT-CLOSED "project=$p q=$q task=$t via=$via rating=$r"

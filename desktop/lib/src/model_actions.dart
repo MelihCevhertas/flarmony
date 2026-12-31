@@ -10,6 +10,10 @@ Future<T> _readOr<T>(Cli cli, List<String> args, T Function(String) parse, T old
   return r.code == 0 ? parse(r.out) : old;
 }
 
+/// The projects whose run `halt` could not stop at that moment ("…; not stopped yet, the next dispatch stops it (2
+/// minutes at most): a b (flarmony resume goes on)", 3.0.140); empty when all stopped.
+String haltLeft(String out) => RegExp(r'not stopped yet, [^:]*: (.*) \(flarmony resume').firstMatch(out)?.group(1) ?? '';
+
 /// `reviewer fire`'s answer in words: the toast, and whether it is an error (a pure function, as runNowText).
 (String, bool) reviewerFireText(String name, String out) {
   final hits = [for (final f in records(out)) if (const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(at(f, 0))) f];
@@ -118,8 +122,8 @@ extension ModelActions on Model {
       t += L(' API karşılığı kullanıma denk geliyor.', ' of API-equivalent use.');
     }
     t += L(
-        "\n\n\"Mac'te diğer\": kayıtlı proje olmayan klasörlerdeki Claude Code oturumları. \"Diğer\": claude.ai sohbetlerin, reviewer'lar ve Mac dışındaki her şey. Reviewer'lar Claude'un bulutunda çalışır; harcadıkları bu Mac'in kayıtlarında yok, limitten payları en fazla \"Diğer\" kadardır. Tur sayıları ve süreleri her projenin sayfasında.",
-        "\n\n\"Other on the Mac\": Claude Code sessions in folders that are not registered projects. \"Other\": your claude.ai chats, the reviewers and everything off the Mac. The reviewers run in Claude's cloud; what they spend is not in this Mac's records, and their share of the limit is at most \"Other\". Their run counts and times are on each project's page.");
+        "\n\n\"Mac'te diğer\": kayıtlı proje olmayan klasörlerdeki Claude Code oturumları. \"Diğer\": claude.ai sohbetlerin ve Mac dışındaki her şey. Bu Mac'te çalışan reviewer'ın harcadığı kendi projesinde sayılır; Claude'un bulutunda çalışanınki bu Mac'in kayıtlarında yoktur, \"Diğer\"in içindedir. Tur sayıları ve süreleri her projenin sayfasında.",
+        "\n\n\"Other on the Mac\": Claude Code sessions in folders that are not registered projects. \"Other\": your claude.ai chats and everything off the Mac. What a reviewer on this Mac spends counts to its own project; what one in Claude's cloud spends is not in this Mac's records and is a part of \"Other\". Their run counts and times are on each project's page.");
     return t;
   }
 
@@ -332,7 +336,16 @@ extension ModelActions on Model {
   Future<void> halt({required bool stopRunning}) => act(['halt', if (!stopRunning) '--keep-running'],
       success: stopRunning
           ? L('Hepsi durdu: yeni görev başlamıyor, çalışanlar durduruldu.', 'All stopped: no new task starts, the running ones were stopped.')
-          : L('Yeni görev başlamıyor; çalışanlar bitince durur.', 'No new task starts; it stops when the running ones end.'));
+          : L('Yeni görev başlamıyor; çalışanlar bitince durur.', 'No new task starts; it stops when the running ones end.'),
+      then: (ok, out) {
+        final left = haltLeft(out);
+        if (ok && left.isNotEmpty) {
+          notify(
+              L('Yeni görev başlamıyor. Şu an durdurulamayan: $left; en geç 2 dakikada durdurulur.',
+                  'No new task starts. Not stopped yet: $left; stopped within 2 minutes.'),
+              error: true);
+        }
+      });
 
   Future<void> resume() => act(['resume'], success: L('Devam: görevler yeniden başlayabilir.', 'Resumed: tasks can start again.'));
 

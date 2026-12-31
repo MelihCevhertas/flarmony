@@ -20,6 +20,12 @@ proj_in_hours() {  # proj_in_hours <project> [epoch]: the project may start work
 }
 
 proj_dryrun() { [ "$(projset_get "$1" dryrun)" = 1 ]; }
+projset_unread() {  # projset_unread <project>: its settings are there and cannot be read. A trial mode, hours or a cap that
+  # cannot be seen is not "none": no new task starts meanwhile (3.0.140)
+  local f="$STATE/projset/$1"
+  if [ -e "$f" ]; then [ ! -f "$f" ] || [ ! -r "$f" ]
+  else [ -e "$STATE/projset" ] && ! { [ -r "$STATE/projset" ] && [ -x "$STATE/projset" ]; }; fi   # its folder closed: not "none" (3.0.141)
+}
 
 cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | … | auditor … | appraise … | show
   local p="${1:-}" k="${2:-show}" v="${3:-}" f
@@ -239,7 +245,9 @@ proj_auditor_set() {  # proj_auditor_set <project> owner|<AI>|off [--model <mode
 halted() { [ -f "$STATE/halt" ]; }
 
 cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anywhere; running runs are stopped too)
-  local p keep=0 n=0
+  # a run that could not be stopped now (it was just starting, or did not take the signal) is the next dispatch's to stop,
+  # and said so (3.0.140: "stopped" was said while it went on)
+  local p keep=0 n=0 left=""
   [ "${1:-}" = --keep-running ] && keep=1
   mkdir -p "$STATE"
   halted || { printf 'since=%s\nbudget=%s\n' "$(now)" "$(budget_mode)" > "$STATE/halt"; } 2> /dev/null ||
@@ -253,20 +261,24 @@ cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anyw
   fi
   if [ "$keep" = 0 ]; then
     for p in $(proj_names); do
-      if run_active "$p" && cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); fi
+      run_active "$p" || continue
+      if cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); elif run_active "$p"; then left="$left $p"; fi
     done
+    [ -z "$left" ] || : > "$STATE/halt.stop-runs"
   fi
-  log_ev HALT "stopped=$n keep_running=$keep"
-  echo "HALTED: no new task starts; $n running run(s) stopped (flarmony resume goes on)"
+  log_ev HALT "stopped=$n keep_running=$keep${left:+ left=$(clean "${left# }")}"
+  echo "HALTED: no new task starts; $n running run(s) stopped${left:+; not stopped yet, the next dispatch stops it (2 minutes at most):$left} (flarmony resume goes on)"
 }
 
 halt_tend() {  # dispatch: a halt asked from a chat stops the running runs here
-  local p n=0
+  local p n=0 left=0
   [ -f "$STATE/halt.stop-runs" ] || return 0
-  rm -f "$STATE/halt.stop-runs"
+  if ! halted; then rm -f "$STATE/halt.stop-runs"; return 0; fi   # resumed meanwhile
   for p in $(proj_names); do
-    if run_active "$p" && cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); fi
+    run_active "$p" || continue
+    if cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); elif run_active "$p"; then left=1; fi
   done
+  [ "$left" = 1 ] || rm -f "$STATE/halt.stop-runs"
   log_ev HALT "stopped=$n via=chat-dispatch"
 }
 

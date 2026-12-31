@@ -487,7 +487,7 @@ final class Model: ObservableObject {
             if let k = q.weekUSD { t += L(", haftalık limitin tamamı ≈ \(usdText(k))", ", the whole weekly limit ≈ \(usdText(k))") }
             t += L(" API karşılığı kullanıma denk geliyor.", " of API-equivalent use.")
         }
-        t += L("\n\n\"Mac'te diğer\": kayıtlı proje olmayan klasörlerdeki Claude Code oturumları. \"Diğer\": claude.ai sohbetlerin, reviewer'lar ve Mac dışındaki her şey. Reviewer'lar Claude'un bulutunda çalışır; harcadıkları bu Mac'in kayıtlarında yok, limitten payları en fazla \"Diğer\" kadardır. Tur sayıları ve süreleri her projenin sayfasında.", "\n\n\"Other on the Mac\": Claude Code sessions in folders that are not registered projects. \"Other\": your claude.ai chats, the reviewers and everything off the Mac. The reviewers run in Claude's cloud; what they spend is not in this Mac's records, and their share of the limit is at most \"Other\". Their run counts and times are on each project's page.")
+        t += L("\n\n\"Mac'te diğer\": kayıtlı proje olmayan klasörlerdeki Claude Code oturumları. \"Diğer\": claude.ai sohbetlerin ve Mac dışındaki her şey. Bu Mac'te çalışan reviewer'ın harcadığı kendi projesinde sayılır; Claude'un bulutunda çalışanınki bu Mac'in kayıtlarında yoktur, \"Diğer\"in içindedir. Tur sayıları ve süreleri her projenin sayfasında.", "\n\n\"Other on the Mac\": Claude Code sessions in folders that are not registered projects. \"Other\": your claude.ai chats and everything off the Mac. What a reviewer on this Mac spends counts to its own project; what one in Claude's cloud spends is not in this Mac's records and is a part of \"Other\". Their run counts and times are on each project's page.")
         return t
     }
 

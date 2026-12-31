@@ -9,24 +9,32 @@ linux_service_path() { printf '%s/flarmony-dispatch.service' "$(linux_unit_dir)"
 linux_systemctl() { "${FLARMONY_SYSTEMCTL:-systemctl}" --user "$@"; }
 # KillMode=process: the runs a dispatch starts outlive it (launchd's AbandonProcessGroup)
 linux_timer_current() {
-  grep -q '^KillMode=process$' "$(linux_service_path)" 2>/dev/null && grep -q "^OnUnitActiveSec=${DISPATCH_SEC}s$" "$(linux_timer_path)" 2>/dev/null
+  grep -q '^KillMode=process$' "$(linux_service_path)" 2>/dev/null && grep -q "^OnUnitActiveSec=${DISPATCH_SEC}s$" "$(linux_timer_path)" 2>/dev/null || return 1
+  sched_same "$(sed -n 's/^ExecStart=\/bin\/bash \(.*\) dispatch$/\1/p' "$(linux_service_path)" | sed 's/^"\(.*\)"$/\1/; s/%%/%/g')"
 }
+unit_esc() { printf '%s' "$1" | sed 's/%/%%/g'; }   # % starts a specifier in a unit
+unit_arg() { case "$1" in *[!A-Za-z0-9_./:@+%-]*) printf '"%s"' "$(unit_esc "$1")" ;; *) unit_esc "$1" ;; esac; }   # one word of ExecStart, a space in it too
 
 linux_timer_install() {
+  local l env=""
+  while IFS= read -r l; do [ -z "$l" ] || env="$env
+Environment=\"$(unit_esc "$l")\""; done <<EOF_ENV
+$(sched_env)
+EOF_ENV
   mkdir -p "$(linux_unit_dir)"
-  cat > "$(linux_service_path)" <<UNIT
+  cat <<UNIT | put_whole "$(linux_service_path)" || die "cannot write $(linux_service_path)"
 [Unit]
 Description=Flarmony dispatch: headless runs, questions, drills, self-tests
 
 [Service]
 Type=oneshot
-ExecStart=/bin/bash $SELF dispatch
+ExecStart=/bin/bash $(unit_arg "$SELF") dispatch
 KillMode=process
-Environment=PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin
-StandardOutput=append:$STATE/dispatch.log
-StandardError=append:$STATE/dispatch.log
+Environment=$(unit_arg "PATH=/usr/local/bin:/usr/bin:/bin:$HOME/.local/bin")$env
+StandardOutput=append:$(unit_esc "$STATE")/dispatch.log
+StandardError=append:$(unit_esc "$STATE")/dispatch.log
 UNIT
-  cat > "$(linux_timer_path)" <<UNIT
+  cat <<UNIT | put_whole "$(linux_timer_path)" || die "cannot write $(linux_timer_path)"
 [Unit]
 Description=Flarmony dispatch every ${DISPATCH_SEC} s
 
@@ -44,7 +52,9 @@ UNIT
 }
 linux_timer_uninstall() {
   [ -f "$(linux_timer_path)" ] || return 0
-  linux_systemctl disable --now flarmony-dispatch.timer > /dev/null 2>&1
+  if ! linux_systemctl disable --now flarmony-dispatch.timer > /dev/null 2>&1 && linux_timer_active; then
+    die "systemctl --user did not stop flarmony-dispatch.timer: its files stay"
+  fi
   rm -f "$(linux_timer_path)" "$(linux_service_path)"
   linux_systemctl daemon-reload > /dev/null 2>&1
   return 0

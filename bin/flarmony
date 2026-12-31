@@ -11,14 +11,18 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.139
+VERSION=3.0.141
 # One locale whoever starts it: none, as the scheduler's own (launchd, cron, systemd) runs always had. A Turkish locale
 # writes 5,45 for 5.45 (the app then reads no number) and leaves "i" out of [a-z] (project folders were then not found by
 # their names). In a UTF-8 locale the Mac's awk, sed, tr and cut end at the first byte that is not UTF-8 (3.0.138: half a
 # letter in one question, and no answer in that project could be written from the app, while the dispatch job read the
 # same file). Text is bytes here and stays as it is; free text is shortened only with cut_text and ucut (lib/10-core.sh).
 # The caller's own locale is kept for the command of a heavy step (own_locale in lib/20-commands.sh: CocoaPods wants UTF-8).
-OWN_LANG="${LC_ALL:-${LANG:-}}"; OWN_CTYPE="${LC_ALL:-${LC_CTYPE:-}}"
+OWN_LOCALE=""
+for _v in LANG LC_ALL LC_CTYPE LC_MESSAGES LC_NUMERIC LC_COLLATE; do
+  [ -z "${!_v+x}" ] || OWN_LOCALE="$OWN_LOCALE$_v=${!_v}"$'\n'
+done
+unset _v
 unset LC_ALL LC_CTYPE LC_MESSAGES LANG
 export LC_NUMERIC=C LC_COLLATE=C
 
@@ -154,6 +158,8 @@ policy_load() {  # policy_load <file>
 }
 POLICY_KEYS="$(sed -n '/^# Policy defaults/,/^# ---- end of the policy defaults/s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ROOT/bin/flarmony" | tr '\n' ' ')"
 policy_load "$CONF_DIR/policy.conf"
+# there and unreadable: the owner's caps, hours and tools are not known, so no new task starts (3.0.141; tick, doctor)
+policy_unread() { [ -e "$CONF_DIR/policy.conf" ] && { [ ! -f "$CONF_DIR/policy.conf" ] || [ ! -r "$CONF_DIR/policy.conf" ]; }; }
 # The questions file follows the owner's name (3.0.68): Ada → ASK_ADA.md, the default Owner → ASK_OWNER.md.
 [ -n "$ASK_FILE" ] || ASK_FILE="ASK_$(printf '%s' "$OWNER_NAME" | LC_ALL=C tr -c 'A-Za-z0-9' '_' | LC_ALL=C tr '[:lower:]' '[:upper:]').md"
 
@@ -174,7 +180,7 @@ tz_settle
 # the PATH this has (the dispatch job's), never before it; plain folder names only
 if [ -f "$STATE/guard/path.extra" ]; then
   _px="$(head -n 1 "$STATE/guard/path.extra" 2> /dev/null)"
-  case "$_px" in ""|*[!A-Za-z0-9_./:@+-]*) ;; *) PATH="$PATH:$_px" ;; esac
+  case "$_px" in /*) PATH="$PATH:$_px" ;; esac   # (3.0.141: one with a space in it was left out without a word)
   unset _px
 fi
 

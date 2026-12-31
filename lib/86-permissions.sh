@@ -135,7 +135,7 @@ perm_grant() {  # perm_grant <project> <kind> <value>: into the project's settin
 }
 
 perms_tend() {  # perms_tend: new requests checked and asked, the owner's answers applied (dispatch, on the Mac)
-  local p id d t st k v why q a via ans
+  local p id d t st k v why q a at via ans
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
   for p in $(proj_names); do
     [ -f "$(perms_file "$p")" ] || continue
@@ -167,18 +167,21 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
           fi ;;
         asked-Q*)
           q="${st#asked-}"
-          # only the owner's answer: one recorded by Flarmony through the app or their chat
-          via="$(awk -v p="$p" -v q="$q" '$3 == "ASK-ANSWERED" && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
-              for (i = 4; i <= NF; i++) if ($i ~ /^via=/) v = substr($i, 5) } END { print v }' "$LOG" 2>/dev/null)"
+          # only the owner's answer: one recorded by Flarmony through the app or their chat, since it was last opened
+          via="$(awk -v p="$p" -v q="$q" '$3 ~ /^ASK-(ANSWERED|REOPENED|UNCLEAR)$/ && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
+              v = ""; for (i = 4; i <= NF; i++) if ($3 == "ASK-ANSWERED" && $i ~ /^via=/) v = substr($i, 5) " " substr($2, 3) } END { print v }' "$LOG" 2>/dev/null)"
+          at="${via#* }"; via="${via%% *}"
           case "$via" in app|chat) ;; *) continue ;; esac
           ans="$(awk -v q="$q" '/^## Q[0-9]+ /{c=($2==q)} c && /^\*\*Answer:\*\*/{sub(/^\*\*Answer:\*\*[ \t]*/,""); print; exit}' "$(reports_dir "$p")/$ASK_FILE" 2>/dev/null)"
+          [ -n "$ans" ] || continue   # open again, or its answer taken out
           # A or B as the app writes them ("A) Ver (kalıcı)…"), or the owner's own words; a no first ("Verme" begins
-          # like "Ver"); a condition or a question back ("ver ama …", "neden?") and anything else change nothing.
-          # 3.0.26: their own yes words too ("ok verdim", "tamam", "verdim"; Q36 waited on "ok verdim")
-          if printf '%s' "$ans" | grep -Eiq '(^|[^[:alnum:]])(ama|fakat|ancak|sadece|yaln(ı|i)z|şart(ı|i)yla|but|only|unless|provided)([^[:alnum:]]|$)|\?'; then ans=""
-          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*([Bb]([).:]|[[:space:]]|$)|[Vv]erme|[Vv]ermiyorum|[Hh]ay(ı|i)r|[Oo]lmaz|[Ii]stemiyorum|[Nn]o([[:space:].,!]|$)|[Dd]o not|[Dd]on.t|[Dd]eny|[Dd]enied|[Rr]efuse)'; then ans=no
-          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*([Aa]([).:]|[[:space:]]|$)|[Vv]er([[:space:].,!]|$)|[Vv]erdim|[Vv]erildi|[Ee]vet|[Oo]k([[:space:].,!]|ey|ay|$)|[Tt]amam|[Oo]nay|[Yy]es|[Gg]rant|[Aa]pprove|[Ss]ure)' \
-               && ! printf '%s' "$ans" | grep -Eiq 'verme|vermiyorum|hay(ı|i)r|olmaz|istemiyorum|do not|don.t|deny|denied|refuse'; then ans=yes
+          # like "Ver"); a condition or a question back ("ver ama …", "neden?") and anything else change nothing: the
+          # question is open again (3.0.140). 3.0.26: their own yes words too ("ok verdim", "tamam"; Q36 waited on "ok verdim")
+          ans="$(ask_fold "$ans")"
+          if printf '%s' "$ans" | grep -Eq '(^|[^a-z0-9])(ama|fakat|ancak|sadece|yalniz|yalnizca|sartiyla|eger|but|only|if|unless|provided)([^a-z0-9]|$)|\?'; then ans=""
+          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*(b([).:,]|[[:space:]]|$)|verme|vermiyorum|hayir|olmaz|istemiyorum|no([[:space:].,!]|$)|do not|don.t|deny|denied|refuse)'; then ans=no
+          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*(a([).:,]|[[:space:]]|$)|ver([[:space:].,!]|$)|verdim|verildi|evet|ok([[:space:].,!]|ey|ay|$)|tamam|onay|yes|grant|approve|sure)' \
+               && ! printf '%s' "$ans" | grep -Eq 'verme|vermiyorum|hayir|olmaz|istemiyorum|do not|don.t|deny|denied|refuse'; then ans=yes
           else ans=""; fi
           case "$ans" in
             no)
@@ -191,6 +194,7 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
               perm_has "$p" "$k" "$v" || perm_grant "$p" "$k" "$v" || continue   # not in the settings: not granted yet
               perm_state "$p" "$id" granted "$OWNER_NAME: $(tl verildi granted) ($q)" || continue
               log_ev PERMISSION-GRANTED "project=$p p=$id kind=$k via=$via q=$q" ;;
+            *) [ $(( $(now) - at )) -ge 86400 ] || ask_unclear "$p" "$q" "A / B" ;;   # an old one was settled another way
           esac ;;
       esac
     done <<EOF_PT

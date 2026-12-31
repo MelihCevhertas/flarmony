@@ -38,6 +38,7 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
   if [ -f "$d/current" ]; then   # it ended without telling (the Mac slept through it)
     if [ -n "$id" ]; then appraise_ended "$id" lost "$cp"; else rm -f "$d/current"; fi
   fi
+  appraise_taken_tend
   pappraise_sched_tend   # a project whose interval came round, at night (3.0.74)
   nx="$(appraise_next)"
   if [ -n "$nx" ] && motor_held codex; then   # Codex's limit: it waits, said once for each limit (3.0.139)
@@ -49,8 +50,20 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
   fi
   case "$nx" in
     "") return 0 ;;
-    *) pappraise_start "$nx" ;;
+    *) pappraise_start "$nx"; rm -f "$d/$nx/request.taken" ;;
   esac
+}
+appraise_taken_tend() {  # a request is taken as <request>.taken while its run is made ready (a minute: the copy, what the
+  # machine prints) and gone after it. One that is still there was left by a dispatch that died in between (the machine
+  # went to sleep, a power cut): it is asked for again, once (3.0.140: it was lost without a word)
+  local d f q n
+  d="$(appraise_dir)"
+  for f in "$STATE/appraise.request.taken" "$d"/*/request.taken; do
+    [ -f "$f" ] || continue
+    q="${f%.taken}"; n="$(kv_get "$f" again)"
+    if [ -n "$n" ] || [ -f "$q" ]; then log_ev APPRAISE-FAILED "id=$(clean "$(kv_get "$f" id)") reason=interrupted"; rm -f "$f"; continue; fi
+    kv_set "$f" again 1; mv "$f" "$q"
+  done
 }
 
 appraise_pf() { [ -z "${1:-}" ] || printf ' project=%s' "$1"; }   # the project= field of a project's appraisal
@@ -97,11 +110,12 @@ appraise_again() {  # appraise_again <id> <project or "">: its request once more
   [ "$(kv_get "$d/current" id 2> /dev/null)" = "$1" ] || return 1
   [ -z "$2" ] || q="$d/$2/request"
   [ -n "$q" ] && [ ! -f "$q" ] || return 1
-  printf 'id=%s\nmodel=%s\nafter=%s\nvia=%s\n' "$1" "$(kv_get "$d/current" model)" "$(kv_get "$d/current" after)" "$(kv_get "$d/current" via)" > "$q.tmp" && mv "$q.tmp" "$q"
+  printf 'id=%s\nmodel=%s\nafter=%s\nvia=%s\n' "$1" "$(kv_get "$d/current" model)" "$(kv_get "$d/current" after)" "$(kv_get "$d/current" via)" > "$q.tmp" || return 1
+  mv "$q.tmp" "$q"
 }
 appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: its score into the log (and into the
   # project's record, 3.0.74), the temporary copy gone
-  local id="$1" rc="$2" p="${3:-}" d f s h r="" tmp
+  local id="$1" rc="$2" p="${3:-}" d f s h r=""
   d="$(appraise_dir)"
   if [ -z "$p" ] && [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ]; then p="$(kv_get "$d/current" project 2>/dev/null)"; fi
   case "$p" in *[!A-Za-z0-9_-]*) p="" ;; esac
@@ -115,11 +129,14 @@ appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: 
   elif [ -n "$s" ]; then log_ev APPRAISE-END "id=$id$(appraise_pf "$p") score=$s$( [ -z "$h" ] || printf ' high=%s' "$h")"
   else r="$( [ -s "$f" ] && echo no-score || echo "rc-$rc")"; log_ev APPRAISE-FAILED "id=$id$(appraise_pf "$p") reason=$(clean "$r")"; fi
   [ -z "$p" ] || [ "$r" = limit ] || pappraise_record "$p" "$id" "$s" "$h" "$r"
-  if [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ]; then
-    tmp="$(kv_get "$d/current" dir)"
-    case "$tmp" in */flarmony-appraise.*) rm -rf "$tmp" ;; esac
-    rm -f "$d/current"
-  fi
+  appraise_clean "$id"
+}
+appraise_clean() {  # appraise_clean <id>: its temporary copy and "current" gone
+  local d tmp; d="$(appraise_dir)"
+  [ "$(kv_get "$d/current" id 2>/dev/null)" = "$1" ] || return 0
+  tmp="$(kv_get "$d/current" dir)"
+  case "$tmp" in */flarmony-appraise.*) rm -rf "$tmp" ;; esac
+  rm -f "$d/current"
 }
 cmd_appraise_ended() {  # _appraise-ended <id> <exit status> [project]
   case "${1:-}" in ""|*[!A-Za-z0-9_-]*) die "usage: flarmony _appraise-ended <id> <exit status> [project]" ;; esac
