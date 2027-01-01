@@ -215,7 +215,8 @@ Reviewer (also from a cloud session through bin/flarmony-mnt):
                                          to next_prompt.md when the executor is free and the last task ended well)
   asks [project]                         open questions in <reports>/ASK_<OWNER>.md (policy.conf ASK_FILE)
   asks full [project]                    open and replied questions with every field (app)
-  asks answer <project> <Qn> <text>      the owner's answer (app; not from a mounted view): the question becomes "replied"
+  asks answer [--was open|replied] <project> <Qn> <text>  the owner's answer (app; not from a mounted view): the question
+                                         becomes "replied" (--was: only while it is still in that state)
   asks confirm|reopen <project> <Qn>     an answer that did not come through Flarmony: the owner decided it (confirm),
                                          or a run did and the question opens again (reopen); the owner's only
   reviewer start <project>               a scheduled run's id ("LW Reviewer - 3 - 14.11.2026") and the next run's name
@@ -234,8 +235,9 @@ Reviewer (also from a cloud session through bin/flarmony-mnt):
                                          step or not, what each can be; each project's executor, reviewer, auditor
   limit [clear]                          Claude's usage-limit hold: HELD|until|message or FREE; clear lifts it
   msg add <project> <text>               the owner's message to the reviewer (app): <reports>/INBOX.md, then reviewer fire
+  msg read <project> <Mn>…               the reviewer takes a message in: open → read (3.0.143)
   msg reply <project> <Mn> < text        the reviewer's reply to that message (stdin), state answered (3.0.66)
-  msg answers <project> <Mn> <Qn> <text> the reviewer records what the owner decided in that message as the answer
+  msg answers <project> <Mn> <Qn> <text> the reviewer records the owner's words in that message (copied) as the answer
                                          to an open question (the message must have come through Flarmony)
   msg list <project>                     the messages: M|project|id|time|state|owner|reply
 

@@ -5,6 +5,7 @@ import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
 import 'package:flarmony_desktop/src/model.dart';
 import 'package:flarmony_desktop/src/timeline.dart';
+import 'package:flarmony_desktop/src/timeline_data.dart';
 import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -111,6 +112,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.beeps, 1);
     expect(m.timelineFilter.isHidden('u:five') && !m.timelineFilter.isHidden('u:week'), isTrue);
+  });
+
+  uiTest('3.0.143: a read that failed keeps the last chart; a range picked meanwhile is the one shown', (tester) async {
+    final cli = FakeCli(two());
+    final m = await timeline(tester, cli);
+    cli.answers['timeline'] = const CliResult(1, 'wsl: cannot start');
+    await m.loadTimeline();
+    await tester.pumpAndSettle();
+    expect(m.timelineFailed, isTrue);
+    expect(find.byKey(const Key('timeline-failed')), findsOneWidget);
+    expect(stat('10 min'), findsOneWidget);
+    cli.answers['timeline'] = const CliResult(0, out);
+    final before = cli.count('timeline');
+    final first = m.loadTimeline();
+    m.setTimelineHours(24);
+    await first;
+    await tester.pumpAndSettle();
+    expect(m.timelineFailed, isFalse);
+    expect(cli.calls.where((c) => c.first == 'timeline').skip(before).map((c) => c.last), ['12', '24']);
+  });
+
+  test('3.0.143: no projects yet, a clock set back, a reading with a hole, the only lane left is hidden', () {
+    final d = TimelineData.parse('tl|100|1000\nT|gamma|G1|200|300|done\nL|gamma|G1|build|900|400\nU|500||12\nU|600|x|\n');
+    expect(d.of('T').single.project, 'gamma');
+    expect(d.heavySeconds, 0);
+    expect(d.limits.map((l) => (l.five, l.week)), [(null, 12.0)]);
+    expect(TimelineData.parse('error').loaded, isFalse);
+    final f = TimelineFilter({'p:delta', 'k:heavy'});
+    expect(f.within(['gamma', 'delta']).hidden, {'p:delta', 'k:heavy'});
+    expect(f.within(['delta']).hidden, {'k:heavy'});
+    expect(f.within(['delta']).hiddenCount(['delta']), 1);
   });
 
   test('the time axis: at most eight round marks on the clock, inside the range', () {

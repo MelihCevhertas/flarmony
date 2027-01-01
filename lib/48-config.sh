@@ -40,6 +40,7 @@ config_errors() {  # config_errors [policy.conf] [projects.conf]
       k == "EXECUTOR_DEFAULT" && v != "claude" && v != "codex" && v != "agy" { printf "ERROR policy.conf:%d EXECUTOR_DEFAULT must be claude, codex or agy\n", FNR }
       k == "REVIEWER_DEFAULT" && v != "claude" && v != "codex" { printf "ERROR policy.conf:%d REVIEWER_DEFAULT must be claude or codex\n", FNR }
       k == "MAC_APP" && v != "swift" && v != "flutter" { printf "ERROR policy.conf:%d MAC_APP must be swift or flutter\n", FNR }
+      (k == "CODEX_READ_FREE_5H" || k == "CODEX_READ_FREE_WEEK" || k == "CODEX_AUDIT_FREE") && v + 0 > 100 { printf "ERROR policy.conf:%d %s must be 0 to 100 (percent)\n", FNR, k }
       k == "AUDIT_PCT" && (v + 0 < 1 || v + 0 > 100) { printf "ERROR policy.conf:%d AUDIT_PCT must be 1 to 100 (percent)\n", FNR }
     ' "$pf"
   fi

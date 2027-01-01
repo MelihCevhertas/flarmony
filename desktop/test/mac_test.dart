@@ -8,6 +8,7 @@ import 'package:flarmony_desktop/src/mac.dart';
 import 'package:flarmony_desktop/src/menu.dart';
 import 'package:flarmony_desktop/src/prefs.dart';
 import 'package:flarmony_desktop/src/presence.dart';
+import 'package:flarmony_desktop/src/records.dart';
 import 'package:flarmony_desktop/src/settings_page.dart';
 import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter_test/flutter_test.dart';

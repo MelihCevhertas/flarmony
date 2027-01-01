@@ -3,6 +3,40 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.143 — 1 January 2027
+Plan: the hunt for defects goes on: headless runs, sessions, the reviewer's files, the queue, the questions page and the timeline.
+- Questions: an answer that is written and not sent stays when its card leaves the page; the box is closed while it is sent; a
+  card that is out of date does not write over an answer given elsewhere (`asks answer --was`). A new answer replaces the whole
+  of the old one. Two questions with one number are never both answered. An answer whose author is not known does not start the
+  work that waits for it, and the page asks who decided. Bold or Turkish risk words, short headings, options with an empty line
+  between them and a pipe in a text are read as they are meant.
+- Messages: a run cannot write one in the owner's name. `msg answers` takes only words that stand in the message, or the one
+  option whose letter it names. New `msg read`: the reviewer takes a message in under the inbox's lock.
+- Stop means stopped: a run that does not end is killed with all it started a minute later; `halt` does not count it as stopped
+  before that, and no audit, second opinion or appraisal starts meanwhile. A process id that another program has now is not a run.
+- The queue: `# depends:` ids in Markdown, with a Windows line end, or in a circle are seen; a second try under the same id
+  waits for its own review; ids such as `MY-APP12` count on; a log that cannot be read is not "no task today"; a disk without hard
+  links works; a P1 that waits in the queue counts when a slot is free.
+- Limits and the network: a report that speaks of a limit is no limit, a local server that is down is no outage, and "Start now"
+  lifts only its own tool's hold.
+- File locks: two writers could be in at once, a few times in a thousand under load (since 3.0.141: a lock made right after
+  another was given back was moved away as the old one).
+- A run does not start when its record or its prompt cannot be written. One whose end was cut off is closed.
+- Sessions: a stale session file never points at another project's Claude; a restart asked for with no session running is
+  refused; the window knows this install's folders.
+- The timeline keeps its last chart when a read fails, shows waits that were given up and locks that were taken over, and its days
+  stay right across a clock change. The app's settings file is written whole.
+
+## 3.0.142 — 31 December 2026
+Plan: what is left of Codex's limits is the owner's.
+- Since December 2026 ChatGPT and Codex draw on one allowance, so a long Codex reading that Flarmony starts by itself can
+  leave its owner without either. Before it starts one, Flarmony now asks Codex what is left (`codex app-server`,
+  `account/rateLimits/read`; it uses nothing up): a project's appraisal needs 70% of the 5-hour and 50% of the weekly limit
+  free, a task's audit 20% of both (`CODEX_READ_FREE_5H`, `CODEX_READ_FREE_WEEK`, `CODEX_AUDIT_FREE`; 0 never asks). Without
+  room the work waits, says so once with the percentages (`APPRAISE-WAIT reason=room`, `AUDIT-WAIT`) and looks again every
+  half hour. When Codex does not say, one appraisal in 5 hours. A project whose executor or reviewer is Codex is not held.
+- What Flarmony renamed out of the way is cleared by its exact pattern, never another file with ".gone." in its name.
+
 ## 3.0.141 — 31 December 2026
 Plan: the first part of a hunt for defects through all of the code: the core (locks, tasks, projects, the dispatch job).
 - A second answer from a chat no longer fails: a chat that may not delete on this machine could not give its lock back. Nor

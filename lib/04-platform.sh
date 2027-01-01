@@ -114,6 +114,11 @@ cmd_awake() {
 }
 
 # a Terminal window with an executor session (macOS; WSL: Windows Terminal, W1; on Linux it is started by hand)
+plat_can_open() { [ -n "${FLARMONY_OPEN:-}" ] || [ "$(plat_os)" = macos ] || plat_wsl; }   # a terminal window can be opened here
+plat_pid_cwd() {  # plat_pid_cwd <pid>: the folder that process works in, or nothing when it cannot be told
+  if [ -e "/proc/$1/cwd" ]; then readlink "/proc/$1/cwd" 2> /dev/null
+  else "${FLARMONY_LSOF:-/usr/sbin/lsof}" -a -p "$1" -d cwd -Fn 2> /dev/null | sed -n 's/^n//p' | head -n 1; fi
+}
 plat_open_terminal() {
   if [ -n "${FLARMONY_OPEN:-}" ] || [ "$(plat_os)" = macos ]; then mac_open "$1"
   elif plat_wsl; then wsl_open "$1"

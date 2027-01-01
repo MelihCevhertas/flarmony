@@ -255,20 +255,20 @@ How much of the weekly Claude limit this project may use at most (an estimated s
 When it reaches it, only priority (P1) tasks start and the reviewer writes no new work. It goes on by itself when the week resets.''').trim();
 
 String get timelineInfo => L('''
-Her proje bir şerit. Dolu çubuklar görevlerdir (projenin renginde); soluk olanlar yarım kalmıştır.
+Her proje bir şerit. Dolu çubuklar görevlerdir (projenin renginde); soluk olanlar yarım kalmış ya da sıraya geri dönmüştür.
 
 Çubuğun ortasındaki ince turuncu çizgi ağır adım (emülatör, build, test), ince gri çizgi o adım için sırada bekleme.
 
-◆ reviewer turu: bulutta çalışan reviewer işi planladı. ▲ turuncu: görev yarım kaldı ve sıra reviewer'ı bekledi; ▲ kırmızı: Claude limiti doldu.
+◆ reviewer turu: reviewer bitenlere baktı, işi planladı. ▲ turuncu: görev yarım kaldı ya da sıra reviewer'ı bekledi; ▲ kırmızı: projenin kullandığı yapay zekânın limiti doldu.
 
 Alttaki çizgi Claude limitlerinin seyri (Flarmony 5 dakikada bir okur).
 
 Açıklamalarda bir öğeye tıklayınca o öğe gizlenir, bir daha tıklayınca geri gelir; ⌥ ile tıklayınca yalnız o kalır. En az bir proje açık kalır. Gizlenen projeler üstteki sayılara da girmez. Seçim bu Mac'te saklanır.''', '''
-Each project is a lane. Solid bars are tasks (in the project's colour); faded ones were left unfinished.
+Each project is a lane. Solid bars are tasks (in the project's colour); faded ones were left unfinished or went back to the queue.
 
 The thin orange line in the middle of a bar is a heavy step (emulator, build, test), the thin grey line waiting in line for that step.
 
-◆ reviewer run: the reviewer in the cloud planned the work. ▲ orange: a task was left unfinished and the queue waited for the reviewer; ▲ red: the Claude limit was used up.
+◆ reviewer run: the reviewer looked at what ended and planned the work. ▲ orange: a task was left unfinished or the queue waited for the reviewer; ▲ red: the limit of the AI the project uses was used up.
 
 The line below is how the Claude limits went (Flarmony reads them every 5 minutes).
 

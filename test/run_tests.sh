@@ -66,6 +66,9 @@ ASK_WINDOWS=""
 ASK_DEFAULT_HOURS=24
 DRILL_MONTHLY=off
 AUDIT_AI=off
+CODEX_READ_FREE_5H=0
+CODEX_READ_FREE_WEEK=0
+CODEX_AUDIT_FREE=0
 APP_UPDATE=off
 AUTO_SETUP=off
 CODEX_READ_SCOPE=off
@@ -1122,12 +1125,12 @@ printf '#!/bin/bash\necho "$*" >> "%s/open.log"\n' "$T" > "$T/fake-open"; chmod 
 start_fake_session() {  # start_fake_session ours|not: a fake claude whose parent is (or is not) the recorded wrapper
   local cpid
   if [ "$1" = ours ]; then
-    ( "$T/bin/claude" & echo $! > "$T/claude.pid"; wait ) &
+    ( cd "$HOME/lw" || exit; "$T/bin/claude" & echo $! > "$T/claude.pid"; wait ) &
     WRAP=$!
     sleep 0.3
     cs _session-start letswork "$WRAP" > /dev/null
   else
-    "$T/bin/claude" & echo $! > "$T/claude.pid"
+    ( cd "$HOME/lw" && exec "$T/bin/claude" ) & echo $! > "$T/claude.pid"
   fi
   cpid="$(cat "$T/claude.pid")"
   printf '{"sessionId":"s","pid":%s,"procStart":"y","acquiredAt":1}\n' "$cpid" > "$HOME/lw/.claude/scheduled_tasks.lock"
@@ -1813,7 +1816,7 @@ printf 'x t=%s REVIEW-OUTCOME project=gamma task=G6 result=accepted run=3\n' "$(
 check "an acceptance in the rotated lines (events.log.old) counts too" 0 '^TAKE ' cs tick gamma --dispatch
 check "… it is G7"                                          0 '^# Task G7' cat "$GR/next_prompt.md"
 rm -f "$GR/next_prompt.md" "$GR/task_G5.md" "$GR/REVIEWED" "$LOGF.old"; rm -rf "$GR/queue"
-printf 'G1\n' > "$GR/REVIEWED"; old_touch "$GR/REVIEWED"; mkdir -p "$GR/queue"
+sleep 1; printf 'G1\n' > "$GR/REVIEWED"; sleep 1; mkdir -p "$GR/queue"   # looked at after G1 ended (3.0.143), before G11 did
 printf '# Task G11 — blocked, not reviewed yet\n\nStatus: blocked\n' > "$GR/task_G11.md"
 printf '# Task G12 — needs G13\n# depends: G13\nbody\n# end of prompt\n' > "$GR/queue/10_G12.md"
 printf '# Task G13 — needs G11\n# depends: G11\nbody\n# end of prompt\n' > "$GR/queue/20_G13.md"
@@ -6881,6 +6884,13 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.141: what the hunt found in the core: locks, tasks, projects, the dispatch job (test/t141.sh)
 # shellcheck source=/dev/null
 . "$ROOT/test/t141.sh"
+# 3.0.142: Codex's limits are the owner's (test/t142.sh)
+# shellcheck source=/dev/null
+. "$ROOT/test/t142.sh"
+# 3.0.143: the hunt's findings in the runs, the sessions, the queue, the questions, the messages and the timeline
+# shellcheck source=/dev/null
+. "$ROOT/test/t143.sh"
+
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \
   "$ROOT/agents" "$ROOT/skills" "$ROOT/tools" "$ROOT/rollout/CLAUDE_block.md" "$ROOT/rollout/reviewer_scheduled_prompt.md" \

@@ -295,6 +295,7 @@ audit_ended() {  # audit_ended <project> <task>: the AI's rating into the log; i
   case "$r" in good|ok|bad) log_ev RATING "project=$p task=$t rating=$r by=$a" ;; esac
   [ "$r" = bad ] && audit_ask "$p" "$t" "$a"
   rm -f "$STATE/audit/current"
+  [ "$a" != codex ] || codex_limit_used
 }
 cmd_audit_ended() {  # _audit-ended <project> <task>
   need_proj "${1:-}"; [ -n "${2:-}" ] || die "usage: flarmony _audit-ended <project> <task>"
@@ -394,6 +395,7 @@ audit_tend() {  # dispatch, on the Mac: the week's picks, the owner's answers, t
   audit_migrate; audit_pick_tend; audit_answers_tend; audit_models_tend
   local a cur pid p t s rd at
   [ "$AUDIT_AI" = on ] || return 0
+  halted && return 0; net_held && return 0   # nothing new starts (3.0.143); the picks stay queued
   cur="$STATE/audit/current"; pid="$(kv_get "$cur" pid 2>/dev/null)"
   if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then return 0; fi
   if [ -f "$cur" ]; then   # one that ended without telling (stopped, the Mac slept through it): ended now
@@ -411,6 +413,12 @@ audit_tend() {  # dispatch, on the Mac: the week's picks, the owner's answers, t
       at="$(awk -v p="$p" -v t="$t" '$3 == "AUDIT-PICK" && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " task=" t " ") { a = substr($2, 3) } END { print a }' "$LOG" 2>/dev/null)"
       is_num "$at" && [ $(( $(now) - at )) -lt $(( AUDIT_OZET_WAIT_MIN * 60 )) ] && continue
     fi
+    # the rest of Codex's limits is the owner's (3.0.142): the pick stays queued, said once for each wait
+    if [ "$a" = codex ] && ! codex_audit_room; then
+      codex_room_said "$STATE/audit/room_wait" || log_ev AUDIT-WAIT "project=$p task=$t auditor=codex reason=room $CR_WHY"
+      continue
+    fi
+    [ "$a" != codex ] || { rm -f "$STATE/audit/room_wait"; codex_limit_used; }
     audit_start "$a" "$p" "$t"
     return 0
   done <<EOF_AUDIT

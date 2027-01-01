@@ -80,9 +80,19 @@ class _TimelinePageState extends State<TimelinePage> {
             const SizedBox(height: 12),
             if (lanes.isEmpty)
               Text(L('Kayıtlı proje yok.', 'No project registered.'), style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)))
+            else if (!d.loaded && model.timelineFailed)
+              Text(L('Zaman çizgisi okunamadı; bir dakika içinde yeniden denenir.', 'The timeline could not be read; it is tried again within a minute.'),
+                  key: const Key('timeline-failed'), style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)))
             else if (!d.loaded)
               const Align(alignment: Alignment.centerLeft, child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
             else ...[
+              if (model.timelineFailed)
+                Padding(
+                  key: const Key('timeline-failed'),
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(L('Son okuma başarısız oldu; bundan önce okunan gösteriliyor.', 'The last read failed; what was read before it is shown.'),
+                      style: TextStyle(fontSize: Fonts.callout, color: Look.orange(context))),
+                ),
               LanesChart(model: model, data: f.chart(d, lanes), lanes: f.lanes(lanes)),
               const SizedBox(height: 12),
               TimelineLegend(model: model),
@@ -159,7 +169,9 @@ List<int> timeTicks(int from, int to) {
     final e = t.millisecondsSinceEpoch ~/ 1000;
     if (e > to) break;
     if (e >= from) out.add(e);
-    t = t.add(Duration(minutes: step));
+    // by the clock, not by hours passed (3.0.143: after the day a clock change makes 23 hours, midnight was "01:00")
+    final next = DateTime(t.year, t.month, t.day, t.hour, t.minute + step);
+    t = next.isAfter(t) ? next : t.add(Duration(minutes: step));
   }
   return out;
 }
@@ -188,7 +200,8 @@ class ChartLook {
   final Color grid, now, wait, review, stop, limit, week, limitRule;
 }
 
-TextPainter _text(String s, TextStyle style) => TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr)..layout();
+TextPainter _text(String s, TextStyle style, {double max = double.infinity}) =>
+    TextPainter(text: TextSpan(text: s, style: style), textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…')..layout(maxWidth: max);
 
 void _dashed(Canvas canvas, Offset a, Offset b, Paint p) {
   final len = (b - a).distance;
@@ -244,9 +257,10 @@ class LanesPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (lanes.isEmpty) return;
+    final nameMax = size.width / 4; // a very long name is cut, the chart keeps its room
     var labelW = 0.0;
     for (final l in lanes) {
-      labelW = math.max(labelW, _text(l, look.label).width);
+      labelW = math.max(labelW, _text(l, look.label, max: nameMax).width);
     }
     labelW += 8;
     final plot = Rect.fromLTRB(labelW, 0, size.width, size.height - 22);
@@ -256,7 +270,7 @@ class LanesPainter extends CustomPainter {
     double cy(String p) => plot.top + band * (lanes.indexOf(p) + 0.5);
     _timeAxis(canvas, plot, size.width, data.from, data.to, look);
     for (var i = 0; i < lanes.length; i++) {
-      final tp = _text(lanes[i], look.label);
+      final tp = _text(lanes[i], look.label, max: nameMax);
       tp.paint(canvas, Offset(labelW - 6 - tp.width, plot.top + band * (i + 0.5) - tp.height / 2));
     }
     Rect bar(TLItem i, double ratio) {
@@ -360,14 +374,21 @@ class LimitsPainter extends CustomPainter {
       tp.paint(canvas, Offset(plot.right + 6, y(v) - tp.height / 2));
     }
     _timeAxis(canvas, plot, plot.right, data.from, data.to, look);
-    void line(double Function(TLLimit u) value, Color color) {
-      final l = data.limits;
-      if (l.length < 2) return;
-      final p = Path()..moveTo(x(l.first.time), y(value(l.first)));
+    void line(double? Function(TLLimit u) value, Color color) {
+      final l = [
+        for (final u in data.limits)
+          if (value(u) != null) (u.time, value(u)!),
+      ];
+      if (l.isEmpty) return;
+      if (l.length == 1) {
+        canvas.drawCircle(Offset(x(l.first.$1), y(l.first.$2)), 3, Paint()..color = color); // the first reading (3.0.143)
+        return;
+      }
+      final p = Path()..moveTo(x(l.first.$1), y(l.first.$2));
       for (var i = 1; i < l.length; i++) {
         p
-          ..lineTo(x(l[i].time), y(value(l[i - 1]))) // stepEnd: the value holds until the next reading
-          ..lineTo(x(l[i].time), y(value(l[i])));
+          ..lineTo(x(l[i].$1), y(l[i - 1].$2)) // stepEnd: the value holds until the next reading
+          ..lineTo(x(l[i].$1), y(l[i].$2));
       }
       canvas.drawPath(
           p,
@@ -511,11 +532,11 @@ class TimelineLegend extends StatelessWidget {
     return Wrap(key: const Key('timeline-legend'), spacing: 14, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
       for (final p in model.projects)
         LegendToggle(model: model, entry: TimelineFilter.project(p.name), group: projects, keepOne: true, color: model.quotaColor(p.name), text: p.name),
-      LegendToggle(model: model, entry: k[0], group: k, color: tint(Look.grayRgb, 0.5), text: L('soluk: yarım kalan görev', 'faded: task left unfinished')),
+      LegendToggle(model: model, entry: k[0], group: k, color: tint(Look.grayRgb, 0.5), text: L('soluk: yarım kalan ya da sıraya dönen görev', 'faded: task left unfinished or back in the queue')),
       LegendToggle(model: model, entry: k[1], group: k, color: Look.amber, text: L('ağır adım', 'heavy step'), thin: true),
       LegendToggle(model: model, entry: k[2], group: k, color: tint(Look.grayRgb, 0.6), text: L('ağır adım beklemesi', 'heavy step waiting'), thin: true),
       LegendToggle(model: model, entry: k[3], group: k, color: Look.primaryAt(context, 0.7), text: L('reviewer turu', 'reviewer run'), symbol: 'diamond'),
-      LegendToggle(model: model, entry: k[4], group: k, color: Look.orange(context), text: L('sıra durdu', 'queue stopped'), symbol: 'triangle'),
+      LegendToggle(model: model, entry: k[4], group: k, color: Look.orange(context), text: L('yarım kaldı ya da sıra durdu', 'left unfinished or queue stopped'), symbol: 'triangle'),
       LegendToggle(model: model, entry: k[5], group: k, color: Look.red(context), text: L('limit doldu', 'limit reached'), symbol: 'triangle'),
       if (n > 0)
         InkWell(

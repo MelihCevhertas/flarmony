@@ -103,7 +103,7 @@ queue_gc() {
     [ "$x" = 1 ] || continue
     if mv "$QUEUE/$p" "$QUEUE/.gc.$p.$$" 2>/dev/null; then
       rm -f "$QUEUE/.gc.$p.$$"
-      log_ev WAIT-ABANDONED "project=$p task=$task step=$step waited=$(( touched - since ))"
+      log_ev WAIT-ABANDONED "project=$p task=$task step=$step waited=$(( touched - since )) until=$touched"
     fi
   done
 }

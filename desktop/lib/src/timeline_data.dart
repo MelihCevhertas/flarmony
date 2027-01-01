@@ -27,8 +27,8 @@ class TLLimit {
   const TLLimit(this.id, this.time, this.five, this.week);
   final int id;
   final int time;
-  final double five;
-  final double week;
+  final double? five; // null: not in that reading
+  final double? week;
 }
 
 class TimelineData {
@@ -54,11 +54,14 @@ class TimelineData {
   int get waitSeconds => of('W').fold(0, (a, i) => a + (i.end - i.start));
   int get reviewerRuns => of('V').length;
 
-  static TimelineData parse(String out, List<String> lanes) {
-    final d = TimelineData(loaded: true);
+  /// `loaded` only with its first line ("tl|from|to"): an error is not an empty timeline (3.0.143). Every project's
+  /// records stay; the filter takes the ones that have a lane.
+  static TimelineData parse(String out) {
+    final d = TimelineData();
     var n = 0;
     int? date(String s) => int.tryParse(s);
     int later(int a, int b) => a > b ? a : b;
+    int end(int? e, int s) => later(e ?? d.to, later(s, d.from)); // never before its start (the clock was set back)
     for (final f in records(out)) {
       n += 1;
       final kind = at(f, 0);
@@ -66,22 +69,23 @@ class TimelineData {
         final a = date(at(f, 1)), b = date(at(f, 2));
         if (a != null) d.from = a;
         if (b != null) d.to = b;
+        d.loaded = a != null && b != null;
         continue;
       }
       if (kind == 'U') {
         final t = date(at(f, 1));
-        if (t != null) d.limits.add(TLLimit(n, t, numOf(at(f, 2)) ?? 0, numOf(at(f, 3)) ?? 0));
+        final u5 = numOf(at(f, 2)), u7 = numOf(at(f, 3));
+        if (t != null && (u5 != null || u7 != null)) d.limits.add(TLLimit(n, t, u5, u7));
         continue;
       }
       final project = at(f, 1);
-      if (!lanes.contains(project)) continue;
       switch (kind) {
         case 'T':
           final s = date(at(f, 3));
           if (s == null) continue;
           final e = date(at(f, 4));
           d.items.add(TLItem(
-              id: n, kind: 'T', project: project, label: at(f, 2), start: later(s, d.from), end: e ?? d.to, open: e == null, status: at(f, 5)));
+              id: n, kind: 'T', project: project, label: at(f, 2), start: later(s, d.from), end: end(e, s), open: e == null, status: at(f, 5)));
         case 'L' || 'W':
           final s = date(at(f, 4));
           if (s == null) continue;
@@ -92,7 +96,7 @@ class TimelineData {
               project: project,
               label: '${at(f, 2)} · ${at(f, 3)}',
               start: later(s, d.from),
-              end: e ?? d.to,
+              end: end(e, s),
               open: e == null,
               status: ''));
         case 'V':
@@ -100,7 +104,7 @@ class TimelineData {
           if (s == null) continue;
           final e = date(at(f, 3));
           d.items.add(TLItem(
-              id: n, kind: 'V', project: project, label: 'reviewer', start: later(s, d.from), end: e ?? d.to, open: e == null, status: ''));
+              id: n, kind: 'V', project: project, label: 'reviewer', start: later(s, d.from), end: end(e, s), open: e == null, status: ''));
         case 'M':
           final t = date(at(f, 2));
           if (t == null) continue;
@@ -134,6 +138,12 @@ class TimelineFilter {
       };
 
   bool isHidden(String key) => hidden.contains(key);
+
+  /// The same without its projects when they are all hidden (the one that was shown is gone, 3.0.143): the chart, its
+  /// numbers and the legend then say the same.
+  TimelineFilter within(List<String> all) => all.isEmpty || all.any((p) => !hidden.contains(project(p)))
+      ? this
+      : TimelineFilter(hidden.where((k) => !k.startsWith('p:')).toSet());
 
   /// The lanes left; all of them when none would be (a project hidden here may have been removed since).
   List<String> lanes(List<String> all) {

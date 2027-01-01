@@ -105,12 +105,14 @@ mkdir_excl() {  # mkdir_excl <folder> [<file>]: 0 when this process made <folder
 lock_rm() {  # lock_rm <lock folder>: gone. Where this view may not delete (a chat that sees the machine's folders mounted),
   # it is renamed out of the way, <lock>.gone.<n>, for the dispatch to clear (gone_tend). 3.0.141: the lock stayed, so
   # the second answer such a chat wrote in one project failed after 20 s
-  rm -rf "$1" 2> /dev/null
+  # Only what could not be removed is renamed (3.0.143: a lock that another writer made right after the removal was moved
+  # away as if it were the old one, and two wrote at once)
+  rm -rf "$1" 2> /dev/null && return 0
   [ -d "$1" ] || return 0
   mv "$1" "$1.gone.$$.$RANDOM" 2> /dev/null
 }
 file_gone() {  # file_gone <file>: removed, or renamed out of the way as lock_rm does; 1 when it is still there
-  rm -f "$1" 2> /dev/null
+  rm -f "$1" 2> /dev/null && return 0   # (as in lock_rm)
   [ -e "$1" ] || return 0
   mv "$1" "$1.gone.$$.$RANDOM" 2> /dev/null
 }

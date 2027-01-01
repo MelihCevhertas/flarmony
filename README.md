@@ -189,6 +189,8 @@ data, never run. A few:
 | `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: a local estimate |
 | `REVIEWER_SKIP_EMPTY` | `on` | a reviewer turn with nothing to do starts no Claude session |
 | `AUDIT_PCT` | `5` | the share of a project's accepted tasks its auditor rates, unless the project sets its own |
+| `CODEX_READ_FREE_5H`, `CODEX_READ_FREE_WEEK` | `70`, `50` | Codex appraises a project only while this much of its 5-hour and weekly limits is free, percent; the rest stays yours |
+| `CODEX_AUDIT_FREE` | `20` | Codex rates a task only while this much of both its limits is free |
 
 `flarmony config check` validates the file. Projects are in `projects.conf` (also untracked), written by
 `flarmony project add`; a project's priority (1 first, 2 normal, 3 last) is set on the app's settings page, or with

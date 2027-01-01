@@ -48,6 +48,16 @@ void main() {
     Lang.pick = null;
   });
 
+  test("Codex's limits are the owner's: what waits says how much is used (3.0.142)", () {
+    final audit = word('AUDIT-WAIT project=gamma task=L1 auditor=codex reason=room five=10 week=86 until=1796100000');
+    expect(audit.text, 'The Codex audit waits: what is left of its limit is yours (10% of the 5 hours used, 86% of the week used)');
+    expect(audit.tone, Tone.calm);
+    final read = word('APPRAISE-WAIT id=x project=gamma reason=room five=- week=- until=1796100000');
+    expect(read.text, 'The Codex reading waits: what is left of its limit is yours (it does not say how much)');
+    Lang.pick = 'tr';
+    expect(word('APPRAISE-WAIT id=x reason=room five=100 week=- until=1').text, 'Codex okuması bekliyor: limitinin kalanı sana ayrıldı (5 saatliğin %100 dolu)');
+  });
+
   test("the app's own update: installed for the first time, not to be had yet, failed (3.0.137)", () {
     expect(word('APP-UPDATE-START id=x version=3.0.137 sha=a from=- from_sha=-').text, 'the app is being installed: 3.0.137');
     expect(word('APP-UPDATE-START id=x version=3.0.137 sha=a from=3.0.136 from_sha=b').text, 'the app is being updated to 3.0.137 (it was 3.0.136)');

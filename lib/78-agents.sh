@@ -208,9 +208,9 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
   fi
   mkdir -p "$runs"
   ts="$(date -u +%Y%m%dT%H%M%SZ)"; log="$runs/$ts.log"
-  render_prompt "$p" "$dir/headless_prompt.txt" > "$runs/$ts.prompt"
-  if [ "${wm%% *}" = profile ]; then cargs="$runs/$ts.cargs"; codex_write_args "$p" > "$cargs"; fi
-  printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n' "$ts" "$(now)" "$log" > "$runs/current"
+  run_prompt "$p" "$runs/$ts.prompt" || return 1
+  if [ "${wm%% *}" = profile ]; then cargs="$runs/$ts.cargs"; { codex_write_args "$p" > "$cargs" && [ -s "$cargs" ]; } 2> /dev/null || { run_unwritten "$p" "$cargs"; return 1; }; fi
+  { printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n' "$ts" "$(now)" "$log" > "$runs/current" && : > "$log"; } 2> /dev/null || { run_unwritten "$p" "$runs/current"; return 1; }
   if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   # shellcheck disable=SC2016,SC2094  # the inner script expands its own variables; the log path is only written
   FL_P="$p" FL_PATH="$(proj_path "$p")" FL_BIN="$cb" FL_STATE="$STATE" FL_LAST="$runs/$ts.last" FL_CARGS="$cargs" \
@@ -227,7 +227,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
     [ -n "$FL_MODEL" ] && set -- "$@" -m "$FL_MODEL"
     "$FL_BIN" exec --cd "$FL_PATH" "$@" -o "$FL_LAST" "$(cat "$FL_PROMPT_FILE")" < /dev/null &
     cpid=$!
-    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" > "$FL_RUNS/current"
+    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\npst=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$(ps -o lstart= -p "$cpid" 2> /dev/null | tr -s " " | sed "s/^ //; s/ \$//")" > "$FL_RUNS/current" || kill "$cpid"
     "$FL_SELF" _awake "$cpid" > /dev/null 2>&1 &
     wait "$cpid"; rc=$?
     "$FL_SELF" _run-ended "$FL_P" "$FL_TS" "$rc"
@@ -280,9 +280,11 @@ second_tend() {  # dispatch: start one pending second opinion; a running one is 
   if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ ! -f "$(kv_get "$cur" out)" ]; then return 0; fi
   d="$(kv_get "$cur" dir 2>/dev/null)"; case "$d" in */flarmony-second.*) rm -rf "$d" ;; esac
   rm -f "$cur"
+  halted && return 0; net_held && return 0   # nothing new starts; the opinion stays wanted (3.0.143)
   for p in $(proj_names); do
     sm="$(second_motor "$p")"
     [ "$sm" != off ] || continue
+    motor_held "$sm" && continue
     rd="$(reports_dir "$p")"
     # the tasks done since the second opinion was turned on (2.7.4: not an earlier drill's D4), newest first, that
     # have no second opinion yet; the first risky one with commits is reviewed

@@ -329,7 +329,7 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
   # tl|from|now
   # T|project|task|start|end or -|status    a task (end "-": still going)
   # L|project|task|step|start|end or -      the heavy lock held
-  # W|project|task|step|start|end           waited for the heavy lock
+  # W|project|task|step|start|end           waited for the heavy lock (3.0.143: a wait that was given up too)
   # V|project|start|end or -                a scheduled reviewer run
   # M|project|time|held,limit,incomplete|detail
   # U|time|5-hour %|weekly %                Claude's limits
@@ -344,12 +344,14 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
   for p in $(proj_names); do [ "$(kv_get "$EXECS/$p" state 2>/dev/null)" = working ] && working="$working $p "; done
   [ -d "$LOCK" ] && lp="$(field project "$(lock_line)")"
   echo "tl|$from|$n"
-  [ -f "$LOG" ] && awk -v from="$from" -v n="$n" -v working="$working" -v lp="$lp" '
+  [ ! -e "$LOG" ] || { [ -f "$LOG" ] && [ -r "$LOG" ]; } || die "cannot read $LOG"
+  [ ! -e "$LOG" ] || awk -v from="$from" -v n="$n" -v working="$working" -v lp="$lp" -v busy="$REVIEWER_BUSY_SEC" '
     function v(k) { return (k in F) ? F[k] : "" }
     $2 !~ /^t=[0-9]+$/ { next }
     {
       t = substr($2, 3) + 0; ev = $3; split("", F)
-      for (i = 4; i <= NF; i++) { j = index($i, "="); if (j > 1) F[substr($i, 1, j - 1)] = substr($i, j + 1) }
+      # what a takeover says of the old holder ("from=[project=… task=…]") is not about this one (3.0.143)
+      for (i = 4; i <= NF && $i !~ /^from=\[/; i++) { j = index($i, "="); if (j > 1) F[substr($i, 1, j - 1)] = substr($i, j + 1) }
       p = v("project")
     }
     ev == "TASK-START" { ts[p] = t; tn[p] = v("task"); next }
@@ -361,6 +363,12 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
       s = (v("took") != "") ? t - v("took") : ((p in ts) ? ts[p] : t)
       if (t >= from) printf "T|%s|%s|%d|%d|%s\n", p, v("task"), s, t, v("status")
       delete ts[p]; next }
+    ev == "STALE-TAKEN" {   # one lock: who held it without a word holds it until now (3.0.143: that time was not there)
+      for (o in la) { if (t >= from) printf "L|%s|%s|%s|%d|%d\n", o, lk[o], ls[o], la[o], t; delete la[o] } }
+    ev == "WAIT-ABANDONED" {
+      w = v("waited") + 0; e = (v("until") != "") ? v("until") + 0 : t
+      if (w > 0 && e >= from) printf "W|%s|%s|%s|%d|%d\n", p, v("task"), v("step"), e - w, e
+      next }
     ev == "ACQUIRED" || ev == "STALE-TAKEN" {
       la[p] = t; lk[p] = v("task"); ls[p] = v("step"); w = v("waited") + 0
       if (w > 0 && t >= from) printf "W|%s|%s|%s|%d|%d\n", p, v("task"), v("step"), t - w, t
@@ -377,8 +385,8 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
     END {
       for (p in ts) if (index(working, " " p " ")) printf "T|%s|%s|%d|-|working\n", p, tn[p], ts[p]
       if (lp != "" && (lp in la)) printf "L|%s|%s|%s|%d|-\n", lp, lk[lp], ls[lp], la[lp]
-      for (p in rs) if (n - rs[p] < 2700) printf "V|%s|%d|-\n", p, rs[p]
-    }' "$LOG"
+      for (p in rs) if (n - rs[p] < busy + 0) printf "V|%s|%d|-\n", p, rs[p]
+    }' "$LOG" || die "cannot read $LOG"
   [ -f "$(quota_log)" ] && awk -F'|' -v from="$from" '$1 + 0 >= from { printf "U|%s|%s|%s\n", $1, $2, $4 }' "$(quota_log)"
   return 0
 }

@@ -15,8 +15,14 @@ cmd_mode() {
   need_proj "$p"
   if [ -z "$m" ]; then mode_of "$p"; return 0; fi
   case "$m" in interactive|headless|off) ;; *) die "usage: flarmony mode <project> [interactive|headless|off]" ;; esac
+  if [ -n "${FL_P:-}" ]; then   # as every other setting of the owner's (3.0.143)
+    log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=mode-from-a-run"
+    die "how $p runs is $OWNER_NAME's setting: a run of $FL_P never changes it"
+  fi
   old="$(mode_of "$p")"
-  mkdir -p "$STATE/mode" && echo "$m" > "$STATE/mode/$p"
+  # said only when it is written (3.0.143: a project "turned off" on a full disk went on)
+  { mkdir -p "$STATE/mode" && echo "$m" > "$STATE/mode/.$p.$$" && [ -s "$STATE/mode/.$p.$$" ] && mv "$STATE/mode/.$p.$$" "$STATE/mode/$p"; } 2> /dev/null ||
+    { rm -f "$STATE/mode/.$p.$$" 2> /dev/null; die "$(tl "kaydedilemedi: $STATE/mode/$p yazılamıyor; $p hâlâ $old" "not saved: $STATE/mode/$p cannot be written; $p is still $old")"; }
   rm -f "$(runs_dir "$p")/fails"
   [ "$old" != "$m" ] && log_ev MODE "project=$p mode=$m from=$old"
   echo "mode $p $m"
@@ -39,6 +45,14 @@ run_active() {  # a headless run of $1 is going (its wrapper writes runs/<p>/cur
     return 1
   fi
   [ "$(age "$f")" -lt 120 ]  # "starting": the wrapper has not written its pid yet
+}
+
+pid_started() { ps -o lstart= -p "$1" 2> /dev/null | tr -s ' ' | sed 's/^ //; s/ $//'; }   # when a process started: a process id is given again
+run_is_own() {  # run_is_own <runs/<p>/current>: the process it names goes, and is the one it named (3.0.143: after a restart of
+  # the machine the number can be another program's, which was then stopped as "overdue"). A record without the time: as before
+  local pid pst; pid="$(kv_get "$1" pid 2> /dev/null)"; pst="$(kv_get "$1" pst 2> /dev/null)"
+  is_num "$pid" && kill -0 "$pid" 2> /dev/null || return 1
+  [ -z "$pst" ] || [ "$(pid_started "$pid")" = "$pst" ]
 }
 
 claude_bin() {
@@ -68,13 +82,16 @@ claude_flags() {  # claude_flags <claude binary>: which flags it takes (looked u
   if [ "$(kv_get "$f" key 2>/dev/null)" != "$key" ] || [ -z "$(kv_get "$f" settings 2>/dev/null)" ] || [ -z "$(kv_get "$f" auth 2>/dev/null)" ] \
     || [ -z "$(kv_get "$f" notools 2>/dev/null)" ]; then
     mkdir -p "$STATE"; h="$("$cb" --help 2>/dev/null)"
-    if printf '%s\n' "$h" | grep -q -- '--session-id'; then kv_set "$f" sid 1; else kv_set "$f" sid 0; fi
-    if printf '%s\n' "$h" | grep -q -- '--settings'; then kv_set "$f" settings 1; else kv_set "$f" settings 0; fi
-    if printf '%s\n' "$h" | grep -q -E '^  auth  '; then kv_set "$f" auth 1; else kv_set "$f" auth 0; fi   # W1
+    # an answer it did not give is not kept (3.0.143: one failed look said "no --settings" for that claude ever after)
+    [ -n "$h" ] || { rm -f "$f"; return 0; }
+    local sid=0 set=0 auth=0 nt=0
+    printf '%s\n' "$h" | grep -q -- '--session-id' && sid=1
+    printf '%s\n' "$h" | grep -q -- '--settings' && set=1
+    printf '%s\n' "$h" | grep -q -E '^  auth  ' && auth=1   # W1
     # a run with no tool at all (M2, the Claude auditor): --tools "", no MCP server, no skill
     if printf '%s\n' "$h" | grep -q -E '(^|[[:space:],])--tools([[:space:],=<]|$)' && printf '%s\n' "$h" | grep -q -- '--strict-mcp-config' \
-      && printf '%s\n' "$h" | grep -q -- '--disable-slash-commands'; then kv_set "$f" notools 1; else kv_set "$f" notools 0; fi
-    kv_set "$f" key "$key"
+      && printf '%s\n' "$h" | grep -q -- '--disable-slash-commands'; then nt=1; fi
+    kv_set "$f" sid "$sid" settings "$set" auth "$auth" notools "$nt" key "$key"
   fi
 }
 claude_has_sid() { claude_flags "$1"; [ "$(kv_get "$STATE/claude_flags" sid)" = 1 ]; }            # --session-id
@@ -99,9 +116,9 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
   fi
   mkdir -p "$runs"
   ts="$(date -u +%Y%m%dT%H%M%SZ)"; log="$runs/$ts.log"
-  render_prompt "$p" "$dir/headless_prompt.txt" > "$runs/$ts.prompt"
+  run_prompt "$p" "$runs/$ts.prompt" || return 1
   # a sandboxed run is told how to ask for what the sandbox keeps from it (3.0.22, lib/86-permissions.sh)
-  sandbox_on "$p" && sandbox_note "$p" >> "$runs/$ts.prompt"
+  if sandbox_on "$p"; then sandbox_note "$p" >> "$runs/$ts.prompt" || { run_unwritten "$p" "$runs/$ts.prompt"; return 1; }; fi
   shell="$(plat_run_shell)"
   local args mdl
   args="$(head -n 1 "$dir/headless_args.txt" 2>/dev/null)"; mdl="$(proj_exec_model "$p" claude)"
@@ -109,11 +126,12 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
     args="$(printf '%s' "$args" | sed -E 's/(^| +)--model[ =]+[^ ]+//g; s/^ +//')"
   else
     mdl="$(prompt_model "$(prompt_file "$p")")"
-    case " $args " in *" --model "*) mdl="" ;; esac
+    case " $args " in *" --model "*|*" --model="*) mdl="" ;; esac
   fi
   [ -n "$mdl" ] && args="$args --model $mdl"
   case " $args " in
-    *" --session-id "*|*" --resume "*|*" -r "*|*" --continue "*|*" -c "*|*" --no-session-persistence "*) ;;
+    *" --session-id "*) sid="${args##*--session-id }"; sid="${sid%% *}" ;;   # its own: the tokens are read from that session
+    *" --resume "*|*" -r "*|*" --continue "*|*" -c "*|*" --no-session-persistence "*) ;;
     *) claude_has_sid "$cb" && sid="$(gen_uuid)" && [ -n "$sid" ] && args="$args --session-id $sid" ;;
   esac
   # the guard (architecture §5): Flarmony's own settings file with the PreToolUse hook, never the project's or ~/.claude
@@ -129,27 +147,28 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
         # (3.0.53: it only had doctor's warning)
         log_ev RUN-FAILED "project=$p reason=own-settings"; echo "not started: rollout/$p/headless_args.txt has --settings, which would leave the guard out"; return 1 ;;
       *) gs="$(guard_settings "$p" "$(prompt_file "$p")")" || gs=""
-         [ -n "$gs" ] && [ -f "$gs" ] || { log_ev RUN-FAILED "project=$p reason=guard-setup"; echo "not started: the guard's settings could not be written"; return 1; }
-         args="$args --settings $gs" ;;
+         [ -n "$gs" ] && [ -f "$gs" ] || { log_ev RUN-FAILED "project=$p reason=guard-setup"; echo "not started: the guard's settings could not be written"; return 1; } ;;   # given to claude as one word (FL_GS; 3.0.143: a space in the state folder's path cut it)
     esac
   fi
-  printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=%s\n' "$ts" "$(now)" "$log" "$sid" > "$runs/current"
+  { printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=%s\n' "$ts" "$(now)" "$log" "$sid" > "$runs/current" && : > "$log"; } 2> /dev/null || { run_unwritten "$p" "$runs/current"; return 1; }
   if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   # The run goes through the user's login shell so PATH (flutter, npx, docker, supabase) is the one a terminal has;
   # the wrapper records the pid, waits, and reports the exit status to `flarmony _run-ended`.
   # shellcheck disable=SC2016,SC2094  # the inner scripts expand their own variables; the log path is only written
   FL_P="$p" FL_PATH="$(proj_path "$p")" FL_BIN="$cb" FL_ARGS="$args" \
   FL_PROMPT_FILE="$runs/$ts.prompt" FL_RUNS="$runs" FL_TS="$ts" FL_SELF="$SELF" FL_SHELL="$shell" FL_ZSH="$(plat_zsh)" \
-  FL_LOG="$log" FL_SID="$sid" nohup /bin/bash -c '
+  FL_LOG="$log" FL_SID="$sid" FL_GS="$gs" nohup /bin/bash -c '
     cd "$FL_PATH" || { "$FL_SELF" _run-ended "$FL_P" "$FL_TS" 66; exit 66; }
+    if [ -n "$FL_GS" ]; then set -- --settings "$FL_GS"; else set --; fi
     if [ "$FL_SHELL" = zsh ]; then
-      "$FL_ZSH" -lic '\''cd "$FL_PATH" && exec "$FL_BIN" -p "$(cat "$FL_PROMPT_FILE")" ${=FL_ARGS}'\'' &
+      "$FL_ZSH" -lic '\''cd "$FL_PATH" && exec "$FL_BIN" -p "$(cat "$FL_PROMPT_FILE")" ${=FL_ARGS} "$@"'\'' run "$@" &
     else
       # shellcheck disable=SC2086
-      "$FL_BIN" -p "$(cat "$FL_PROMPT_FILE")" $FL_ARGS &
+      "$FL_BIN" -p "$(cat "$FL_PROMPT_FILE")" $FL_ARGS "$@" &
     fi
     cpid=$!
-    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$FL_SID" > "$FL_RUNS/current"
+    # a run nobody can find or stop does not go on (3.0.143: a full disk)
+    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=%s\npst=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$FL_SID" "$(ps -o lstart= -p "$cpid" 2> /dev/null | tr -s " " | sed "s/^ //; s/ \$//")" > "$FL_RUNS/current" || kill "$cpid"
     # the machine does not go to sleep while the run goes (a closed lid still does): lib/04-platform.sh
     "$FL_SELF" _awake "$cpid" > /dev/null 2>&1 &
     wait "$cpid"; rc=$?
@@ -157,6 +176,17 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
   ' > "$log" 2>&1 < /dev/null &
   log_ev RUN-START "project=$p run=$ts${mdl:+ model=$mdl}${sid:+ session=$sid}${gs:+ guard=on}$( [ -n "$gs" ] && sandbox_on "$p" && echo " sandbox=on")"
   echo "LAUNCHED $p run=$ts log=$log"
+}
+
+run_prompt() {  # run_prompt <project> <file>: what a headless run is told, whole or not at all (3.0.143: an empty template, or a
+  # full disk, started an unattended agent on nothing)
+  render_prompt "$1" "$CONF_DIR/rollout/$1/headless_prompt.txt" > "$2" 2> /dev/null && [ -s "$2" ] && return 0
+  log_ev RUN-FAILED "project=$1 reason=prompt-not-rendered"
+  echo "not started: rollout/$1/headless_prompt.txt could not be read, or $2 not written"; return 1
+}
+run_unwritten() {  # run_unwritten <project> <file>: a run whose record cannot be written does not start
+  rm -f "$2" 2> /dev/null
+  log_ev RUN-FAILED "project=$1 reason=state-not-written"; echo "not started: $2 cannot be written"
 }
 
 # ---- Claude's usage limit (5-hour or weekly): the account is out of usage, every run would fail until it resets.
@@ -208,10 +238,14 @@ limit_hold() {  # limit_hold <motor> <project, or -> <log>: when the log ends wi
   LIMIT_LINE="$(limit_line "$3")"; [ -n "$LIMIT_LINE" ] || return 1
   if [ "$1" = codex ]; then until="$(codex_reset_epoch "$(tail -n "${LIMIT_TAIL:-60}" "$3" 2>/dev/null)")"; else until="$(reset_epoch "$LIMIT_LINE")"; fi
   if ! is_num "$until" || [ "$until" -gt $(( $(now) + 8 * 86400 )) ]; then until=$(( $(now) + USAGE_HOLD_MIN * 60 )); fi
-  mkdir -p "$STATE"
-  printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$until" "$(now)" "$2" \
-    "$(printf '%s' "$LIMIT_LINE" | tr '|\r\n' '/  ' | cut_text 160)" > "$(motor_hold_file "$1")"
+  hold_put "$(motor_hold_file "$1")" "$until" "$(now)" "$2" "$LIMIT_LINE"
   if [ "$1" = codex ]; then log_ev USAGE-LIMIT "project=$2 until=$until motor=codex"; else log_ev USAGE-LIMIT "project=$2 until=$until"; fi
+}
+hold_put() {  # hold_put <file> <until> <since> <project> <message>: a hold, whole (a motor's limit, no network); what cannot be
+  # written is said (STATE-WRITE-FAILED, 3.0.143): the next run meets the limit again
+  mkdir -p "$STATE" 2> /dev/null
+  { printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$2" "$3" "$4" "$(printf '%s' "$5" | tr '|\r\n' '/  ' | cut_text 160)" > "$1.tmp.$$" && [ -s "$1.tmp.$$" ] && mv "$1.tmp.$$" "$1"; } 2> /dev/null && return 0
+  rm -f "$1.tmp.$$" 2> /dev/null; log_ev STATE-WRITE-FAILED "file=$(clean "$1") key=hold project=$4 reason=write"; return 1
 }
 reset_epoch() {  # reset_epoch <message>: the reset time it names ("resets 3:45pm", "resets Mon 12:00am"); empty if none
   printf '%s\n' "$1" | awk -v now="$(now)" -v off="$TZ_OFFSET_SEC" '
@@ -254,7 +288,7 @@ reset_epoch() {  # reset_epoch <message>: the reset time it names ("resets 3:45p
 }
 cmd_agents() {  # agents [status] | agents install: the subagents in <repo>/agents → ~/.claude/agents (all projects).
   # The owner's own (3.0.102, the owner 7 Dec 2026: "herkes kendi ajanlarını yüklesin"): the public tree has no agents/
-  local sub="${1:-status}" src="$ROOT/agents" dst="${FLARMONY_AGENTS_DIR:-$HOME/.claude/agents}" f n ts
+  local sub="${1:-status}" src="$ROOT/agents" dst="${FLARMONY_AGENTS_DIR:-$HOME/.claude/agents}" f n ts bad=""
   if [ ! -d "$src" ]; then
     echo "Flarmony ships no subagents: put your own in ${dst} (Claude Code reads them there for every project)"; return 0
   fi
@@ -265,12 +299,14 @@ cmd_agents() {  # agents [status] | agents install: the subagents in <repo>/agen
       ts="$(date -u +%Y%m%dT%H%M%SZ)"
       for f in "$src"/*.md; do
         n="$(basename "$f")"; [ "$n" = README.md ] && continue
-        if [ -f "$dst/$n" ] && ! cmp -s "$f" "$dst/$n"; then
-          cp -p "$dst/$n" "$dst/$n.bak-$ts" && echo "BACKUP $n.bak-$ts"
-        fi
         cmp -s "$f" "$dst/$n" 2>/dev/null && { echo "SAME $n"; continue; }
-        cp "$f" "$dst/$n" && echo "INSTALLED $n"
+        if [ -f "$dst/$n" ]; then   # the owner's own version is kept first, or stays as it is (3.0.143)
+          { cp -p "$dst/$n" "$dst/$n.bak-$ts" 2> /dev/null && cmp -s "$dst/$n" "$dst/$n.bak-$ts"; } || { echo "KEPT $n (no backup could be written)"; bad=1; continue; }
+          echo "BACKUP $n.bak-$ts"
+        fi
+        if put_whole "$dst/$n" < "$f"; then echo "INSTALLED $n"; else echo "NOT INSTALLED $n"; bad=1; fi
       done
+      [ -z "$bad" ] || die "not every subagent was installed in $dst"
       log_ev AGENTS-INSTALLED "dir=$(clean "$dst")" ;;
     status)
       for f in "$src"/*.md; do
@@ -287,7 +323,10 @@ cmd_limit() {  # limit [clear]: the usage-limit hold
   case "${1:-}" in
     clear)
       [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "not from a mounted view"
-      rm -f "$(usage_hold_file)" "$(motor_hold_file codex)"; log_ev USAGE-LIMIT-CLEARED ""; echo "CLEARED" ;;
+      local h left=""   # every motor's (3.0.143: Antigravity's stayed, and "CLEARED" was said)
+      for h in "$STATE/usage_hold" "$STATE"/usage_hold.*; do [ ! -e "$h" ] || rm -f "$h" 2> /dev/null || left=1; done
+      [ -z "$left" ] || die "a hold in $STATE cannot be removed"
+      log_ev USAGE-LIMIT-CLEARED ""; echo "CLEARED" ;;
     "")
       if usage_held; then echo "HELD|$(kv_get "$(usage_hold_file)" until)|$(kv_get "$(usage_hold_file)" message)"
       else echo "FREE"; fi ;;
@@ -306,7 +345,8 @@ net_held() {
   is_num "$u" && [ "$(now)" -lt "$u" ]
 }
 net_line() {  # net_line <log>: Claude Code's no-network message among the log's last lines, if there is one
-  tail -n 60 "$1" 2>/dev/null | grep -i -E \
+  # (a refused connection to this machine itself is a test server that is down, not the network: 3.0.143)
+  tail -n 60 "$1" 2>/dev/null | grep -v -i -E "localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1" | grep -i -E \
     "can't reach the api server|getaddrinfo|ENOTFOUND|EAI_AGAIN|ENETUNREACH|ECONNREFUSED|network is unreachable" | tail -n 1
 }
 net_seen() {  # net_seen <project> <exit status> <log>: a run ended; set, extend or lift the network hold
@@ -314,12 +354,10 @@ net_seen() {  # net_seen <project> <exit status> <log>: a run ended; set, extend
   if [ "$2" != 0 ] && m="$(net_line "$3")" && [ -n "$m" ]; then
     s="$(kv_get "$(net_hold_file)" since 2>/dev/null)"
     if ! is_num "$s"; then s="$(now)"; log_ev NET-DOWN "project=$1"; fi
-    mkdir -p "$STATE"
-    printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$(( $(now) + NET_HOLD_MIN * 60 ))" "$s" "$1" \
-      "$(printf '%s' "$m" | tr '|\r\n' '/  ' | cut_text 160)" > "$(net_hold_file)"
+    hold_put "$(net_hold_file)" "$(( $(now) + NET_HOLD_MIN * 60 ))" "$s" "$1" "$m" || :
     return 0
   fi
-  if [ -f "$(net_hold_file)" ]; then
+  if [ "$2" = 0 ] && [ -f "$(net_hold_file)" ]; then   # one that failed for another reason says nothing of the network (3.0.143)
     s="$(kv_get "$(net_hold_file)" since 2>/dev/null)"; is_num "$s" || s="$(now)"
     rm -f "$(net_hold_file)"; log_ev NET-UP "project=$1 after=$(( $(now) - s ))"
   fi
@@ -350,7 +388,9 @@ cmd_run_ended() {  # _run-ended <project> <run ts> <exit status> (called by the 
     agy_run_check "$p" "$ts" "$tree0"   # did its guard see the run's calls (M3)
     if [ "$fw" = not-logged-in ]; then agy_auth_set out; elif [ "$rc" = 0 ]; then agy_auth_set in; fi
   fi
-  limit_hold "$ag" "$p" "$logf" && lim="$LIMIT_LINE"
+  # a run that ended well names a limit in its last words only when it met one; its report may speak of limits (3.0.143)
+  local lt="${LIMIT_TAIL:-60}"; [ "$rc" != 0 ] || lt=2
+  LIMIT_TAIL="$lt" limit_hold "$ag" "$p" "$logf" && lim="$LIMIT_LINE"
   # agy's weekly limit (3.0.96): a failed run may have used it up; then its task goes back as for a limit
   [ -z "$lim" ] && [ "$ag" = agy ] && [ "$rc" != 0 ] && agy_quota_hold "$p" && lim="agy: no weekly limit left"
   st="$(kv_get "$f" state 2>/dev/null)"
@@ -395,6 +435,8 @@ limit_requeue() {  # limit_requeue <project> <task>: 0 when its prompt went back
   if is_num "$s"; then
     br="$(range_between "$dir" "$s" "$n")"
     [ -n "$br" ] && [ "${br%|*}" != "${br#*|}" ] && return 1
+    # a history that gives no answer is not "no commit" (3.0.143): the reviewer decides
+    [ -z "$br" ] && git -C "$dir" rev-parse --git-dir > /dev/null 2>&1 && return 1
   fi
   t0="$(kv_get "$f" start_tree)"
   [ -n "$t0" ] && [ "$t0" = "$(task_tree "$dir" "$rd")" ] || return 1
@@ -402,10 +444,14 @@ limit_requeue() {  # limit_requeue <project> <task>: 0 when its prompt went back
   if [ -f "$tk" ]; then
     [ -e "$q" ] && return 1
     mkdir -p "$rd/queue" && mv "$tk" "$q" || return 1
-  elif [ "$(sed -n 's/^# Task \([A-Za-z0-9]*\).*/\1/p' "$rd/next_prompt.md" 2>/dev/null | head -n 1)" != "$id" ]; then
+  elif [ "$(sed -n 's/^# Task \([A-Za-z0-9_.-]*\).*/\1/p' "$rd/next_prompt.md" 2>/dev/null | head -n 1)" != "$id" ]; then
     return 1   # its prompt is neither taken nor waiting: the reviewer decides
   fi
-  kv_set "$f" state idle; kv_set "$f" task ""; kv_set "$f" session ""; kv_set "$f" last_activity "$n"
+  # its prompt goes back only with the executor free again (3.0.143: else the queue held it while it still counted as worked on)
+  if ! kv_set "$f" state idle task "" session "" last_activity "$n"; then
+    [ ! -f "$q" ] || [ -e "$tk" ] || mv "$q" "$tk" 2> /dev/null
+    return 1
+  fi
   is_num "$s" || s="$n"
   log_ev TASK-REQUEUED "project=$p task=$id reason=limit took=$(( n - s ))"
   return 0
@@ -415,6 +461,9 @@ fire_tend() {  # fire_tend <project>: a message that came while its reviewer was
   local cf
   cf="$(fire_conf "$1")"
   [ "$(kv_get "$cf" pending 2>/dev/null)" = 1 ] || return 0
+  # a project that is off, or everything stopped: it stays pending (3.0.143)
+  [ "$(mode_of "$1")" = off ] && return 0
+  halted && return 0
   reviewer_busy "$1" && return 0
   # an open message, or one taken in whose reply did not land (msgs_reply_check, 3.0.66)
   if [ -z "$(msgs_ids "$1" open)$(msgs_noreply "$1")" ]; then kv_set "$cf" pending ""; return 0; fi
@@ -425,6 +474,7 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
   local p="$1" cf last e st rd fresh=0 m id nr ds
   can_fire "$p" || return 0
   [ "$(mode_of "$p")" = off ] && return 0
+  halted && return 0
   reviewer_busy "$p" && return 0
   cf="$(fire_conf "$p")"
   last="$(kv_get "$cf" fired 2>/dev/null)"
@@ -474,11 +524,14 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
 }
 
 held_fire() {  # held_fire <project> [why]: "Şimdi başlat" on a queue that waits for the reviewer starts the reviewer (3.0.59;
-  # why "deps" since 3.0.107, a queued prompt that waits for a task nobody will finish): fired, busy (a run is going), none
-  # (no way to start it) or failed
+  # why "deps" since 3.0.107, a queued prompt that waits for a task nobody will finish): fired, next (it starts when what holds
+  # it clears: 3.0.143, "fired" was said), busy (a run is going), none (no way to start it) or failed
+  local o
   if ! can_fire "$1"; then echo none
   elif reviewer_busy "$1"; then echo busy
-  elif reviewer_fire "$1" > /dev/null; then log_ev REVIEWER-AUTO "project=$1 why=${2:-held}"; echo fired
+  elif o="$(reviewer_fire "$1")"; then
+    log_ev REVIEWER-AUTO "project=$1 why=${2:-held}"
+    case "$o" in *"FIRED|local-next"*|*PENDING*) echo next ;; *) echo fired ;; esac
   else echo failed; fi
 }
 
@@ -486,9 +539,12 @@ dispatch_order() {  # the projects in the order dispatch offers them a free slot
   # ready prompt that has waited longest (its file's age: a queued prompt keeps its time when it moves up), then the
   # rest in projects.conf order. Before, projects.conf's order alone decided, and with every slot contested the last
   # projects waited behind the first ones' next tasks for hours.
-  local p f k
+  # A project whose prompts all still wait in its queue is weighed by the one that would move up (3.0.143: a P1 there came
+  # after another project's ordinary task)
+  local p f k q
   for p in $(proj_names); do
     f="$(prompt_file "$p")"; k="2 9999999999"
+    if [ ! -f "$f" ] && [ "$(mode_of "$p")" = headless ]; then q="$(queue_first "$p")"; [ "${q%%|*}" = take ] && f="${q#take|}"; fi
     if [ -f "$f" ]; then
       k="$(mtime "$f")"; is_num "$k" || k=9999999999
       if [ "$(prompt_prio "$f" "$p")" = 1 ]; then k="0 $k"; else k="1 $k"; fi
@@ -499,9 +555,15 @@ dispatch_order() {  # the projects in the order dispatch offers them a free slot
 
 cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prompt is ready (launchd every 2 minutes)
   local only="" p d out=0 rl
-  if [ "${1:-}" = --now ]; then only="${2:-}"; need_proj "$only"; fi
+  case "$#:${1:-}" in   # anything else is a mistake, never a whole dispatch (3.0.143: "dispatch --no gamma")
+    0:) ;;
+    2:--now) only="$2"; need_proj "$only" ;;
+    *) die "usage: flarmony dispatch [--now <project>]" ;;
+  esac
+  # the time of the last dispatch is the job's own: "Şimdi başlat" just after the machine woke hid the sleep from it, and a
+  # run that had slept was stopped as overdue (3.0.143)
   local prev; prev="$(head -n 1 "$STATE/dispatch.last" 2>/dev/null)"
-  mkdir -p "$STATE" && now > "$STATE/dispatch.last"
+  mkdir -p "$STATE"; [ -n "$only" ] || now > "$STATE/dispatch.last"
   [ -n "$only" ] || sleep_tend "$prev"
   quota_tend > /dev/null 2>&1 || true   # Claude's limits for the app (at most every QUOTA_SEC)
   if [ -z "$only" ]; then
@@ -510,8 +572,9 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
     drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
   if [ -n "$only" ]; then
-    usage_held && { rm -f "$(usage_hold_file)"; log_ev USAGE-LIMIT-CLEARED "by=dispatch-now"; }
-    motor_held "$(agent_of "$only")" && { rm -f "$(motor_hold_file "$(agent_of "$only")")"; log_ev USAGE-LIMIT-CLEARED "by=dispatch-now motor=$(agent_of "$only")"; }
+    # its own motor's hold, not every one (3.0.143: a Codex project's "Şimdi başlat" sent Claude's projects against a full limit)
+    d="$(agent_of "$only")"
+    motor_held "$d" && { rm -f "$(motor_hold_file "$d")"; log_ev USAGE-LIMIT-CLEARED "by=dispatch-now$([ "$d" = claude ] || echo " motor=$d")"; }
     net_held && kv_set "$(net_hold_file)" until "$(now)"   # "Şimdi başlat" tries the network once more
   elif net_held; then
     for p in $(proj_names); do session_tend "$p"; done
@@ -519,7 +582,7 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   fi
   # a motor's usage limit (3.0.86: each its own): what runs on it waits until it resets; Claude's cloud reviewers are
   # Claude's, a local reviewer its own motor's (reviewer_local_tend)
-  [ -n "$only" ] || { for p in $(proj_names); do session_tend "$p"; usage_held || { fire_tend "$p"; review_tend "$p"; }; done; reviewer_local_tend; }
+  [ -n "$only" ] || { for p in $(proj_names); do session_tend "$p"; motor_held "$(reviewer_motor "$p")" || { fire_tend "$p"; review_tend "$p"; }; done; reviewer_local_tend; }
   for p in $(dispatch_order); do
     [ -n "$only" ] && [ "$p" != "$only" ] && continue
     if [ "$(mode_of "$p")" != headless ]; then
@@ -550,6 +613,8 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
       *"reason=held "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p")"; out=1; } ;;
       # 3.0.107: a queue that waits for a task nobody will finish: the reviewer settles it (deps_stuck)
       *"reason=depends "*" stuck=1 "*) [ -n "$only" ] && { echo "$p: $d reviewer=$(held_fire "$p" deps)"; out=1; } ;;
+      # its prompt is being written: the queue is not empty (3.0.143)
+      *"note=prompt-incomplete"*) [ -n "$only" ] && { echo "$p: IDLE reason=writing file=next_prompt.md"; out=1; } ;;
       # 3.0.125: nothing queued, but its local reviewer has something to do (a message, a finished task): it starts now
       "IDLE interval="*) [ -n "$only" ] && { echo "$p: $d$(now_reviewer "$p")"; out=1; } ;;
       *) [ -n "$only" ] && { echo "$p: $d"; out=1; } ;;
@@ -559,15 +624,22 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   return "$out"
 }
 
-cmd_stop() {  # stop <project>: end its headless run (SIGTERM; claude kills its running commands and exits 143)
-  local p="${1:-}" pid i=0
-  need_proj "$p"
-  pid="$(kv_get "$(runs_dir "$p")/current" pid 2>/dev/null)"
+cmd_stop() {  # stop <project>: end its headless run (SIGTERM; claude kills its running commands and exits 143). One that was
+  # told a minute ago and still goes is killed with all it started (3.0.143)
+  local p="${1:-}" pid i=0 t cur
+  need_proj "$p"; cur="$(runs_dir "$p")/current"
+  pid="$(kv_get "$cur" pid 2>/dev/null)"
   while [ "$pid" = starting ] && [ "$i" -lt "${FLARMONY_START_TRIES:-25}" ]; do   # its wrapper writes the pid in a moment (3.0.140)
-    sleep 0.2; i=$(( i + 1 )); pid="$(kv_get "$(runs_dir "$p")/current" pid 2>/dev/null)"
+    sleep 0.2; i=$(( i + 1 )); pid="$(kv_get "$cur" pid 2>/dev/null)"
   done
-  if ! is_num "$pid" || ! kill -0 "$pid" 2>/dev/null; then echo "no run going for $p" >&2; return 1; fi
-  kill -TERM "$pid" && log_ev RUN-STOP "project=$p pid=$pid" && echo "STOPPING $p (pid $pid)"
+  if ! run_is_own "$cur"; then echo "no run going for $p" >&2; return 1; fi
+  t="$(kv_get "$cur" term 2>/dev/null)"
+  if is_num "$t" && [ $(( $(now) - t )) -ge 60 ]; then
+    stop_tree "$pid" 5; log_ev RUN-STOP "project=$p pid=$pid how=killed"; echo "KILLED $p (pid $pid)"; return 0
+  fi
+  kill -TERM "$pid" || return 1
+  is_num "$t" || kv_set "$cur" term "$(now)" || :
+  log_ev RUN-STOP "project=$p pid=$pid"; echo "STOPPING $p (pid $pid)"
 }
 
 cmd_scheduler() {  # scheduler install|uninstall|status [launchd|systemd]: the dispatch job every DISPATCH_SEC
@@ -579,7 +651,7 @@ cmd_scheduler() {  # scheduler install|uninstall|status [launchd|systemd]: the d
       # the motors' commands are found here, where the owner's PATH is, and kept for the job (M1: Codex alone too)
       mkdir -p "$STATE"
       if cb="$(claude_bin)"; then echo "$cb" > "$STATE/claude_bin"
-      elif ! codex_bin > /dev/null 2>&1; then die "neither claude nor codex found: run this from a terminal where 'claude' (or 'codex') works"
+      elif ! codex_bin > /dev/null 2>&1 && ! agy_bin > /dev/null 2>&1; then die "neither claude nor codex found: run this from a terminal where 'claude' (or 'codex') works"
       fi
       motor_path_record > /dev/null   # an npm-installed AI tool's node, where the job runs (3.0.85)
       sched_install "$be"
@@ -587,7 +659,7 @@ cmd_scheduler() {  # scheduler install|uninstall|status [launchd|systemd]: the d
       echo "INSTALLED $f (dispatch every ${DISPATCH_SEC}s; claude: ${cb:-not found}$(cx="$(codex_bin 2> /dev/null)" && echo "; codex: $cx"))" ;;
     uninstall)
       sched_installed "$be" || { echo "not installed"; return 0; }
-      sched_uninstall "$be"
+      { sched_uninstall "$be" && ! sched_installed "$be"; } || die "not removed: $f is still there"   # 3.0.143
       log_ev LAUNCHD "action=uninstall backend=$be"
       echo "UNINSTALLED" ;;
     status)

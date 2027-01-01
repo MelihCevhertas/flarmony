@@ -101,8 +101,9 @@ asks_untracked() {  # an answer written into ASK_<OWNER>.md without Flarmony (no
     [ "$v" = 1 ] && continue
     if ask_tracked "$p" "$q"; then kv_set "$sf" "$q.tracked" 1; continue; fi
     case "$v" in
-      untracked:*) [ $(( n - ${v#untracked:} )) -lt 604800 ] || kv_set "$sf" "$q.tracked" old ;;   # shown for a week
-      old) ;;
+      # shown for a week, or for as long as its answer waits to be applied: nothing applies it before the owner says (3.0.143)
+      untracked:*) [ $(( n - ${v#untracked:} )) -lt 604800 ] || [ "$st" = replied ] || kv_set "$sf" "$q.tracked" old ;;
+      old) [ "$st" != replied ] || kv_set "$sf" "$q.tracked" "untracked:$n" ;;
       *) w="$(ask_writer "$p")"
          kv_set "$sf" "$q.tracked" "untracked:$n"; kv_set "$sf" "$q.by" "$w"
          log_ev ASK-ANSWER-UNTRACKED "project=$p q=$q state=$(clean "$st") by=$(clean "$w")" ;;
@@ -196,9 +197,10 @@ overdue_tend() {  # a headless run older than RUN_MAX_MIN is stopped (RUN-OVERDU
   u="$(runs_dir "$p")/current"; s="$(kv_get "$u" started)"; is_num "$s" || return 0
   sl="$(kv_get "$u" slept)"; is_num "$sl" || sl=0   # the Mac slept this long during the run (sleep_tend): not its time
   [ $(( $(now) - s - sl )) -ge $(( RUN_MAX_MIN * 60 )) ] || return 0
-  [ "$(kv_get "$u" overdue)" = 1 ] && return 0
-  kv_set "$u" overdue 1
-  log_ev RUN-OVERDUE "project=$p run=$(kv_get "$u" ts) took=$(( $(now) - s ))"
+  if [ "$(kv_get "$u" overdue)" != 1 ]; then
+    kv_set "$u" overdue 1
+    log_ev RUN-OVERDUE "project=$p run=$(kv_get "$u" ts) took=$(( $(now) - s ))"
+  fi   # one that did not end is told again; the second time it is killed (cmd_stop, 3.0.143)
   cmd_stop "$p" > /dev/null 2>&1 || true
 }
 
@@ -233,7 +235,7 @@ log_rotate() {  # events.log above LOG_MAX_MB: lines older than LOG_KEEP_DAYS mo
     # digest count open questions from the log, and a rotation would have dropped the oldest ones)
     if awk -v cut="$cut" -v old="$LOG.old" -v keep="$k" '
       function key(   i, p, q) { p = q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^q=/) q = substr($i, 3) } return p "|" q }
-      NR == FNR { if ($3 ~ /^ASK-(NEW|REOPENED|UNCLEAR)$/) O[key()] = 1; else if ($3 == "ASK-ANSWERED") delete O[key()]; next }
+      NR == FNR { if ($3 ~ /^ASK-(NEW|REOPENED|UNCLEAR)$/) O[key()] = 1; else if ($3 == "ASK-ANSWERED" || $3 == "AUDIT-CLOSED") delete O[key()]; next }
       { t = $2; sub(/^t=/, "", t)
         if (t + 0 < cut && !(($3 == "ASK-NEW" || $3 == "ASK-SHOWN") && (key() in O))) print >> old; else print > keep }' "$r" "$r" &&
        { [ -f "$k" ] || : > "$k"; } && mv "$k" "$nw"; then
@@ -286,12 +288,25 @@ rotate_recover() {  # under the rotation lock: the files a rotation that failed 
 
 lost_tend() {  # lost_tend <project>: a run whose claude and wrapper are both gone without _run-ended (the Mac restarted,
   # the wrapper was killed) is closed here: RUN-LOST, then _run-ended closes its task as incomplete
-  local p="$1" u pid wp
+  local p="$1" u pid wp t f="$EXECS/$1" s
   u="$(runs_dir "$p")/current"
-  [ -f "$u" ] || return 0
+  if [ ! -f "$u" ]; then   # a run whose end was cut off half way (the machine went down in _run-ended; 3.0.143)
+    for t in "$(runs_dir "$p")"/last.tmp.*; do
+      [ -f "$t" ] || continue
+      case "${t##*/last.tmp.}" in *[!0-9]*) continue ;; esac
+      { [ "$(age "$t")" -gt 300 ] && ! kill -0 "${t##*.}" 2> /dev/null; } || continue
+      s="$(kv_get "$t" started)"
+      if [ "$(kv_get "$f" state 2> /dev/null)" = working ] && is_num "$s" && [ "$(kv_get "$f" since)" -ge "$s" ] 2> /dev/null; then
+        log_ev RUN-LOST "project=$p run=$(kv_get "$t" ts)"
+        cmd_task "done" "$p" "$(kv_get "$f" task)" --status incomplete > /dev/null
+      fi
+      mv "$t" "$(runs_dir "$p")/last" 2> /dev/null
+    done
+    return 0
+  fi
   pid="$(kv_get "$u" pid)"; wp="$(kv_get "$u" wpid)"
   is_num "$pid" || return 0                         # "starting": run_active gives it 120 s
-  kill -0 "$pid" 2>/dev/null && return 0
+  run_is_own "$u" && return 0
   is_num "$wp" && kill -0 "$wp" 2>/dev/null && return 0   # the wrapper is about to report the end itself
   log_ev RUN-LOST "project=$p run=$(kv_get "$u" ts)"
   cmd_run_ended "$p" "$(kv_get "$u" ts)" 255 > /dev/null
@@ -301,9 +316,9 @@ gone_tend() {  # what a view that may not delete renamed out of the way (lock_rm
   local f="$STATE/gone.last" p d
   [ "$(age "$f")" -lt 3600 ] && [ -f "$f" ] && return 0
   : > "$f"
-  find "$STATE" -maxdepth 4 -name '*.gone.*' -prune -exec rm -rf {} + 2> /dev/null
+  find "$STATE" -maxdepth 4 -name '*.gone.[0-9]*' -prune -exec rm -rf {} + 2> /dev/null
   for p in $(proj_names); do
-    d="$(reports_dir "$p")"; [ -d "$d" ] && find "$d" -maxdepth 2 -name '*.gone.*' -prune -exec rm -rf {} + 2> /dev/null
+    d="$(reports_dir "$p")"; [ -d "$d" ] && find "$d" -maxdepth 2 -name '*.gone.[0-9]*' -prune -exec rm -rf {} + 2> /dev/null
   done
   return 0
 }

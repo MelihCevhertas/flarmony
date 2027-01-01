@@ -381,7 +381,7 @@ void main() {
 
   test('timeline: every record kind the CLI printed, with its values (3.0.54)', () {
     final out = fixture('timeline');
-    final t = TimelineData.parse(out, ['letswork', 'qrdump', 'gamma']);
+    final t = TimelineData.parse(out);
     expect(t.of('T').any((x) => x.project == 'qrdump' && x.label.startsWith('K1') && x.status == 'done'), isTrue);
     expect(t.of('L').any((x) => x.project == 'qrdump'), isTrue);
     expect(t.of('W').any((x) => x.project == 'qrdump' && x.label == 'K1 · build' && !x.open), isTrue);
@@ -441,6 +441,8 @@ void main() {
     expect(h.$1.contains('L84 yarım kaldı') && h.$1.contains("Reviewer'ı şimdi başlattım") && !h.$1.contains('sırada iş yok') && !h.$2, isTrue);
     expect(Model.runNowText('p', 'p: IDLE reason=held after=T1 interval=60 reviewer=busy').$1, contains('şu an çalışıyor'));
     expect(Model.runNowText('p', 'p: IDLE reason=held after=T1 interval=60 reviewer=none').$1, contains('bir sonraki turunda'));
+    expect(Model.runNowText('p', 'p: IDLE reason=held after=T1 interval=60 reviewer=next').$1, contains('engel kalkınca başlar')); // 3.0.143
+    expect(Model.runNowText('p', 'p: IDLE reason=depends on=T1 stuck=1 reviewer=next').$1, contains('engel kalkınca başlar'));
     expect(Model.runNowText('p', 'p: IDLE interval=60').$1, contains('sırada iş yok'));
     // 3.0.125: nothing queued, but the local reviewer had something to do
     expect(Model.runNowText('p', 'p: IDLE interval=60 reviewer=started msg=M4').$1, 'p: sırada görev yok; reviewer şimdi başladı (M4), görevleri o yazacak.');
@@ -517,6 +519,9 @@ void main() {
     expect(AskNotice.newUrgent([ask('delta', 'Q82'), ask('epsilon', 'Q83')], <String>{}).$2, const AskNotice(urgent: true, count: 2));
     expect(AskNotice.newUrgent([ask('drill', 'Q1'), ask('delta', 'Q9', held: true)], <String>{}).$2, isNull,
         reason: "none for the drill's own or a held one");
+    const own = AskItem(project: 'delta', qid: 'Q90', risk: 'medium', shownAt: 1, own: true);
+    expect(AskNotice.newUrgent([own], <String>{}).$2, const AskNotice(project: 'delta', qid: 'Q90', urgent: true, count: 1), reason: "Flarmony's own (3.0.143)");
+    expect(const AskNotice().stillOpen([ask('delta', 'Q9', held: true)]), isFalse, reason: 'a held one is no reason for the reminder (3.0.143)');
     const n = AskNotice(project: 'delta', qid: 'Q82', urgent: true, count: 1);
     expect(n.stillOpen([ask('delta', 'Q82')]) && !n.stillOpen([ask('delta', 'Q82', state: 'replied')]), isTrue);
     expect(const AskNotice().stillOpen([ask('qrdump', 'Q5', risk: 'low')]) && !const AskNotice().stillOpen([]), isTrue);

@@ -48,10 +48,18 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
     fi
     return 0
   fi
+  [ -z "$nx" ] || { ! halted && ! net_held; } || return 0   # "stop everything" is this too (3.0.143)
+  # the rest of Codex's limits is the owner's (3.0.142): a whole reading waits for room, said once for each wait
+  if [ -n "$nx" ] && ! codex_read_room; then
+    local rr="$d/$nx/request"
+    codex_room_said "$d/.room_wait" || log_ev APPRAISE-WAIT "id=$(kv_get "$rr" id)$([ "$nx" = - ] || appraise_pf "$nx") reason=room $CR_WHY"
+    return 0
+  fi
   case "$nx" in
     "") return 0 ;;
     *) pappraise_start "$nx"; rm -f "$d/$nx/request.taken" ;;
   esac
+  [ ! -f "$d/current" ] || { rm -f "$d/.room_wait"; : > "$d/.read_at"; codex_limit_used; }   # it reads now
 }
 appraise_taken_tend() {  # a request is taken as <request>.taken while its run is made ready (a minute: the copy, what the
   # machine prints) and gone after it. One that is still there was left by a dispatch that died in between (the machine
@@ -132,6 +140,7 @@ appraise_ended() {  # appraise_ended <id> <exit status|timeout|lost> [project]: 
   appraise_clean "$id"
 }
 appraise_clean() {  # appraise_clean <id>: its temporary copy and "current" gone
+  codex_limit_used
   local d tmp; d="$(appraise_dir)"
   [ "$(kv_get "$d/current" id 2>/dev/null)" = "$1" ] || return 0
   tmp="$(kv_get "$d/current" dir)"

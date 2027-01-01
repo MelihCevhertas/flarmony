@@ -25,6 +25,7 @@ cmd_lessons() {  # lessons add <project> <text> | lessons [list] [n]
 cmd_revert() {  # revert <project> <task>: ask the reviewer (INBOX message) to undo a task by its commits
   local p="${1:-}" t="${2:-}" a b dir line
   need_proj "$p"; [ -n "$t" ] || die "usage: flarmony revert <project> <task>"
+  not_from_a_run revert "only $OWNER_NAME asks for a revert"
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "only $OWNER_NAME asks for a revert (not from a mounted view)"
   line="$(task_records 0 | awk -F'|' -v p="$p" -v t="$t" '$2 == p && $3 == t' | tail -n 1)"
   [ -n "$line" ] || die "no finished task $t of $p in events.log"

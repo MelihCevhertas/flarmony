@@ -164,10 +164,10 @@ session cannot delete files: edit in place, move with `mv`. The full prompt is
 2. Run `~/mnt/flarmony/bin/flarmony-mnt review <name>`, act on the `verdict` line, run it again; stop at `OFF`,
    `PAUSED`, `WAIT` or `IDLE`, or after 8 rounds:
    - `ANSWERS q=<ids>`: record each decision in the decisions file, change BACKLOG.md as the answer says, mark it `answered`.
-   - `MESSAGES m=<ids>`: the owner's messages in `INBOX.md`. Mark each `read`; apply what the owner decides in it like an answer
+   - `MESSAGES m=<ids>`: the owner's messages in `INBOX.md`. Take each in with `flarmony-mnt msg read <name> <Mn>` (never by hand); apply what the owner decides in it like an answer
      (decisions, BACKLOG, ASK_<OWNER>); do in this run what the owner asks that the run may do; the reply comes in step 4.
      When a message answers an open question, record that first with `flarmony-mnt msg answers <name> <Mn> <Qn> "<their
-     words>"` (never by hand); the question then comes under ANSWERS as the owner's own.
+     words, copied from it>"` (never by hand); the question then comes under ANSWERS as the owner's own.
    - `REVIEW tasks=<ids>`: review each report, oldest first (checklist below). Accepted: `- [x] … (Task <id>, <date>)`.
      Not accepted: back to `- [ ]` with what is missing, or a fix item at the top (fixes of delivered work only). After
      a task that did not end well, move queued prompts that depend on it to `queue/dropped/`. Write the newest

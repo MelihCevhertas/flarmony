@@ -67,7 +67,7 @@ void main() {
   uiTest('no open question: the green card', (tester) async {
     await asks(tester, FakeCli(snap()));
     expect(find.byKey(const Key('asks-none')), findsOneWidget);
-    expect(find.text('No open question. Questions come to you at 09:00 and 18:00; high-risk ones at once.'), findsOneWidget);
+    expect(find.text('No open question. Questions come to you at the question hours; high-risk ones at once.'), findsOneWidget);
   });
 
   uiTest("the held and the answered ones are in their own sections, closed; the week's flow above", (tester) async {
@@ -81,10 +81,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('held-gamma/Q3')), findsOneWidget);
     expect(find.textContaining('comes at'), findsOneWidget);
-    await tester.tap(find.textContaining('Answered by you, waiting for the reviewer (1)'));
+    await tester.tap(find.textContaining('Answered, waiting to be handled (1)'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-gamma/Q4')), findsOneWidget);
-    expect(find.text('Answered · the reviewer will handle it'), findsOneWidget);
+    expect(find.text('Answered · to be handled'), findsOneWidget);
     expect(find.text('Your answer: B) y'), findsOneWidget);
   });
 
@@ -109,6 +109,68 @@ void main() {
     await tester.tap(find.byKey(const Key('send-gamma/Q2')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'asks').single, ['asks', 'answer', 'gamma', 'Q2', 'yes but later']);
+  });
+
+  uiTest('3.0.143: what is written stays while its card is away; the box waits while the answer is sent', (tester) async {
+    final cli = FakeCli(two(asks: [askLine('Q1'), askLine('Q5', project: 'delta'), held]).replaceFirst('@@flarmony 0', '@@flarmony 3.0.143'));
+    final m = await asks(tester, cli);
+    TextEditingController box(String id) => tester.widget<TextField>(find.byKey(Key('answer-$id'))).controller!;
+    await tester.enterText(find.byKey(const Key('answer-gamma/Q1')), 'half a sentence');
+    await tester.tap(find.byKey(const Key('asks-delta')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('answer-gamma/Q1')), findsNothing);
+    await tester.tap(find.byKey(const Key('asks-all')));
+    await tester.pumpAndSettle();
+    expect(box('gamma/Q1').text, 'half a sentence');
+    // a held question comes while its answer is being written: another card, the same words
+    await tester.tap(find.byKey(const Key('asks-held')).first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('answer-gamma/Q3')));
+    await tester.enterText(find.byKey(const Key('answer-gamma/Q3')), 'yes, but');
+    cli.snapshot = two(asks: [askLine('Q1'), askLine('Q3')]).replaceFirst('@@flarmony 0', '@@flarmony 3.0.143');
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(box('gamma/Q3').text, 'yes, but');
+    // answered elsewhere meanwhile: the command refuses, the words stay
+    cli.answers['asks answer'] = const CliResult(2, 'flarmony: Q1 changed meanwhile');
+    await tester.ensureVisible(find.byKey(const Key('send-gamma/Q1')));
+    await tester.tap(find.byKey(const Key('send-gamma/Q1')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'asks').single, ['asks', 'answer', '--was', 'open', 'gamma', 'Q1', 'half a sentence']);
+    expect(box('gamma/Q1').text, 'half a sentence');
+    cli.answers.remove('asks answer');
+    await tester.tap(find.byKey(const Key('send-gamma/Q1')));
+    await tester.pumpAndSettle();
+    expect(box('gamma/Q1').text, '');
+    expect(m.drafts, {'gamma/Q3': 'yes, but'});
+  });
+
+  uiTest('3.0.143: two questions with one number have a card each; a pipe in an option stays one', (tester) async {
+    final m = await asks(tester, FakeCli(snap(asks: [askLine('Q1', options: 'A) read¦write B) read'), askLine('Q1', question: 'Another one?')])), filter: 'gamma');
+    expect(find.byKey(const Key('ask-gamma/Q1')), findsOneWidget);
+    expect(find.byKey(const Key('ask-gamma/Q1#2')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('option-gamma/Q1-A')));
+    await tester.pumpAndSettle();
+    expect(m.drafts['gamma/Q1'], 'A) read|write');
+  });
+
+  uiTest('3.0.143: an answer nobody owns asks who decided; a file that cannot be read keeps its questions', (tester) async {
+    final cli = FakeCli(snap(brief: ['att|orange|untracked|gamma|Q4|codex|Done?|B) y'], asks: [askLine('Q1'), replied]));
+    final m = await asks(tester, cli, filter: 'gamma');
+    await tester.tap(find.textContaining('Answered, waiting to be handled (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Who decided?'), findsOneWidget);
+    expect(find.text('Answer as written: B) y'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('mine-gamma/Q4')));
+    await tester.tap(find.byKey(const Key('mine-gamma/Q4')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'asks').single, ['asks', 'confirm', 'gamma', 'Q4']);
+    cli.snapshot = snap(asks: ['E|gamma|unreadable']);
+    await m.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('asks-unread')), findsOneWidget);
+    expect(find.byKey(const Key('ask-gamma/Q1')), findsOneWidget);
+    expect(find.byKey(const Key('asks-none')), findsNothing);
   });
 
   uiTest('the light look: the options and the answer box stand out from the white card', (tester) async {

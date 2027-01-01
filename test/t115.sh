@@ -20,10 +20,10 @@ check "… flarmony status every 15 seconds"                  0 "^while true; do
 ok "… a script that runs"                                   '[ -x "$FLARMONY_STATE_DIR/term/status.command" ] && bash -n "$FLARMONY_STATE_DIR/term/status.command"'
 check "… opened"                                            0 '/term/status\.command$' tail -n 1 "$W15/open.log"
 check "term events: the event log, followed"                0 '^OPENED events$' O15 "$CS" term events
-check "… its last 40 lines, then on"                        0 "^exec tail -n 40 -f '.*/events\.log'$" cat "$FLARMONY_STATE_DIR/term/events.command"
+check "… its last 40 lines, then on"                        0 "^exec tail -n 40 -F '.*/events\.log'$" cat "$FLARMONY_STATE_DIR/term/events.command"
 printf 'x\n' > "$W15/it's a log.txt"
 check "term log: a run's log, followed"                     0 '^OPENED log$' O15 "$CS" term log "$W15/it's a log.txt"
-check "… a name with a quote stays one word"                0 "^$W15/it's a log\.txt$" bash -c "sed 's/^exec tail -n 60 -f /printf \"%s\\\\n\" /' '$FLARMONY_STATE_DIR/term/log.command' | bash"
+check "… a name with a quote stays one word"                0 "^$W15/it's a log\.txt$" bash -c "sed 's/^exec tail -n 60 -f /printf \"%s\\\\n\" /' '$FLARMONY_STATE_DIR'/term/log-*.command | bash"
 check "… no such file: no"                                  2 'no such file' O15 "$CS" term log "$W15/none"
 check "… no file named: no"                                 2 'no such file' O15 "$CS" term log
 check "term: anything else, its usage"                      2 'usage: flarmony term status\|events\|log' O15 "$CS" term what

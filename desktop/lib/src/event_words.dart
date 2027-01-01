@@ -282,6 +282,10 @@ class HumanEvent {
           L('${auditorName(v('auditor'))} limiti doldu; ${v('task')} limit açılınca puanlanacak', "${auditorName(v('auditor'))}'s limit is used up; ${v('task')} is rated once it is open again"),
           Tone.warn
         );
+      case 'AUDIT-WAIT':
+        return ('hourglass', L('Codex denetimi bekliyor: limitinin kalanı sana ayrıldı (${codexUsed(v('five'), v('week'))})', 'The Codex audit waits: what is left of its limit is yours (${codexUsed(v('five'), v('week'))})'), Tone.calm);
+      case 'APPRAISE-WAIT' when v('reason') == 'room':
+        return ('hourglass', L('Codex okuması bekliyor: limitinin kalanı sana ayrıldı (${codexUsed(v('five'), v('week'))})', 'The Codex reading waits: what is left of its limit is yours (${codexUsed(v('five'), v('week'))})'), Tone.calm);
       case 'APPRAISE-WAIT' when v('reason') == 'limit':
         return ('hourglass', L('Codex puanlaması Codex limitinin açılmasını bekliyor', "The Codex appraisal waits for Codex's limit to open"), Tone.warn);
       case 'AUDIT-END':

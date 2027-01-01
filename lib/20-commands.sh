@@ -295,7 +295,7 @@ cmd_task() {
         echo "WARN heavy lock still held by $p: $(lock_line) — release it"
       fi
       for rf in "$RESID/$p"__*; do
-        [ -f "$rf" ] && echo "WARN still registered as running: $(kv_get "$rf" what) (until $(fmt_local "$(kv_get "$rf" until)"))"
+        [ -f "$rf" ] && [ "$(kv_get "$rf" project)" = "$p" ] && echo "WARN still registered as running: $(kv_get "$rf" what) (until $(fmt_local "$(kv_get "$rf" until)"))"
       done
       ;;
     *) die "usage: flarmony task start|done <project> <task>" ;;

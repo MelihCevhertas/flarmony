@@ -444,7 +444,7 @@ class _ProjectPageState extends State<ProjectPage> {
       if (replied.isNotEmpty) ...[
         Padding(
           padding: const EdgeInsets.only(top: 6),
-          child: Text(L("Cevapladıkların, reviewer'ın işlemesini bekliyor (${replied.length})", 'Answered by you, waiting for the reviewer (${replied.length})'), style: head),
+          child: Text(L('Cevaplanan sorular, işlenmeyi bekliyor (${replied.length})', 'Answered, waiting to be handled (${replied.length})'), style: head),
         ),
         for (final a in replied) AskCard(key: ValueKey('ask-${a.id}'), model: model, ask: a),
       ],

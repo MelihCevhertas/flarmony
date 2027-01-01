@@ -287,7 +287,7 @@ pappraise_evidence() {  # pappraise_evidence <project>: what Flarmony recorded a
 }
 
 pappraise_status() {  # pappraise_status status|show <project> [id]: as `appraise status`, for a project's appraisal
-  local sub="$1" p="$2" id="${3:-}" dp f s h st
+  local sub="$1" p="$2" id="${3:-}" dp f s h st w
   dp="$(pappraise_dir "$p")"; st="$dp/state"
   [ -n "$id" ] || id="$(head -n 1 "$dp/last" 2>/dev/null)"
   [ -n "$id" ] || { echo "no appraisal of $p yet"; return 0; }
@@ -296,7 +296,8 @@ pappraise_status() {  # pappraise_status status|show <project> [id]: as `apprais
   if [ "$sub" = show ]; then [ -f "$f" ] || die "appraise: $id has no answer (yet)"; cat "$f"; return 0; fi
   s="$(appraise_score "$f")"
   if [ "$(kv_get "$(appraise_dir)/current" id 2>/dev/null)" = "$id" ]; then echo "RUNNING $id (since $(fmt_dur "$(age "$(appraise_dir)/current")"))"
-  elif [ "$(kv_get "$dp/request" id 2>/dev/null)" = "$id" ]; then echo "WAITING $id (for the next dispatch, when no other appraisal runs)"
+  elif [ "$(kv_get "$dp/request" id 2>/dev/null)" = "$id" ]; then
+    w="$(codex_room_text "$(appraise_dir)/.room_wait")"; echo "WAITING $id (${w:-for the next dispatch, when no other appraisal runs})"
   elif [ -n "$s" ]; then h="$(appraise_high "$f")"; echo "DONE $id score=$s$( [ -z "$h" ] || printf ' high=%s/9' "$h") ($f)"
   elif [ "$(kv_get "$st" end_id)" = "$id" ] && [ "$(kv_get "$st" end_result)" = failed ]; then echo "FAILED $id ($(kv_get "$st" end_reason))"; return 1
   elif [ -f "$f" ] || [ -f "$f.log" ]; then echo "FAILED $id (no score; $( [ -f "$f" ] && echo "$f" || echo "$f.log"))"; return 1

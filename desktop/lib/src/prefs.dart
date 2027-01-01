@@ -69,7 +69,10 @@ class Prefs {
     if (f == null) return;
     try {
       f.parent.createSync(recursive: true);
-      f.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(_m));
+      // whole or not at all (3.0.143): a write cut off left half a file, and the next start knew no setting any more
+      final t = File('${f.path}.tmp');
+      t.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(_m), flush: true);
+      t.renameSync(f.path);
     } catch (_) {
       // a settings file that cannot be written: the app goes on with what it has in memory
     }

@@ -206,10 +206,13 @@ extension ModelActions on Model {
 
   Future<String> loadGate(String name) async => (await cli.run(['project', 'gate', name])).out.trim();
 
-  /// The owner's answer, sent only by Send: `flarmony asks answer <project> <Qn> <text>`, on one line.
-  Future<bool> answer(String project, String qid, String text) async {
+  /// The owner's answer, sent only by Send: `flarmony asks answer <project> <Qn> <text>`, on one line. `was`: the
+  /// question's state on the card; answered elsewhere meanwhile, it is not written over (a Flarmony before 3.0.143 does
+  /// not know the word).
+  Future<bool> answer(String project, String qid, String text, {String was = ''}) async {
     final oneLine = text.replaceAll('\n', ' ').trim();
-    final r = await act(['asks', 'answer', project, qid, oneLine],
+    final told = was.isNotEmpty && version.isNotEmpty && !versionOlder(version, '3.0.143');
+    final r = await act(['asks', 'answer', if (told) ...['--was', was], project, qid, oneLine],
         success: L('$qid cevaplandı; reviewer bir sonraki turunda işler.', "$qid answered; the reviewer handles it in its next run."));
     return r.code == 0;
   }
@@ -254,9 +257,20 @@ extension ModelActions on Model {
   }
 
   /// The questions file of a project, opened as the system opens it.
-  void openAskFile(String project) {
+  Future<void> openAskFile(String project) async {
     final p = this.project(project);
-    if (p != null) reveal('${p.path}/${p.reports}/${snap.askFile}');
+    if (p == null) return;
+    final f = '${p.path}/${p.reports}/${snap.askFile}';
+    if (!await host.open(f)) notify(L('Açılamadı: $f', 'Could not be opened: $f'), error: true);
+  }
+
+  /// The alert of an answer that did not come through Flarmony, while nobody has said whose it is (3.0.131); null: it
+  /// is the owner's.
+  AttentionItem? unsaid(AskItem a) {
+    for (final i in snap.attention) {
+      if (i.code == 'untracked' && i.project == a.project && i.a == a.qid) return i;
+    }
+    return null;
   }
 
   /// Claude Code in a terminal window, in the loop Flarmony can restart with an empty context (`session <p> open`).

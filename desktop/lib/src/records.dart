@@ -49,6 +49,17 @@ int? intAt(List<String> f, int i) => int.tryParse(at(f, i));
 /// "5.45" or "5,45" (an older flarmony under a Turkish locale) → 5.45
 double? numOf(String s) => double.tryParse(s) ?? double.tryParse(s.replaceAll(',', '.'));
 
+/// a < b as releases ("3.0.9" < "3.0.10"); a text that is not one is never older.
+bool versionOlder(String a, String b) {
+  final x = a.split('.').map(int.tryParse).toList(), y = b.split('.').map(int.tryParse).toList();
+  if (x.contains(null) || y.contains(null)) return false;
+  for (var i = 0; i < x.length || i < y.length; i++) {
+    final p = i < x.length ? x[i]! : 0, q = i < y.length ? y[i]! : 0;
+    if (p != q) return p < q;
+  }
+  return false;
+}
+
 String _dash(String s) => s == '-' ? '' : s;
 
 class LockInfo {

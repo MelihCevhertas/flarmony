@@ -16,11 +16,16 @@ queue_files() {  # queue_files <project>: queued prompt files in order, one path
 }
 
 tasks_today() {  # tasks_today <project>: TASK-START events since local midnight
+  # (1, and nothing, when the log is there and cannot be read: a count that is not known is not 0; 3.0.143)
   local c
-  # a task that went back to the queue (TASK-REQUEUED, 3.0.59) did not use the day's room: it starts again
+  [ -e "$LOG" ] || { echo 0; return 0; }
+  { [ -f "$LOG" ] && [ -r "$LOG" ]; } || return 1
+  # a task that went back to the queue (TASK-REQUEUED, 3.0.59) did not use the day's room: it starts again. Its own start is
+  # taken back, so one started yesterday gives nothing back today (3.0.143)
   c="$(awk -v from="$(day_start "$(now)")" -v p="$1" '($3 == "TASK-START" || $3 == "TASK-REQUEUED") && index($0, " project=" p " ") {
-         t = substr($2, 3) + 0; if (t >= from) c += ($3 == "TASK-START") ? 1 : -1 } END { print (c > 0 ? c : 0) }' "$LOG" 2>/dev/null)"
-  is_num "$c" || c=0
+         k = ""; for (i = 4; i <= NF; i++) if (index($i, "task=") == 1) k = substr($i, 6)
+         if ($3 == "TASK-START") { S[k] = (substr($2, 3) + 0 >= from); c += S[k] } else if (S[k]) { c--; S[k] = 0 } } END { print (c > 0 ? c : 0) }' "$LOG" 2>/dev/null)"
+  is_num "$c" || return 1
   echo "$c"
 }
 
@@ -47,11 +52,12 @@ dep_ok() {  # dep_ok <project> <task>: a "# depends:" task is done: its report s
 }
 # The ids in a "# depends:" line, comma-separated: words that name no task are none ("none", "yok", "-"), and a remark in
 # parentheses is no id (3.0.140, field cases of 18 and 31 Dec: a prompt with "# depends: none" waited for a task "none"
-# until its reviewer looked again and rewrote it).
+# until its reviewer looked again and rewrote it). Nor is what Markdown puts around one (`L104`, **L105**), or a Windows line
+# end (3.0.143: the first were dropped, and the prompt started before the task it waits for; the second waited for ever).
 # shellcheck disable=SC2034  # also read in lib/54-tasks.sh
 DEPS_AWK='function depids(l,   n, w, i, o) {
-  sub(/^# depends:[ \t]*/, "", l); gsub(/\([^)]*\)/, " ", l); n = split(l, w, /[ \t,;]+/); o = ""
-  for (i = 1; i <= n; i++) { sub(/[.:]+$/, "", w[i])
+  sub(/^# depends:[ \t]*/, "", l); gsub(/\([^)]*\)/, " ", l); gsub(/[\r`*"\047]|\[|\]/, "", l); n = split(l, w, /[ \t,;]+/); o = ""
+  for (i = 1; i <= n; i++) { sub(/[.:]+$/, "", w[i]); gsub(/^_+|_+$/, "", w[i])
     if (w[i] !~ /^[A-Za-z0-9]/ || tolower(w[i]) ~ /^(none|no|nothing|nil|yok|n\/a|and|ve|task|tasks)$/) continue
     o = o (o == "" ? "" : ",") w[i] }
   return o }
@@ -124,7 +130,27 @@ deps_stuck() {  # deps_stuck <project> [<prompt file>]: "<file>:<task>" for each
   done <<EOF_DS
 $(if [ -n "${2:-}" ]; then printf '%s\n' "$2"; else queue_files "$p"; fi)
 EOF_DS
+  deps_circle "$p" "${2:-}"
   return 0
+}
+deps_circle() {  # deps_circle <project> [<prompt file>]: "<file>:<task>" of the queued prompts that wait for each other
+  # (3.0.143: A for B and B for A stood for ever and no one was told), or for such a one. What a prompt waits for outside the
+  # queue is another matter: it comes, or deps_stuck names it
+  local q b
+  queue_files "$1" | while IFS= read -r q; do
+    [ -n "$q" ] || continue
+    b="$(basename "$q" .md)"; printf '%s|%s|%s\n' "$q" "${b#*_}" "$(deps_missing "$1" "$q" | tr '\n' ',')"
+  done | awk -F'|' -v only="${2:-}" '
+    { f[++n] = $1; Q[$2] = n; D[n] = $3 }
+    END {
+      do { ch = 0
+        for (i = 1; i <= n; i++) if (!ok[i]) { m = split(D[i], w, ","); go = 1
+          for (k = 1; k <= m; k++) if (w[k] != "" && (w[k] in Q) && !ok[Q[w[k]]]) go = 0
+          if (go) { ok[i] = 1; ch = 1 } }
+      } while (ch)
+      for (i = 1; i <= n; i++) if (!ok[i] && (only == "" || only == f[i])) { m = split(D[i], w, ",")
+        for (k = 1; k <= m; k++) if (w[k] != "" && (w[k] in Q) && !ok[Q[w[k]]]) { b = f[i]; sub(/.*\//, "", b); print b ":" w[k] } }
+    }'
 }
 
 queue_why() {  # queue_why <project>: why no queued prompt moved up, for tick's IDLE (3.0.107): "depends on=<ids>
@@ -143,7 +169,8 @@ queue_why() {  # queue_why <project>: why no queued prompt moved up, for tick's 
   gate_pending "$p" && { echo gate; return 0; }
   secret_held "$p" && { echo secret; return 0; }
   proj_in_hours "$p" || { echo hours; return 0; }
-  today="$(tasks_today "$p")"; cap="$(proj_cap "$p")"
+  cap="$(proj_cap "$p")"
+  today="$(tasks_today "$p")" || today="$cap"
   [ "$cap" -gt 0 ] && [ "$today" -ge "$cap" ] && echo "cap today=$today cap=$cap"
   return 0
 }
@@ -179,7 +206,8 @@ held_after() {  # held_after <project>: "<task>|<status>|<ended>" of the last ta
   fi
   [ -n "$lt" ] || return 0
   rv="$(head -n 1 "$rd/REVIEWED" 2>/dev/null | tr -d ' \t\r')"
-  [ "$rv" = "$lt" ] && return 0
+  # looked at since it ended: a second try under the same id is another end (3.0.143: the first one's look released it)
+  if [ "$rv" = "$lt" ]; then ka="$(mtime "$rd/REVIEWED")"; { is_num "$ka" && is_num "$at" && [ "$ka" -lt "$at" ]; } || return 0; fi
   rs="$(task_status "$p" "$lt")"
   status_ok "$ls" && status_ok "$rs" && return 0
   # blocked, incomplete or no report
@@ -187,9 +215,19 @@ held_after() {  # held_after <project>: "<task>|<status>|<ended>" of the last ta
 }
 
 promote_next() {  # promote_next <project>: the first queued prompt becomes next_prompt.md when the executor may take it
-  local p="$1" rd pf f first hd today ds qf lk
+  local p="$1" rd pf f first hd today ds qf lk b
   rd="$(reports_dir "$p")"; pf="$rd/next_prompt.md"; f="$EXECS/$p"
+  # a move cut off half way left one prompt under two names (3.0.143): the queue's goes, or the task would run twice
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    hd="$(basename "$b" .md)"; hd="${hd#*_}"
+    if [ "$b" -ef "$pf" ] || [ "$b" -ef "$rd/prompt_$hd.taken.md" ]; then rm -f "$b" 2> /dev/null; fi
+  done <<EOF_PN
+$(queue_files "$p")
+EOF_PN
   [ -e "$pf" ] && return 0
+  # settings that cannot be read hold no cap and no hours (3.0.143): nothing moves up until they can
+  { projset_unread "$p" || policy_unread; } && return 0
   # the first prompt in name order whose "# depends: <id>, <id>" tasks are all done (queue_first; Let's Work's queue
   # convention); one still being written stops the search, so the order is kept
   qf="$(queue_first "$p")"
@@ -217,7 +255,8 @@ promote_next() {  # promote_next <project>: the first queued prompt becomes next
     fi
     return 0
   fi
-  today="$(tasks_today "$p")"; local cap; cap="$(proj_cap "$p")"
+  local cap; cap="$(proj_cap "$p")"
+  today="$(tasks_today "$p")" || { [ "$cap" -gt 0 ] && return 0; today=0; }   # the log cannot be read now: not known (3.0.143)
   proj_in_hours "$p" || return 0   # outside the project's hours nothing moves up (tick says PAUSED reason=hours)
   if [ "$cap" -gt 0 ] && [ "$today" -ge "$cap" ]; then
     ds="$(day_start "$(now)")"
@@ -231,8 +270,10 @@ promote_next() {  # promote_next <project>: the first queued prompt becomes next
   lk="$(queue_lock "$p")"; file_lock "$lk" || return 0
   if [ "$(queue_first "$p")" != "$qf" ]; then file_unlock "$lk"; return 0; fi   # another one leads now: the next look takes it
   # ln fails when next_prompt.md appeared meanwhile (a reviewer chat wrote one): never overwrite it
-  if ! ln "$first" "$pf" 2>/dev/null; then file_unlock "$lk"; return 0; fi
-  if ! rm -f "$first"; then rm -f "$pf"; file_unlock "$lk"; return 0; fi
+  if ! ln "$first" "$pf" 2>/dev/null; then
+    # a disk without hard links (3.0.143: the queue stood still there, and said nothing): moved, never over another one
+    if [ -e "$pf" ] || ! mv -n "$first" "$pf" 2> /dev/null || [ -e "$first" ]; then file_unlock "$lk"; return 0; fi
+  elif ! rm -f "$first"; then rm -f "$pf"; file_unlock "$lk"; return 0; fi
   file_unlock "$lk"
   [ -f "$f" ] && kv_set "$f" queue_held ""
   log_ev PROMPT-PROMOTED "project=$p file=$(basename "$first") left=$(queue_files "$p" | grep -c .)"
@@ -245,14 +286,32 @@ unreviewed_of() {  # unreviewed_of <project>: ids of finished reports newer than
   unreviewed_reports "$1"
   noreport_of "$1"
 }
+reviewed_from() {  # reviewed_from <project> <when REVIEWED was written>: what ended before this moment was looked at.
+  # A report that ended while the reviewer was running, before it wrote REVIEWED, was not read by it (3.0.23: FU46
+  # ended 15 s after review 23 started, counted as reviewed, and FU47 waited on it for hours): the start of the last
+  # reviewer run counts when REVIEWED was written while it ran (it ended at or after that, or not yet), from the events
+  local rvt="$2" rs
+  rs="$(awk -v p="project=$1" -v w="$rvt" '
+    $4 != p { next }
+    $3 == "REVIEWER-START" { t = substr($2, 3) + 0; if (t <= w) { s = t; e = 0 } ; next }
+    $3 == "REVIEWER-END" { t = substr($2, 3) + 0; if (s > 0 && e == 0 && t >= s) e = t }
+    END { if (s > 0 && (e == 0 || e >= w)) print s; else print 0 }' "$LOG" 2>/dev/null)"
+  if is_num "$rs" && [ "$rs" -gt 0 ] && [ "$rs" -lt "$rvt" ]; then rvt="$rs"; fi
+  echo "$rvt"
+}
+
 unreviewed_reports() {  # unreviewed_reports <project>: ids of finished reports newer than REVIEWED, oldest first
-  local rd rv rvt cur f id m
+  local rd rv rvt cur f id m rs rv0
   rd="$(reports_dir "$1")"
   [ -d "$rd" ] || return 0
   rv="$(head -n 1 "$rd/REVIEWED" 2>/dev/null | tr -d ' \t\r')"
   cur=""
   [ "$(kv_get "$EXECS/$1" state 2>/dev/null)" = working ] && cur="$(kv_get "$EXECS/$1" task)"
   if [ ! -f "$rd/REVIEWED" ]; then
+    # the first look of a project (3.0.143): what Flarmony saw end here, oldest first; reports from before it, only the newest
+    rs="$(awk -v p="$1" '$3 == "TASK-DONE" && index($0 " ", " project=" p " ") { for (i = 4; i <= NF; i++) if (index($i, "task=") == 1) { k = substr($i, 6); if (k in S) sub("(^| )" k "( |$)", " ", o); S[k] = 1; o = o " " k } } END { print o }' "$LOG" 2> /dev/null)"
+    m=""; for id in $rs; do [ -f "$rd/task_$id.md" ] && [ "$id" != "$cur" ] && { echo "$id"; m=1; }; done
+    [ -z "$m" ] || return 0
     # shellcheck disable=SC2012  # task_<id>.md names are plain
     f="$( (cd "$rd" && ls -t task_*.md 2>/dev/null) | head -n 1)"
     [ -n "$f" ] || return 0
@@ -260,23 +319,14 @@ unreviewed_reports() {  # unreviewed_reports <project>: ids of finished reports 
     [ "$id" = "$cur" ] || echo "$id"
     return 0
   fi
-  rvt="$(mtime "$rd/REVIEWED")"; is_num "$rvt" || rvt=0
-  # a report that ended while the reviewer was running, before it wrote REVIEWED, was not read by it (3.0.23: FU46
-  # ended 15 s after review 23 started, counted as reviewed, and FU47 waited on it for hours): the start of the last
-  # reviewer run counts when REVIEWED was written while it ran (it ended at or after that, or not yet), from the events
-  local rs
-  rs="$(awk -v p="project=$1" -v w="$rvt" '
-    $4 != p { next }
-    $3 == "REVIEWER-START" { t = substr($2, 3) + 0; if (t <= w) { s = t; e = 0 } ; next }
-    $3 == "REVIEWER-END" { t = substr($2, 3) + 0; if (s > 0 && e == 0 && t >= s) e = t }
-    END { if (s > 0 && (e == 0 || e >= w)) print s; else print 0 }' "$LOG" 2>/dev/null)"
-  if is_num "$rs" && [ "$rs" -gt 0 ] && [ "$rs" -lt "$rvt" ]; then rvt="$rs"; fi
+  rv0="$(mtime "$rd/REVIEWED")"; is_num "$rv0" || rv0=0
+  rvt="$(reviewed_from "$1" "$rv0")"
   # shellcheck disable=SC2012
   (cd "$rd" && ls task_*.md 2>/dev/null) | while read -r f; do
     id="${f#task_}"; id="${id%.md}"
-    [ "$id" = "$rv" ] && continue
     [ "$id" = "$cur" ] && continue
     m="$(mtime "$rd/$f")"; is_num "$m" || continue
+    [ "$id" = "$rv" ] && [ "$m" -le "$rv0" ] && continue   # written again after its look: a second try (3.0.143)
     [ "$m" -ge "$rvt" ] && echo "$m $id"
   done | sort -k1,1n -k2,2 | awk '{ print $2 }'
 }
@@ -285,31 +335,42 @@ noreport_of() {  # noreport_of <project>: the task the queue waits for, when it 
   # wrote one: a crash, a stop, a limit after it had done something). The reviewer lists it like a report (3.0.59, the owner
   # 2 Dec: letswork's L84 held the queue for 28 hours while every review said there was nothing to do, since only a
   # task_<id>.md counted as something to review)
-  local hd cur=""
-  hd="$(held_after "$1")"; hd="${hd%%|*}"
+  local hd cur="" at rvd
+  hd="$(held_after "$1")"; at="${hd##*|}"; hd="${hd%%|*}"
   [ -n "$hd" ] || return 0
   [ "$(kv_get "$EXECS/$1" state 2>/dev/null)" = working ] && cur="$(kv_get "$EXECS/$1" task)"
   [ "$hd" = "$cur" ] && return 0
-  [ -f "$(reports_dir "$1")/task_$hd.md" ] && return 0
-  [ -n "$(task_status "$1" "$hd")" ] && return 0
+  # its report is on the reviewer's list. One from before the last look is on none, though the task ended (a crash after
+  # the report's last line) since: nobody was told (3.0.143)
+  if [ -f "$(reports_dir "$1")/task_$hd.md" ]; then
+    case " $(unreviewed_reports "$1" | tr '\n' ' ') " in *" $hd "*) return 0 ;; esac
+    rvd="$(mtime "$(reports_dir "$1")/REVIEWED")"
+    { is_num "$rvd" && is_num "$at" && [ "$at" -ge "$(reviewed_from "$1" "$rvd")" ]; } || return 0
+  elif [ -n "$(task_status "$1" "$hd")" ]; then return 0; fi
   echo "$hd"
 }
 
-last_id_of() {  # last_id_of <project>: the highest task id in reports, taken prompts, the queue and next_prompt.md
-  local rd pre
+last_id_of() {  # last_id_of <project>: the highest task id in reports, taken prompts, the queue and next_prompt.md, of the series
+  # its newest report is in. An id is letters and a number ("K95"); a project's label may be more ("MY-APP12", 3.0.143: such
+  # ids were not seen, and the reviewer was told to start again at 1)
+  local rd
   rd="$(reports_dir "$1")"
   [ -d "$rd" ] || return 0
-  # shellcheck disable=SC2012
-  pre="$( (cd "$rd" && ls -t task_*.md 2>/dev/null) | head -n 1 | sed -n 's/^task_\([A-Za-z]*\)[0-9].*/\1/p')"
   {
+    # shellcheck disable=SC2012
+    (cd "$rd" && ls -t task_*.md 2>/dev/null) | head -n 1 | sed 's/^task_/NEWEST /'
+    # shellcheck disable=SC2012
     (cd "$rd" && ls task_*.md prompt_*.taken.md 2>/dev/null) | sed -e 's/^task_//' -e 's/^prompt_//'
     (cd "$rd/queue" 2>/dev/null && ls ./*.md 2>/dev/null) | sed -e 's/^\.\///' -e 's/^[0-9]*_//'
-    [ -f "$rd/next_prompt.md" ] && sed -n 's/^# Task \([A-Za-z0-9]*\).*/\1/p' "$rd/next_prompt.md" | head -n 1
-  } | awk -v pre="$pre" '
-    { if (!match($0, /^[A-Za-z]+[0-9]+/)) next
-      id = substr($0, 1, RLENGTH); match(id, /[0-9]+$/)
-      px = substr(id, 1, RSTART - 1); nm = substr(id, RSTART) + 0
-      if (pre != "" && px != pre) next
+    [ -f "$rd/next_prompt.md" ] && sed -n 's/^# Task \([A-Za-z0-9_.-]*\).*/\1/p' "$rd/next_prompt.md" | head -n 1
+  } | awk '
+    function split_id(s) {  # px, nm: its letters and its number; 0 when it is no id
+      sub(/(\.taken)?\.md$/, "", s); px = ""
+      if (match(s, /^[A-Za-z]+[0-9]+/)) s = substr(s, 1, RLENGTH)
+      else if (s !~ /^[A-Za-z][A-Za-z0-9_-]*[-_][A-Za-z]*[0-9]+$/) return 0
+      match(s, /[0-9]+$/); px = substr(s, 1, RSTART - 1); nm = substr(s, RSTART) + 0; return 1 }
+    $1 == "NEWEST" { if (split_id($2)) pre = px; next }
+    split_id($1) { if (pre != "" && px != pre) next
       if (bid == "" || nm > best) { best = nm; bid = px nm } }
     END { if (bid != "") print bid }'
 }
@@ -318,22 +379,26 @@ last_id_of() {  # last_id_of <project>: the highest task id in reports, taken pr
 # "(waits: the partner's template)" — or in Turkish, "(bekliyor: …)". It is not ready work while it waits; one that
 # names only questions is ready again once none of them is open, one with a date once that day has come.
 backlog_ready() {  # backlog_ready <project>: the number of "- [ ]" items nothing marks as waiting
-  local rd open
+  local rd open q
   rd="$(reports_dir "$1")"
   [ -f "$rd/BACKLOG.md" ] || { echo 0; return 0; }
+  # (an answer that did not come from the owner's hand leaves its question open for the work it holds: 3.0.143)
   open="$(asks_in "$1" open | awk -F'|' '{ printf " %s", $3 }')"
+  for q in $(asks_in "$1" replied | cut -d'|' -f3); do ask_tracked "$1" "$q" || open="$open $q"; done
   LC_ALL=C awk -v open="$open " -v today="$(fmt_day "$(now)")" '
     /^- \[ \]/ {
       low = tolower($0)
       if (!match(low, /(waits|bekliyor)[ ]*:/)) { n++; next }
       w = substr($0, RSTART + RLENGTH); sub(/\).*$/, "", w)
-      if (match(w, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) { if (substr(w, RSTART, 10) <= today) n++; next }
-      rest = w; blocked = 0; refs = 0
+      rest = w; blocked = 0; refs = 0; day = 0
+      # a date that has come, and every question named beside it (3.0.143: the day alone made it ready)
+      if (match(w, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) { if (substr(w, RSTART, 10) > today) next; day = 1 }
       while (match(rest, /Q[0-9]+/)) {
         q = substr(rest, RSTART, RLENGTH); refs++
         if (index(open, " " q " ")) blocked = 1
         rest = substr(rest, 1, RSTART - 1) " " substr(rest, RSTART + RLENGTH)
       }
+      if (day) { if (!blocked) n++; next }
       gsub(/[ ,;.&+\/]+|and|ve|or|veya/, "", rest)
       if (refs > 0 && rest == "" && !blocked) n++
     }
@@ -369,7 +434,7 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
     lid="${last#task_}"; lid="${lid%.md}"
     ltitle="$(awk '/^# / { print substr($0, 3); exit }' "$rd/$last" | tr '|' '/')"
     lstatus="$(task_status "$p" "$lid" | tr '|' '/')"
-    lage=$(( n - $(mtime "$rd/$last") ))
+    lage="$(mtime "$rd/$last")"; is_num "$lage" || lage="$n"; lage=$(( n - lage ))
   fi
   reviewed="$(head -n 1 "$rd/REVIEWED" 2>/dev/null | tr -d ' \t\r')"
   backlog="$(grep -c '^- \[ \]' "$rd/BACKLOG.md" 2>/dev/null)"; is_num "$backlog" || backlog=0
@@ -460,7 +525,7 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
   echo "tasks_today|$today|$cap"
   echo "cost_recent|$(awk -F'|' -v p="$p" '$1 == "C" && $2 == p' "$STATE/task_costs" 2>/dev/null | tail -n 8 \
     | awk -F'|' '{ l = l (l == "" ? "" : ",") $3 "=" $7 } END { print (l == "" ? "-" : l) }')"
-  echo "lessons|$( [ -f "$STATE/lessons.log" ] && grep -c . "$STATE/lessons.log" || echo 0)"
+  echo "lessons|$(grep -c . "$STATE/lessons.log" 2> /dev/null | grep . || echo 0)"
   echo "last_id|${lastid:--}"
   echo "verdict|$verdict"
   # rules: the scheduler's section in the project's CLAUDE.md is current or outdated (- before the project's migration

@@ -20,9 +20,10 @@ import 'timeline_data.dart';
 import 'words.dart';
 
 part 'model_actions.dart';
+part 'model_read.dart';
 
-/// A question that wants the owner, shown over the open page (3.0.63). With a qid: one high-risk question; urgent
-/// without a qid: `count` new high-risk ones; not urgent: the morning reminder of the open questions.
+/// A question that wants the owner, shown over the open page (3.0.63). With a qid: one urgent question; urgent
+/// without a qid: `count` new urgent ones; not urgent: the morning reminder of the open questions.
 class AskNotice {
   const AskNotice({this.project = '', this.qid = '', this.urgent = false, this.count = 0});
   final String project;
@@ -30,10 +31,10 @@ class AskNotice {
   final bool urgent;
   final int count;
 
-  /// The open high-risk questions (what the app has now seen) and the notice for those it had not seen; null when none
+  /// The open urgent questions (high risk, or Flarmony's own), which the app has now seen, and the notice for those it had not; null when none
   /// is new. The drill's questions are its own: it answers them itself within minutes.
   static (List<String>, AskNotice?) newUrgent(List<AskItem> asks, Set<String> seen) {
-    final open = asks.where((a) => a.state == 'open' && !a.held && a.risk == 'high' && a.project != 'drill').toList();
+    final open = asks.where((a) => a.state == 'open' && !a.held && a.urgent && a.project != 'drill').toList();
     final fresh = open.where((a) => !seen.contains(a.id)).toList();
     final ids = open.map((a) => a.id).toList();
     if (fresh.isEmpty) return (ids, null);
@@ -49,8 +50,8 @@ class AskNotice {
   /// Still worth showing: its question is open (answered elsewhere: it goes), or for the others any such question is.
   bool stillOpen(List<AskItem> asks) {
     if (qid.isNotEmpty) return asks.any((a) => a.project == project && a.qid == qid && a.state == 'open');
-    if (urgent) return asks.any((a) => a.state == 'open' && !a.held && a.risk == 'high');
-    return asks.any((a) => a.state == 'open');
+    if (urgent) return asks.any((a) => a.state == 'open' && !a.held && a.urgent);
+    return asks.any((a) => a.state == 'open' && !a.held);
   }
 
   @override
@@ -69,7 +70,7 @@ class Model extends ChangeNotifier {
     final cached = this.prefs.ownerLang;
     if (cached != null && cached.isNotEmpty) Lang.owner = cached; // the owner's language from the last start (3.0.71)
     order = this.prefs.projectOrder;
-    timelineFilter = TimelineFilter(this.prefs.timelineHidden.toSet());
+    _timelineFilter = TimelineFilter(this.prefs.timelineHidden.toSet());
   }
 
   Cli cli; // replaced when the WSL distribution is changed in the settings
@@ -81,6 +82,12 @@ class Model extends ChangeNotifier {
   Map<String, ProgressInfo> progress = {};
   List<EventItem> events = [];
   List<AskItem> asks = [];
+
+  /// The projects whose questions file is there and could not be read: their questions stay as last read (3.0.143).
+  List<String> asksUnread = [];
+
+  /// Answers written and not sent, by question (`AskItem.id`): a card that leaves the page keeps its words (3.0.143).
+  final Map<String, String> drafts = {};
   Map<String, UsageInfo> usage = {};
   QuotaInfo quota = QuotaInfo();
   Map<String, List<TaskCost>> tasks = {};
@@ -123,7 +130,11 @@ class Model extends ChangeNotifier {
 
   TimelineData timeline = TimelineData();
   int timelineHours = 12;
-  TimelineFilter timelineFilter = TimelineFilter(<String>{});
+
+  /// The last read of the timeline failed: `timeline` is what was read before it (3.0.143).
+  bool timelineFailed = false;
+  TimelineFilter _timelineFilter = TimelineFilter(<String>{});
+  TimelineFilter get timelineFilter => _timelineFilter.within(projects.map((p) => p.name).toList());
 
   /// The owner's order of the projects (the sidebar, the cards); kept on this machine.
   List<String> order = [];
@@ -210,7 +221,8 @@ class Model extends ChangeNotifier {
     }
   }
 
-  int get openAskCount => asks.where((a) => a.state == 'open').length;
+  /// The open questions that have reached the owner (3.0.143: held ones brought a reminder that led to "No open question").
+  int get openAskCount => asks.where((a) => a.state == 'open' && !a.held).length;
 
   /// Projects in the owner's order; a project the owner has not placed yet keeps its place from projects.conf, after
   /// the placed ones.
@@ -279,7 +291,7 @@ class Model extends ChangeNotifier {
   }
 
   void setTimelineFilter(TimelineFilter f) {
-    timelineFilter = f;
+    _timelineFilter = f;
     prefs.timelineHidden = f.hidden.toList()..sort();
     notifyListeners();
   }
@@ -457,7 +469,11 @@ class Model extends ChangeNotifier {
     if (changed('projects')) projects = ordered(newProjects, order);
     if (changed('progress')) progress = newProgress;
     if (changed('events')) events = EventItem.parse(r.rawEvents).reversed.toList();
-    if (changed('asks')) asks = AskItem.parse(r.rawAsks);
+    if (changed('asks')) {
+      final lost = AskItem.unread(r.rawAsks);
+      asks = [...AskItem.parse(r.rawAsks), ...asks.where((a) => lost.contains(a.project))];
+      asksUnread = lost;
+    }
     final n = askNotice;
     if (n != null && !n.stillOpen(asks)) askNotice = null; // answered elsewhere
     final w = r.watch;
@@ -513,13 +529,22 @@ class Model extends ChangeNotifier {
     loadTimeline();
   }
 
+  /// A range picked while a read runs is read right after it, and only the picked one is shown (3.0.143); a read that
+  /// failed changes nothing but `timelineFailed`.
   Future<void> loadTimeline() async {
     if (_timelineBusy) return;
     _timelineBusy = true;
     try {
-      final lanes = projects.map((p) => p.name).toList();
-      timeline = TimelineData.parse((await cli.run(['timeline', '--hours', '$timelineHours'])).out, lanes);
-      notifyListeners();
+      var hours = 0;
+      while (hours != timelineHours) {
+        hours = timelineHours;
+        final r = await cli.run(['timeline', '--hours', '$hours']);
+        if (hours != timelineHours) continue;
+        final d = TimelineData.parse(r.out);
+        timelineFailed = r.code != 0 || !d.loaded;
+        if (!timelineFailed) timeline = d;
+        notifyListeners();
+      }
     } finally {
       _timelineBusy = false;
     }
@@ -632,6 +657,9 @@ class Model extends ChangeNotifier {
         return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", ' I started the reviewer now; the queue goes on by itself once it has looked.');
       case 'busy':
         return head + L(' Reviewer şu an çalışıyor; bitince sıra devam eder.', ' The reviewer is running now; the queue goes on when it ends.');
+      case 'next':
+        return head +
+            L(' Reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca başlar.', ' The reviewer could not start now (a limit, the network or a halt); it starts when that clears.');
       default:
         return head + L(' Reviewer bir sonraki turunda bakar.', ' The reviewer looks in its next run.');
     }
@@ -651,47 +679,11 @@ class Model extends ChangeNotifier {
         return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", ' I started the reviewer now; it settles the queue.');
       case 'busy':
         return head + L(' Reviewer şu an çalışıyor; sırayı o düzeltir.', ' The reviewer is running now; it settles the queue.');
+      case 'next':
+        return head +
+            L(' Reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca başlar.', ' The reviewer could not start now (a limit, the network or a halt); it starts when that clears.');
       default:
         return head + L(' Reviewer bir sonraki turunda sırayı düzeltir.', ' The reviewer settles the queue in its next run.');
     }
   }
-
-}
-
-/// One read of everything the snapshot holds.
-class _Read {
-  _Read({required this.briefCode, required this.briefOut, this.rawProjects = ''});
-
-  factory _Read.of(List<Section> secs) {
-    Section? one(String name) {
-      for (final s in secs) {
-        if (s.name == name) return s;
-      }
-      return null;
-    }
-
-    final b = one('brief');
-    final r = _Read(
-        briefCode: b == null ? 1 : (int.tryParse(b.arg) ?? 1), briefOut: b?.body ?? '', rawProjects: one('projects')?.body ?? '')
-      ..head = one('flarmony')
-      ..rawMotors = one('motors')?.body ?? ''
-      ..rawEvents = one('events')?.body ?? ''
-      ..rawAsks = one('asks')?.body ?? '';
-    final w = one('watch');
-    r.watch = w == null ? const Watch() : Watch.parse(w.body); // 3.0.108: none before it
-    for (final s in secs) {
-      if (s.name == 'progress') r.progress[s.arg] = s.body;
-    }
-    return r;
-  }
-
-  final int briefCode;
-  final String briefOut;
-  final String rawProjects;
-  Section? head;
-  String rawMotors = '';
-  String rawEvents = '';
-  String rawAsks = '';
-  Watch? watch;
-  final Map<String, String> progress = {};
 }

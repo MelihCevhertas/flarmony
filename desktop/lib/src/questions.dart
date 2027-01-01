@@ -51,8 +51,8 @@ class _QuestionsPageState extends State<QuestionsPage> {
   }
 
   static String get flowInfo => L(
-      "Geldi: Flarmony'nin ilk gördüğü sorular. Senin cevabın: uygulamadan ya da sohbetten verdiklerin; bekleme, sorunun gelmesinden cevabına kadar geçen süre. Hiçbir soru senin yerine cevaplanmaz (27 Kasım): soru sen cevaplayana kadar açık kalır, reviewer o arada ona bağlı olmayan işlere devam eder. Düşük ve orta riskli sorular sana 09:00 ve 18:00'de gelir, yüksek riskliler ve Flarmony'nin kendi soruları hemen. Soru sayısına sınır yok.",
-      "Came: the questions Flarmony first saw. Your answer: the ones you gave in the app or in a chat; waiting is the time from the question's arrival to your answer. No question is answered for you (27 November): it stays open until you answer, and the reviewer goes on with the work that does not depend on it. Low and medium risk questions come to you at 09:00 and 18:00, high-risk ones and Flarmony's own questions at once. There is no limit on the number of questions.");
+      "Geldi: Flarmony'nin ilk gördüğü sorular. Senin cevabın: uygulamadan ya da sohbetten verdiklerin; bekleme, sorunun gelmesinden cevabına kadar geçen süre. Policy.conf'ta otomatik varsayılanı (ASK_DEFAULT_HOURS) kendin açmadıkça hiçbir soru senin yerine cevaplanmaz (27 Kasım): soru sen cevaplayana kadar açık kalır, reviewer o arada ona bağlı olmayan işlere devam eder. Düşük ve orta riskli sorular sana soru saatlerinde gelir (değiştirmediysen 09:00 ve 18:00), yüksek riskliler ve Flarmony'nin kendi soruları hemen. Haftalık bir sınır koymadıysan soru sayısına sınır yok.",
+      "Came: the questions Flarmony first saw. Your answer: the ones you gave in the app or in a chat; waiting is the time from the question's arrival to your answer. Unless you turned on the automatic default in policy.conf (ASK_DEFAULT_HOURS), no question is answered for you (27 November): it stays open until you answer, and the reviewer goes on with the work that does not depend on it. Low and medium risk questions come to you at the question hours (09:00 and 18:00 if you did not change them), high-risk ones and Flarmony's own questions at once. There is no limit on the number of questions unless you set a weekly one.");
 
   /// The projects that have a question, in the sidebar's order, with their open (now shown) questions.
   List<AskProject> get askProjects {
@@ -109,6 +109,15 @@ class _QuestionsPageState extends State<QuestionsPage> {
           padding: const EdgeInsets.fromLTRB(22, 14, 22, 22),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _spaced(16, [
             ..._flowLine(context),
+            if (model.asksUnread.isNotEmpty)
+              FlCard(
+                key: const Key('asks-unread'),
+                tint: Look.orange(context),
+                child: Text(
+                    L('Soru dosyası okunamadı: ${model.asksUnread.join(', ')}. Bu projenin son okunan soruları gösteriliyor.',
+                        'The questions file could not be read: ${model.asksUnread.join(', ')}. The questions read before are shown.'),
+                    style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
+              ),
             ..._openSection(context),
             ..._heldSection(context),
             ..._repliedSection(context),
@@ -177,7 +186,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
   /// "Son 7 gün: …": the week's question flow, all projects together.
   List<Widget> _flowLine(BuildContext context) {
     final flow = model.stats.allAsks;
-    if (flow.new7 + flow.byOwner + flow.byDefault == 0) return const [];
+    if (flow.new7 + flow.byOwner + flow.byChat + flow.byDefault == 0) return const [];
     final style = TextStyle(fontSize: Fonts.callout, color: Look.secondary(context));
     return [
       Row(key: const Key('asks-flow'), children: [
@@ -198,6 +207,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
     final open = openAsks;
     final cur = current;
     if (open.isEmpty) {
+      if (model.asksUnread.any((p) => cur == '*' || cur == p)) return const []; // not known: no green card
       return [
         FlCard(
           key: const Key('asks-none'),
@@ -208,7 +218,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
             Expanded(
               child: Text(
                 cur == '*'
-                    ? L("Açık soru yok. Sorular sana 09:00 ve 18:00'de gelir; yüksek riskliler hemen.", 'No open question. Questions come to you at 09:00 and 18:00; high-risk ones at once.')
+                    ? L('Açık soru yok. Sorular sana soru saatlerinde gelir; yüksek riskliler hemen.', 'No open question. Questions come to you at the question hours; high-risk ones at once.')
                     : L('$cur projesinde açık soru yok.', 'No open question in $cur.'),
                 style: TextStyle(fontSize: Fonts.body, color: Look.text(context)),
               ),
@@ -274,7 +284,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
         key: const Key('asks-replied'),
         open: showReplied,
         onToggle: (v) => setState(() => showReplied = v),
-        label: Text(L("Cevapladıkların, reviewer'ın işlemesini bekliyor (${replied.length})", 'Answered by you, waiting for the reviewer (${replied.length})'),
+        label: Text(L('Cevaplanan sorular, işlenmeyi bekliyor (${replied.length})', 'Answered, waiting to be handled (${replied.length})'),
             style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context))),
         child: Padding(
           padding: const EdgeInsets.only(top: 8),
@@ -321,9 +331,24 @@ class AskCard extends StatefulWidget {
 }
 
 class _AskCardState extends State<AskCard> {
-  final TextEditingController text = TextEditingController();
+  late final TextEditingController text = TextEditingController(text: widget.model.drafts[widget.ask.id] ?? '');
   final FocusNode box = FocusNode();
   bool sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    text.addListener(_keep);
+  }
+
+  /// What is written stays while the card is away: another project's tab, a held question that comes (3.0.143).
+  void _keep() {
+    if (text.text.isEmpty) {
+      widget.model.drafts.remove(widget.ask.id);
+    } else {
+      widget.model.drafts[widget.ask.id] = text.text;
+    }
+  }
 
   @override
   void dispose() {
@@ -338,6 +363,7 @@ class _AskCardState extends State<AskCard> {
     final m = widget.model;
     final opts = parseOptions(a.options);
     final replied = a.state == 'replied';
+    final unsaid = replied ? m.unsaid(a) : null; // whose decision it was is not known (3.0.131)
     final body = TextStyle(fontSize: Fonts.body, color: Look.text(context));
     return FlCard(
       tint: widget.focused ? Look.amber : (a.state == 'open' ? tint(Look.amberRgb, 0.6) : null),
@@ -351,7 +377,9 @@ class _AskCardState extends State<AskCard> {
           ),
           if (replied) ...[
             const SizedBox(width: 8),
-            StatusBadge(title: L('Cevaplandı · reviewer işleyecek', 'Answered · the reviewer will handle it'), icon: 'checkmark', tone: Tone.good),
+            unsaid == null
+                ? StatusBadge(title: L('Cevaplandı · işlenecek', 'Answered · to be handled'), icon: 'checkmark', tone: Tone.good)
+                : StatusBadge(title: L('Kararı kim verdi?', 'Who decided?'), icon: 'person.crop.circle.badge.questionmark', tone: Tone.warn),
           ],
           const SizedBox(width: 8),
           MacButton(L('Dosyada aç', 'Open in the file'), key: Key('ask-file-${a.id}'), style: MacStyle.borderless, onPressed: () => m.openAskFile(a.project)),
@@ -368,13 +396,20 @@ class _AskCardState extends State<AskCard> {
           Wrap(spacing: 8, runSpacing: 8, children: [for (final o in opts) _option(context, a, o, opts)])
         else if (a.options.isNotEmpty && a.options != '—')
           SelectableText(L('Seçenekler: ', 'Options: ') + a.options, style: body),
-        if (replied && a.answer.isNotEmpty) SelectableText(L('Cevabın: ', 'Your answer: ') + a.answer, style: TextStyle(fontSize: Fonts.body, color: Look.green(context))),
+        if (replied && a.answer.isNotEmpty) SelectableText((unsaid == null ? L('Cevabın: ', 'Your answer: ') : L('Yazılan cevap: ', 'Answer as written: ')) + a.answer,
+              style: TextStyle(fontSize: Fonts.body, color: unsaid == null ? Look.green(context) : Look.text(context))),
+        if (unsaid != null)
+          Wrap(spacing: 8, runSpacing: 6, children: [
+            MacButton(decidedByMe(), key: Key('mine-${a.id}'), onPressed: () => m.confirmAnswer(a.project, a.qid)),
+            MacButton(decidedByTool(unsaid.b), key: Key('tool-${a.id}'), onPressed: () => m.reopenAsk(a.project, a.qid)),
+          ]),
         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
           Expanded(
             child: MacField(
               fieldKey: Key('answer-${a.id}'),
               controller: text,
               focusNode: box,
+              enabled: !sending, // what is written now would be lost when the answer is in (3.0.143)
               maxLines: 10, // a long option is read whole once picked (the owner, 30 Nov)
               hint: replied ? L('Cevabı değiştir', 'Change the answer') : L('Cevabın', 'Your answer'),
               onChanged: (_) => setState(() {}), // Send follows what is in the box
@@ -428,8 +463,10 @@ class _AskCardState extends State<AskCard> {
   }
 
   Future<void> _send() async {
+    final m = widget.model, a = widget.ask;
     setState(() => sending = true);
-    final ok = await widget.model.answer(widget.ask.project, widget.ask.qid, text.text);
+    final ok = await m.answer(a.project, a.qid, text.text, was: a.state);
+    if (ok) m.drafts.remove(a.id); // its card may be gone by now
     if (!mounted) return;
     setState(() {
       sending = false;

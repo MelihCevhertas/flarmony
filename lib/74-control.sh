@@ -247,7 +247,7 @@ halted() { [ -f "$STATE/halt" ]; }
 cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anywhere; running runs are stopped too)
   # a run that could not be stopped now (it was just starting, or did not take the signal) is the next dispatch's to stop,
   # and said so (3.0.140: "stopped" was said while it went on)
-  local p keep=0 n=0 left=""
+  local p keep=0 n=0 left="" i=0
   [ "${1:-}" = --keep-running ] && keep=1
   mkdir -p "$STATE"
   halted || { printf 'since=%s\nbudget=%s\n' "$(now)" "$(budget_mode)" > "$STATE/halt"; } 2> /dev/null ||
@@ -262,7 +262,14 @@ cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anyw
   if [ "$keep" = 0 ]; then
     for p in $(proj_names); do
       run_active "$p" || continue
-      if cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); elif run_active "$p"; then left="$left $p"; fi
+      cmd_stop "$p" > /dev/null 2>&1; left="$left $p"
+    done
+    # told is not stopped (3.0.143): a few seconds to end; one that has not is the next dispatch's to stop
+    while [ -n "$left" ]; do
+      p="$left"; left=""
+      for p in $p; do if run_active "$p"; then left="$left $p"; else n=$(( n + 1 )); fi; done
+      [ -n "$left" ] && [ "$i" -lt "${FLARMONY_HALT_TRIES:-20}" ] || break
+      sleep 0.5; i=$(( i + 1 ))
     done
     [ -z "$left" ] || : > "$STATE/halt.stop-runs"
   fi
@@ -276,7 +283,8 @@ halt_tend() {  # dispatch: a halt asked from a chat stops the running runs here
   if ! halted; then rm -f "$STATE/halt.stop-runs"; return 0; fi   # resumed meanwhile
   for p in $(proj_names); do
     run_active "$p" || continue
-    if cmd_stop "$p" > /dev/null 2>&1; then n=$(( n + 1 )); elif run_active "$p"; then left=1; fi
+    cmd_stop "$p" > /dev/null 2>&1; sleep 1
+    if run_active "$p"; then left=1; else n=$(( n + 1 )); fi
   done
   [ "$left" = 1 ] || rm -f "$STATE/halt.stop-runs"
   log_ev HALT "stopped=$n via=chat-dispatch"

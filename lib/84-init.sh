@@ -51,6 +51,7 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   if cx="$(codex_bin 2>/dev/null)"; then echo "OK    codex: $cx ($(motor_login_text codex); a project's tasks, reviewer, second opinion or audit, where chosen)"; found=1
   elif motor_in_use codex; then echo "WARN  codex not found: $(motor_install_hint codex)"
   else echo "INFO  codex not found: Claude Code runs the tasks, the owner rates the weekly picks (that is fine)"; fi
+  if cx="$(agy_bin 2> /dev/null)"; then echo "OK    agy: $cx"; found=1; fi   # alone is enough (3.0.143)
   [ -n "$found" ] || sched=""
   # an npm-installed one needs its interpreter (node) where the dispatch job runs (3.0.85)
   w="$(motor_path_record)"; [ -n "$w" ] && echo "OK    the dispatch job finds node (or the interpreter an AI tool needs) in: $w"

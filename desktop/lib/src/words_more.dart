@@ -216,6 +216,14 @@ String auditorName(String a) => switch (a) {
       _ => a,
     };
 
+/// What of Codex's limits is used up, as Codex said it (3.0.142): "-" when it did not.
+String codexUsed(String five, String week) => int.tryParse(five) == null && int.tryParse(week) == null
+    ? L('ne kaldığını söylemiyor', 'it does not say how much')
+    : [
+        if (int.tryParse(five) != null) L('5 saatliğin %$five dolu', '$five% of the 5 hours used'),
+        if (int.tryParse(week) != null) L('haftalığın %$week dolu', '$week% of the week used'),
+      ].join(', ');
+
 String get spotCheckInfo => L(
     'Reviewer\'ın kabul ettiği görevlerin bir kısmı denetime seçilir: her proje kendi oranını seçer (Ayarlar sekmesinde, Denetim). Her kabul edilen görev bu olasılıkla seçilir; seçim sonradan değişmez. Oran değişince yalnız bundan sonra kabul edilenlere uygulanır.\n\nSeçilenleri o projenin denetçisi puanlar: sen, Claude Code, Codex ya da Antigravity CLI. Bir yapay zekâ denetçi yalnız görevin metnini okur (prompt, rapor, reviewer\'ın özeti ve kararı, fark), hiçbir dosyaya yazamaz; notu ve gerekçesi Denetim sayfasında görünür. "Kötü" derse sana soru gelir ve senin cevabın son not olur. Sen istediğin görevi istediğin an puanlayabilirsin: senin notun her zaman denetçininkinin önüne geçer.\n\nGörevleri yapan araçla denetçi aynıysa bu dışarıdan bir bakış olmaz. Oran arttıkça denetçinin harcadığı limit ve sana gelebilecek "kötü" soruları da artar. Kapalı: bu projeden görev seçilmez.',
     'Part of the tasks the reviewer accepted is picked for the audit: each project chooses its own share (its Settings tab, Audit). Each accepted task is picked with that chance; a pick never changes. A new share holds for the tasks accepted from then on.\n\nThe picks are rated by that project\'s auditor: you, Claude Code, Codex or the Antigravity CLI. An AI auditor reads only the task\'s text (prompt, report, the reviewer\'s summary and decision, diff) and cannot write to any file; its rating and reasons show on the Audit page. If it says "bad", you get a question and your answer is the final rating. You can rate any task at any time: your rating always comes before the auditor\'s.\n\nWhen the tool that does the tasks also audits them, this is no outside look. A larger share means more of the auditor\'s limit and more possible "bad" questions for you. Off: none of this project\'s tasks is picked.');

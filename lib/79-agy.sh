@@ -203,9 +203,9 @@ launch_agy() {  # launch_agy <project>: `agy -p` on the project's next prompt, i
   fi
   mkdir -p "$runs"
   ts="$(date -u +%Y%m%dT%H%M%SZ)"; log="$runs/$ts.log"
-  render_prompt "$p" "$dir/headless_prompt.txt" > "$runs/$ts.prompt"
+  run_prompt "$p" "$runs/$ts.prompt" || return 1
   : > "$runs/$ts.guard"
-  printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=agy\ntree=%s\n' "$ts" "$(now)" "$log" "$(agy_tree "$p")" > "$runs/current"
+  { printf 'pid=starting\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=agy\ntree=%s\n' "$ts" "$(now)" "$log" "$(agy_tree "$p")" > "$runs/current" && : > "$log"; } 2> /dev/null || { run_unwritten "$p" "$runs/current"; return 1; }
   if halted; then rm -f "$runs/current"; echo "not started: everything is stopped"; return 1; fi   # halt came meanwhile (3.0.140)
   shell="$(plat_run_shell)"
   # through the user's login shell, as Claude Code's runs (its commands find what a terminal finds); every permission
@@ -221,7 +221,7 @@ launch_agy() {  # launch_agy <project>: `agy -p` on the project's next prompt, i
       "$FL_BIN" -p "$(cat "$FL_PROMPT_FILE")" --dangerously-skip-permissions --disable-slash-commands --add-dir "$FL_PATH" < /dev/null &
     fi
     cpid=$!
-    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=agy\ntree=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$FL_TREE" > "$FL_RUNS/current"
+    printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=agy\ntree=%s\npst=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$FL_TREE" "$(ps -o lstart= -p "$cpid" 2> /dev/null | tr -s " " | sed "s/^ //; s/ \$//")" > "$FL_RUNS/current" || kill "$cpid"
     "$FL_SELF" _awake "$cpid" > /dev/null 2>&1 &
     wait "$cpid"; rc=$?
     "$FL_SELF" _run-ended "$FL_P" "$FL_TS" "$rc"

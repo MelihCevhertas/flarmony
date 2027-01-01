@@ -99,7 +99,7 @@ wr132 Q6 answered ""   # the reviewer applies it and closes the question, as for
 at $(( DAY + 560 )) dispatch > /dev/null 2>&1
 absent "… closed by the reviewer after that: still no alert"   'ASK-ANSWER-UNTRACKED project=gamma q=Q6' cat "$LOGF"
 # a message older than the question cannot answer it
-printf '\n## Q8 · 2026-11-27 · G1 · open\n**Question:** Soru 8?\n**Risk:** high\n**Answer:**\n' >> "$A132"
+printf '\n## Q8 · 2026-11-27 · G1 · open\n**Question:** Soru 8?\n**Options:** A) x B) y\n**Risk:** high\n**Answer:**\n' >> "$A132"
 at $(( DAY + 600 )) dispatch > /dev/null 2>&1
 check "a message older than the question: refused"             2 'M1 is older than Q8' R132 env FLARMONY_NOW=$(( DAY + 610 )) "$CS" msg answers gamma M1 Q8 "A) x"
 check "from a mounted view (a reviewer in the cloud): recorded" 0 '^ANSWERED gamma Q8$' sh -c "FLARMONY_NOW=$(( DAY + 620 )) '$CS' msg add gamma 'Q8: B' > /dev/null 2>&1; FLARMONY_MOUNT_ROOT='$HOME' FLARMONY_NOW=$(( DAY + 630 )) '$CS' msg answers gamma M10 Q8 'B) y'"

@@ -30,6 +30,14 @@
 # (flarmony project set <p> audit N). Which AI tool does each role is chosen per project, not here.
 #AUDIT_PCT=5
 
+# Codex's limits are yours (ChatGPT draws on them too). What Flarmony starts on Codex by itself asks Codex first what is left
+# (no usage): it reads a whole project (an appraisal) only with this much free, in percent, of the 5-hour and of the weekly
+# limit, and rates a task (the audit) only with CODEX_AUDIT_FREE free of both. 0: never asked. A project whose executor or
+# reviewer is Codex is not held here.
+#CODEX_READ_FREE_5H=70
+#CODEX_READ_FREE_WEEK=50
+#CODEX_AUDIT_FREE=20
+
 # macOS: what Flarmony.app is: flutter (desktop/: the ready one from the GitHub Release, built here only where that
 # cannot be had) or swift (macapp/, the earlier app, built with the Command Line Tools).
 #MAC_APP=flutter

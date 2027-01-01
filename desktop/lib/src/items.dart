@@ -120,6 +120,8 @@ class AskItem {
     this.fallbackAt,
     this.shownAt,
     this.heldUntil,
+    this.own = false,
+    this.nth = 1,
   });
   final String project;
   final String qid;
@@ -136,33 +138,51 @@ class AskItem {
   final int? fallbackAt;
   final int? shownAt; // when it reached the owner; null while it is held
   final int? heldUntil;
+  final bool own; // it came at once though its risk is not high: one of Flarmony's own (3.0.143)
+  final int nth; // 2 for the second question with the same number in the file: a card of its own
 
-  String get id => '$project/$qid';
+  String get id => nth < 2 ? '$project/$qid' : '$project/$qid#$nth';
+
+  /// Wants the owner at once.
+  bool get urgent => risk == 'high' || own;
 
   /// Held: Flarmony keeps it back until the next question hour or next week.
   bool get held => state == 'open' && shownAt == null && heldUntil != null;
 
-  static List<AskItem> parse(String out) => [
+  /// The projects whose questions file could not be read ("E|<project>|unreadable").
+  static List<String> unread(String out) => [
         for (final f in records(out))
-          if (at(f, 0) == 'A')
-            AskItem(
-              project: at(f, 1),
-              qid: at(f, 2),
-              date: at(f, 3),
-              task: at(f, 4),
-              state: at(f, 5),
-              question: at(f, 6),
-              why: at(f, 7),
-              options: at(f, 8),
-              recommendation: at(f, 9),
-              answer: at(f, 10),
-              fallback: at(f, 11),
-              risk: at(f, 12),
-              fallbackAt: intAt(f, 13),
-              shownAt: intAt(f, 14),
-              heldUntil: intAt(f, 15),
-            ),
+          if (at(f, 0) == 'E') at(f, 1),
       ];
+
+  static List<AskItem> parse(String out) {
+    final seen = <String, int>{};
+    // a pipe in the options comes as a broken bar (a record's fields are parted by pipes)
+    String whole(String s) => s.replaceAll('¦', '|');
+    return [
+      for (final f in records(out))
+        if (at(f, 0) == 'A')
+          AskItem(
+            project: at(f, 1),
+            qid: at(f, 2),
+            date: at(f, 3),
+            task: at(f, 4),
+            state: at(f, 5),
+            question: at(f, 6),
+            why: at(f, 7),
+            options: whole(at(f, 8)),
+            recommendation: whole(at(f, 9)),
+            answer: at(f, 10),
+            fallback: at(f, 11),
+            risk: at(f, 12),
+            fallbackAt: intAt(f, 13),
+            shownAt: intAt(f, 14),
+            heldUntil: intAt(f, 15),
+            own: at(f, 16) == '1',
+            nth: seen.update('${at(f, 1)}/${at(f, 2)}', (n) => n + 1, ifAbsent: () => 1),
+          ),
+    ];
+  }
 }
 
 /// A filling limit is worth the owner's attention only when the pace of the window so far fills it before it resets,

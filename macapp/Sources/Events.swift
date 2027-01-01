@@ -160,6 +160,8 @@ struct HumanEvent: Identifiable {
         case "AUDIT-PICK": icon = "dice"; text = L("\(v("task")) denetime seçildi", "\(v("task")) picked for the audit"); tone = .calm
         case "AUDIT-START": icon = "sparkles"; text = L("\(auditorName(v("auditor"))) \(v("task")) görevini puanlıyor", "\(auditorName(v("auditor"))) is rating \(v("task"))"); tone = .calm
         case "AUDIT-END" where v("rating") == "limit": icon = "hourglass"; text = L("\(auditorName(v("auditor"))) limiti doldu; \(v("task")) limit açılınca puanlanacak", "\(auditorName(v("auditor")))'s limit is used up; \(v("task")) is rated once it is open again"); tone = .warn
+        case "AUDIT-WAIT": icon = "hourglass"; text = L("Codex denetimi bekliyor: limitinin kalanı sana ayrıldı", "The Codex audit waits: what is left of its limit is yours"); tone = .calm
+        case "APPRAISE-WAIT" where v("reason") == "room": icon = "hourglass"; text = L("Codex okuması bekliyor: limitinin kalanı sana ayrıldı", "The Codex reading waits: what is left of its limit is yours"); tone = .calm
         case "APPRAISE-WAIT" where v("reason") == "limit": icon = "hourglass"; text = L("Codex puanlaması Codex limitinin açılmasını bekliyor", "The Codex appraisal waits for Codex's limit to open"); tone = .warn
         case "AUDIT-END":
             let r = v("rating")
