@@ -167,6 +167,16 @@ asks you what it needs in the app. Answer there (choose an option, add to it, pr
 own and asks whenever something is yours to decide. `flarmony help` lists the options of `project add` (ports,
 emulator, priority).
 
+Rather talk it through? `flarmony project prompt myapp` (or "Copy the text" in the app) prints a prompt for a chat of Claude
+Code or Codex on this machine: it goes through the questions with you and records your answers. `flarmony project prompt`
+alone starts a new project that way.
+
+Everything is committed on your machine only. Nothing is pushed, and GitHub is not brought up, unless the project has a GitHub
+remote or you ask for it.
+
+On a Mac, keep projects out of Documents, Desktop, Downloads and iCloud Drive: macOS keeps background jobs out of those
+folders. A project there works while the app is open (the app starts its work) and waits while it is closed.
+
 Useful next steps:
 
 - `flarmony project gate myapp --set "flutter test"`: the test gate run after every task
@@ -182,15 +192,16 @@ data, never run. A few:
 | Setting | Default | |
 |---|---|---|
 | `OWNER_NAME` | `Owner` | who the questions are for; the questions file is `ASK_<NAME>.md` |
-| `ASK_LANG` | `English` | the language of the questions, the digest and the app (`English`, `Turkish`) |
+| `ASK_LANG` | `English` | the language of the questions, the replies and the digest (`English`, `Turkish`). The language picked in the app sets it too (`flarmony language`), and a new install on a Turkish machine starts in Turkish |
 | `TZ_OFFSET_SEC`, `TZ_LABEL` | the machine's | the time zone of the windows and the night |
 | `ASK_WINDOWS` | `9 18` | the hours questions reach you (high-risk ones at once) |
 | `NIGHT_FROM`, `NIGHT_TO` | `1`, `8` | the night: CI pushes, scheduled appraisals |
-| `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: a local estimate |
+| `QUOTA` | `off` | reads Claude's 5-hour and weekly usage from an **undocumented** endpoint with Claude Code's own login; the pilot then follows it. Off: a local estimate. The app's "Show the limits" turns it on (`flarmony quota on`) |
 | `REVIEWER_SKIP_EMPTY` | `on` | a reviewer turn with nothing to do starts no Claude session |
 | `AUDIT_PCT` | `5` | the share of a project's accepted tasks its auditor rates, unless the project sets its own |
 | `CODEX_READ_FREE_5H`, `CODEX_READ_FREE_WEEK` | `70`, `50` | Codex appraises a project only while this much of its 5-hour and weekly limits is free, percent; the rest stays yours |
 | `CODEX_AUDIT_FREE` | `20` | Codex rates a task only while this much of both its limits is free |
+| `CODEX_LIMIT_SEC` | `900` | how often Codex is asked what is left of its limits (it uses nothing up), for the app's limit card and the pilot, where Codex works here; `0`: never |
 
 `flarmony config check` validates the file. Projects are in `projects.conf` (also untracked), written by
 `flarmony project add`; a project's priority (1 first, 2 normal, 3 last) is set on the app's settings page, or with

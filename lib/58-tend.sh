@@ -110,6 +110,11 @@ asks_untracked() {  # an answer written into ASK_<OWNER>.md without Flarmony (no
     esac
   done
 }
+project_first() {  # project_first <project>: added (its PROJECT-ADD is in the log) and none of its tasks has ended well yet: its
+  # owner is at the screen setting it up (3.0.144: the first questions of a project added at 10 would have come at 18)
+  awk -v p="$1" 'index($0 " ", " project=" p " ") { if ($3 == "PROJECT-ADD") y = 1; else if ($3 == "TASK-DONE" && / status=done( |$)/) y = 0 }
+    END { exit !y }' "$LOG" 2> /dev/null
+}
 asks_tend() {  # first sight, the window and the weekly cap (architecture §9), then low-risk defaults once the owner saw them
   local p="$1" sf q seen n def risk shown held at urgent from wr tk
   [ -d "$(reports_dir "$p")" ] || return 0
@@ -132,7 +137,7 @@ asks_tend() {  # first sight, the window and the weekly cap (architecture §9), 
       awk -v from="$from" -v pat=" ASK-ADDED project=$p q=$q by=flarmony" \
         'substr($2, 3) + 0 >= from && index($0, pat) { f = 1 } END { exit !f }' "$LOG" 2>/dev/null && urgent=1
       if [ "$urgent" = 1 ]; then kv_set "$sf" "$q.urgent" 1; fi
-      at="$(ask_release_at "$sf" "$n" "$n")"
+      if [ "$urgent" = 0 ] && project_first "$p"; then at="$n"; else at="$(ask_release_at "$sf" "$n" "$n")"; fi
       if [ "$urgent" = 1 ] || [ "$at" -le "$n" ]; then
         kv_set "$sf" "$q.shown" "$n"; shown="$n"
         if [ "$urgent" = 1 ]; then log_ev ASK-NEW "project=$p q=$q risk=${risk:--} urgent=1 written=$wr${tk:+ task=$tk}${ASKS_BY:+ by=$ASKS_BY}"; else log_ev ASK-NEW "project=$p q=$q risk=${risk:--} written=$wr${tk:+ task=$tk}${ASKS_BY:+ by=$ASKS_BY}"; fi
@@ -145,8 +150,8 @@ asks_tend() {  # first sight, the window and the weekly cap (architecture §9), 
     fi
     if ! is_num "$shown" && ! is_num "$held"; then kv_set "$sf" "$q.shown" "$seen"; shown="$seen"; fi   # seen before 2.5.2: shown then
     if ! is_num "$shown"; then
-      [ "$n" -ge "$held" ] || continue
-      at="$(ask_release_at "$sf" "$seen" "$n")"
+      if project_first "$p"; then at="$n"; [ "$n" -ge "$held" ] || held="$n"
+      else [ "$n" -ge "$held" ] || continue; at="$(ask_release_at "$sf" "$seen" "$n")"; fi
       if [ "$at" -gt "$n" ]; then kv_set "$sf" "$q.held" "$at"; continue; fi   # the week's cap filled up meanwhile
       # shown late (3.0.33: followup Q31/Q32 reached the owner 1h47m after their window, the Mac asleep, and nothing
       # said so): how long after its window, when that is more than one dispatch gap
@@ -458,6 +463,7 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
   if [ -n "$runs" ]; then
     d="$(usage_buckets $(( n - 86400 )) | awk -F'|' '{ print $2 }' | sort -u)"
     for p in $runs; do
+      proj_get "$p" 1 > /dev/null || continue   # taken out since (the monthly drill): its sessions are nobody's now (3.0.144)
       if printf '%s\n' "$d" | grep -qx "$p"; then echo "H|transcripts:$p|ok|"
       else echo "H|transcripts:$p|fail|runs today but no token data: Claude Code's session format may have changed"; fi
     done

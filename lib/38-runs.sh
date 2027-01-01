@@ -47,6 +47,7 @@ cmd_reviewer() {  # reviewer start|end <project> [summary] | reviewer fire <proj
       if reviewer_next_same_day "$n"; then next="$label Reviewer - $(( sm + 1 )) - $(dmy "$today")"
       else next="$label Reviewer - 1 - $(dmy "$(fmt_day $(( n + 86400 )))")"; fi
       kv_set "$f" day "$today"; kv_set "$f" count "$sm"; kv_set "$f" id "$id"; kv_set "$f" started "$n"; kv_set "$f" ended ""
+      kv_set "$f" had "- $(review_waits "$p")"   # what waits for this run; what comes later is the next one's (3.0.144)
       kv_set "$f" summary ""
       log_ev REVIEWER-START "project=$p run=$sm"
       echo "run_id|$id"

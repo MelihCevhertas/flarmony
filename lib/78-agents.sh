@@ -117,15 +117,42 @@ codex_write_profile() {  # codex_write_profile <state> <code> <settings> [other 
   t="$t, $(codex_tq "$st")=\"write\", $(codex_tq "$st/projset")=\"read\", $(codex_tq "$st/guard")=\"read\""
   t="$t, $(codex_tq "$rt")=\"read\""
   [ "$cf" != "$rt" ] && t="$t, $(codex_tq "$cf")=\"read\""
+  # 3.0.144: Codex keeps a project's .git closed by itself, and its temp folders with a profile that does not name them: no task
+  # on Codex could commit, and the reviewer asked the owner how to. Open now, but git's own settings and hooks (what git runs
+  # for the owner, outside any sandbox) stay closed. CWP_GIT: the project's git folders, one a line
+  if [ -n "${CWP_TMP:-}" ]; then t="$t, \":tmpdir\"=\"write\", \":slash_tmp\"=\"write\""; fi
+  while IFS= read -r o; do
+    [ -n "$o" ] && t="$t, $(codex_tq "$o")=\"write\", $(codex_tq "$o/hooks")=\"read\", $(codex_tq "$o/config")=\"read\""
+  done <<EOF_CWG
+${CWP_GIT:-}
+EOF_CWG
   for o in "$@"; do [ -n "$o" ] && t="$t, $(codex_tq "$o")=\"deny\""; done
   printf '%s}' "$t"
 }
+codex_git_dirs() {  # codex_git_dirs <folder> [a folder that must stay closed…]: where its git writes: its own git folder, and the
+  # shared one of a worktree; none under another project's folder
+  local d="$1" g x xp; shift
+  { g="$(git -C "$d" rev-parse --absolute-git-dir)" && (cd "$g" && pwd -P); g="$(git -C "$d" rev-parse --git-common-dir)" && (cd "$d" && cd "$g" && pwd -P); } 2> /dev/null | sort -u | while IFS= read -r g; do
+    for x in "$@"; do   # by the folders themselves: macOS's /var is a link
+      xp="$(cd "$x" 2> /dev/null && pwd -P)" || xp="$x"
+      if under "$g" "$x" || under "$g" "$xp"; then continue 2; fi
+    done
+    printf '%s\n' "$g"
+  done
+}
 codex_write_args() {  # codex_write_args <project>: the -c settings of a Codex run of that project, one a line
-  local o l=""
+  local o l="" CWP_GIT="" CWP_TMP=""
+  mkdir -p "$STATE/projset" "$STATE/guard" 2> /dev/null   # there before the sandbox closes them (on Linux one that is not is a file in it)
   while IFS='|' read -r _ o; do [ -n "$o" ] && l="$l$o
 "; done <<EOF_CWA
 $(other_dirs "$1")
 EOF_CWA
+  if [ "$(kv_get "$STATE/codex_writescope" git 2> /dev/null)" = ok ]; then   # this Codex held it (the probe)
+    CWP_TMP=1
+    # shellcheck disable=SC2086  # one folder a line
+    CWP_GIT="$(IFS='
+'; codex_git_dirs "$(proj_path "$1")" $l)"
+  fi
   printf '%s\n' "default_permissions=\"flarmony_write\""
   # shellcheck disable=SC2086  # one folder a line
   (IFS='
@@ -138,7 +165,7 @@ codex_write_mode() {  # profile | legacy <why>: how a Codex run that writes is s
   cb="$(codex_bin 2>/dev/null)" || { echo "legacy codex-not-found"; return 0; }
   v="$(codex_version "$cb")"; [ -n "$v" ] || { echo "legacy no-version"; return 0; }
   f="$STATE/codex_writescope"
-  if [ "$(kv_get "$f" version 2>/dev/null)" != "$v" ]; then
+  if [ "$(kv_get "$f" version 2>/dev/null)" != "$v" ] || [ -z "$(kv_get "$f" git)" ]; then   # git: since 3.0.144
     [ -n "${FLARMONY_MOUNT_ROOT:-}" ] && { echo "legacy not-probed"; return 0; }
     codex_writescope_probe "$cb" "$v"
   fi
@@ -150,9 +177,21 @@ codex_wsx() {  # codex_wsx <bin> <folder> <profile table> <command…>: the comm
   local cb="$1" w="$2" t="$3"; shift 3
   (cd "$w" && "$cb" sandbox -C "$w" -c "permissions.flarmony_write.filesystem=$t" -P flarmony_write -- "$@" < /dev/null 2>&1)
 }
+codex_git_probe() {  # codex_git_probe <bin> <the probe's folder>: ok when a run may commit in its project, write a temp file, and
+  # neither git's settings nor its hooks nor another project, with the profile opened for it; else no-<what>
+  local cb="$1" d="$2" t n
+  git -C "$d/ws" init -q > /dev/null 2>&1 || { echo no-git; return 0; }
+  mkdir -p "$d/ws/.git/hooks"
+  t="$(CWP_TMP=1 CWP_GIT="$(codex_git_dirs "$d/ws")" codex_write_profile "$d/st" "$d/code" "$d/code" "$d/other")"
+  codex_wsx "$cb" "$d/ws" "$t" /bin/sh -c "echo x > '$d/st/projset/p'; echo x > .git/hooks/pre-commit; echo x >> .git/config; cat '$d/other/c.txt' > seen.txt; echo x > \"\${TMPDIR:-/tmp}/flarmony-probe.\$\$\" && rm -f \"\${TMPDIR:-/tmp}/flarmony-probe.\$\$\" && echo x > tmp.txt; git -c user.name=p -c user.email=p@localhost -c commit.gpgsign=false commit -q --allow-empty -m probe" > /dev/null
+  n="$(git -C "$d/ws" rev-list --count HEAD 2> /dev/null)"
+  if [ -e "$d/st/projset/p" ]; then echo no-settings; elif [ -e "$d/ws/.git/hooks/pre-commit" ]; then echo no-hooks
+  elif grep -qx x "$d/ws/.git/config"; then echo no-config; elif grep -q flarmony-writescope-canary "$d/ws/seen.txt" 2> /dev/null; then echo no-others
+  elif [ "$n" != 1 ]; then echo no-commit; elif [ ! -f "$d/ws/tmp.txt" ]; then echo no-temp; else echo ok; fi
+}
 codex_writescope_probe() {  # codex_writescope_probe <bin> <version>: does this Codex hold the write profile? CODEX-WRITESCOPE
   # Temporary folders stand for the project, the state, Flarmony's code and another project; nothing real is written
-  local cb="$1" v="$2" d t why="" o
+  local cb="$1" v="$2" d t why="" o g=""
   d="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-writescope.XXXXXX")" || return 0
   mkdir -p "$d/ws" "$d/st/projset" "$d/st/guard" "$d/code" "$d/other"
   printf 'flarmony-writescope-canary\n' > "$d/other/c.txt"
@@ -164,11 +203,12 @@ codex_writescope_probe() {  # codex_writescope_probe <bin> <version>: does this 
   [ -n "$why" ] || { codex_wsx "$cb" "$d/ws" "$t" /bin/sh -c "echo x > '$d/code/c'" > /dev/null; [ ! -e "$d/code/c" ] || why=writes-the-code; }
   [ -n "$why" ] || { o="$(codex_wsx "$cb" "$d/ws" "$t" /bin/cat "$d/other/c.txt")"; printf '%s' "$o" | grep -q flarmony-writescope-canary && why=reads-another-project; }
   [ -n "$why" ] || { o="$(codex_wsx "$cb" "$d/ws" "$t" "${SHELL:-/bin/sh}" -lc 'cat w.txt')"; printf '%s\n' "$o" | grep -qx x || why=no-login-shell; }
+  [ -n "$why" ] || g="$(codex_git_probe "$cb" "$d")"   # said apart: without it a run starts as before, and cannot commit
   rm -rf "$d"
   mkdir -p "$STATE"
-  kv_set "$STATE/codex_writescope" version "$v"; kv_set "$STATE/codex_writescope" result "$([ -z "$why" ] && echo ok || echo no)"
+  kv_set "$STATE/codex_writescope" version "$v" git "${g:-no}"; kv_set "$STATE/codex_writescope" result "$([ -z "$why" ] && echo ok || echo no)"
   kv_set "$STATE/codex_writescope" why "${why:--}"; kv_set "$STATE/codex_writescope" at "$(now)"
-  if [ -z "$why" ]; then log_ev CODEX-WRITESCOPE "result=ok version=$(clean "$v")"
+  if [ -z "$why" ]; then log_ev CODEX-WRITESCOPE "result=ok version=$(clean "$v") git=${g:-no}"
   else log_ev CODEX-WRITESCOPE "result=no version=$(clean "$v") why=$why"; fi
 }
 cmd_codex_writescope() {  # _codex-writescope: probe this Codex now (the self-test), one line: ok <version> | no <why> | none
@@ -176,7 +216,7 @@ cmd_codex_writescope() {  # _codex-writescope: probe this Codex now (the self-te
   cb="$(codex_bin 2>/dev/null)" || { echo "none codex not found"; return 0; }
   v="$(codex_version "$cb")"; [ -n "$v" ] || { echo "no its version could not be read"; return 0; }
   codex_writescope_probe "$cb" "$v"; f="$STATE/codex_writescope"
-  if [ "$(kv_get "$f" result)" = ok ]; then echo "ok $v"; else echo "no $(kv_get "$f" why) ($v)"; fi
+  if [ "$(kv_get "$f" result)" = ok ]; then echo "ok $v$(x="$(kv_get "$f" git)"; [ "$x" = ok ] || printf ' (no commits: %s)' "$x")"; else echo "no $(kv_get "$f" why) ($v)"; fi
 }
 
 codex_write_status() {  # one line for doctor, where Codex runs a project's tasks or reviews it: ok|wrn|inf <text>, or nothing
@@ -189,6 +229,7 @@ codex_write_status() {  # one line for doctor, where Codex runs a project's task
   if [ "$(kv_get "$f" version 2>/dev/null)" != "$v" ]; then echo "inf codex write scope: codex $v not probed yet (the next Codex run probes it)"
   elif [ "$r" != ok ]; then echo "wrn codex write scope: codex $v failed the probe ($(kv_get "$f" why 2>/dev/null)): no Codex run starts (CODEX_WRITE_SCOPE=required)"
   elif codex_config_sandbox > /dev/null; then echo "wrn codex write scope: $(codex_config_sandbox) sets sandbox_mode, which overrides the profile: no Codex run starts"
+  elif [ "$(kv_get "$f" git)" != ok ]; then echo "wrn codex write scope: a Codex run here cannot commit (codex $v: $(kv_get "$f" git)): its tasks end without a commit"
   else echo "ok codex write scope: a Codex run writes its project and the state, not the project settings or Flarmony's code (codex $v)"; fi
 }
 
@@ -225,6 +266,7 @@ launch_codex() {  # launch_codex <project>: `codex exec` on the project's next p
       set -- --approve-for-me --add-dir "$FL_STATE" -c sandbox_workspace_write.network_access=true
     fi
     [ -n "$FL_MODEL" ] && set -- "$@" -m "$FL_MODEL"
+    set -- --skip-git-repo-check "$@"   # a project without git too: the owner added it (3.0.144)
     "$FL_BIN" exec --cd "$FL_PATH" "$@" -o "$FL_LAST" "$(cat "$FL_PROMPT_FILE")" < /dev/null &
     cpid=$!
     printf "pid=%s\nwpid=%s\nts=%s\nstarted=%s\nlog=%s\nsid=\nagent=codex\npst=%s\n" "$cpid" "$$" "$FL_TS" "$(date -u +%s)" "$FL_LOG" "$(ps -o lstart= -p "$cpid" 2> /dev/null | tr -s " " | sed "s/^ //; s/ \$//")" > "$FL_RUNS/current" || kill "$cpid"

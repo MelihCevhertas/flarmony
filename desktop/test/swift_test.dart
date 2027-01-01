@@ -202,6 +202,8 @@ void main() {
           'hold' => s.holdUntil == intAt(f, 1),
           'msg' => s.messages[p]?.any((x) => x.id == at(f, 2)) == true,
           'fire' => s.fire[p] != null,
+          'access' => s.refused.contains(p),
+          'setup' => s.unready.contains(p) == (at(f, 2) == '0'),
           'bl' => s.backlog[p]?.open == (intAt(f, 2) ?? 0),
           'st' => s.states[p]?.code == at(f, 2),
           'att' => s.attention.any((x) => x.code == at(f, 2)),
@@ -242,7 +244,7 @@ void main() {
     expect([q.windowUSD, q.weekUSD, q.calibrated], [4, 40, 1]);
     expect([q.share('letswork', 'five_hour')?.usd, q.share('letswork', 'five_hour')?.pct], [1, 25]);
     expect(q.shares['seven_day']!.first.project, 'qrdump', reason: 'the shares, the largest first');
-    expect(records(out).map((f) => at(f, 0)).toSet().difference({'Q', 'W', 'K', 'P', 'O', 'E'}), isEmpty);
+    expect(records(out).map((f) => at(f, 0)).toSet().difference({'Q', 'W', 'K', 'P', 'O', 'E', 'T', 'CQ', 'CW'}), isEmpty);
   }, skip: skip);
 
   test('quota: the local estimates; a failed reading and a second calibration', () {

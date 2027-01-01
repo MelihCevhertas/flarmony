@@ -61,8 +61,8 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       Text(
-          L("Dil yalnız uygulamanın kendi yazılarını değiştirir. Reviewer'ların soruları ve raporlar yazıldıkları dilde kalır.",
-              "The language changes only the app's own words. The reviewers' questions and the reports stay in the language they were written in."),
+          L('Uygulamanın, soruların ve reviewer cevaplarının dili. Daha önce yazılmış olanlar yazıldıkları dilde kalır.',
+              "The language of the app, the questions and the reviewers' answers. What was written before stays as it is."),
           style: _caption(context)),
       if (!Platform.isMacOS) ...[
         ToggleRow(
@@ -124,7 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (m.snap.motors.isNotEmpty) Panel(L('Yapay zekâ araçları', 'AI tools'), info: motorsInfo, children: motorsPanelRows(context, m)),
     ];
     final right = <Widget>[
-      Panel('Pilot', info: pilotInfo, children: [PilotControls(model: m, switches: true)]),
+      Panel('Pilot', info: pilotInfoFor(m.snap.pilot.tool), children: [PilotControls(model: m, switches: true)]),
       Panel(L('Mac kontrolü ve sorular', 'Mac check and questions'), children: [
         _dispatchRow(context),
         LabeledRow(label: L('Soru saatleri', 'Question times'), value: L('09:00 ve 18:00; yüksek riskliler hemen', '09:00 and 18:00; high-risk ones at once')),

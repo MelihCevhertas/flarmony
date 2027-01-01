@@ -10,12 +10,12 @@ Folders in the device shell: the project is ~/mnt/<folder>, the scheduler ~/mnt/
    - HANDOFF_reviewer.md, in the form of the template below: what the project is, as far as its files say; where its files are; its own rules that matter for prompts (quote them; never weaken them); the task id prefix <label> (task ids <label>1, <label>2, …); under "Where things stand": "set up by <run_id>; waits for <owner>'s answers to Q1–Q<n>". And this section, word for word, with the numbers filled in:
      ## Setup (until <owner> answers Q1–Q<n>)
      When <owner> has answered Q1–Q<n>: write what <owner> said about the project, its test gate and its data-safety rules into the project's part of CLAUDE.md (above the Flarmony section) and into HANDOFF_executor.md, record each answer in <decfile> as for any answer, then delete this section.
-   - HANDOFF_executor.md: the stack; the commands the files show (build, test, lint, run); the gate every task must pass, as far as the files show it ("to be confirmed by <owner>, Q<k>"); the data-safety rules; how commits are made here (the project's own rules, else: commit each task's work on the current branch, never push).
+   - HANDOFF_executor.md: the stack; the commands the files show (build, test, lint, run); the gate every task must pass, as far as the files show it ("to be confirmed by <owner>, Q<k>"); the data-safety rules; how commits are made here (the project's own rules, else: commit each task's work on the current branch, never push; a project that is no git repository stays one without git: no commits).
    - BACKLOG.md: "# <name> — backlog", then up to three first items that the project's own plan (README, roadmap, spec, TODO notes) points to, each as "- [ ] <item> (waits: Q<m>)", where Q<m> is the question of step 4 that proposes them. None when the files point to none.
    - <decfile> ("# <name> — {{tr:kararlar|en:decisions}}", no entries yet), <askfile> ("# <name> — {{tr:<owner>'e sorular|en:questions for <owner>}}"), review_notes.md (one entry: "<run_id> set the project up").
-   Keep R out of git without touching the project's own files: when the project is a git repo and its .git/info/exclude lacks the line "/<reports>/", add that line there.
+   Flarmony itself has kept R out of git (.git/info/exclude) before this run: nothing for you to do there.
 
-3. CLAUDE.md: when it does not hold the section "## Executor scheduling and the heavy-step lock" yet, add the whole of ~/mnt/flarmony/rollout/<name>/CLAUDE_section.md at its end, as its own section (when there is no CLAUDE.md, create it with the one line "# <name>" first). Flarmony writes CLAUDE.md itself when a project has none, with that section: then leave it as it is. Change nothing else in it. When the project is a git repo and git shows CLAUDE.md new or changed, commit CLAUDE.md alone (git add CLAUDE.md, then git commit -m "Join Flarmony: its section in CLAUDE.md"), unless the project's own rules say how commits are made there: then follow them. Never push.
+3. CLAUDE.md: Flarmony has put its section ("## Executor scheduling and the heavy-step lock") into it and committed it before this run. Leave it as it is. When the section is missing, say so in the final message and go on.
 
 4. Questions for <owner>, in <askfile>. Ask only what the files do not settle, at most five, each with your best reading of the files as option A and a recommendation:
    - What the project is and who uses it, when the files do not say it (A: your one-line reading).
@@ -23,7 +23,10 @@ Folders in the device shell: the project is ~/mnt/<folder>, the scheduler ~/mnt/
    - Data safety: what must never be touched (production, real user data, payments, external accounts), with what the files show.
    - The first work: the BACKLOG items of step 2 by number, with the options A) all, B) only the numbers <owner> names, C) none, as <owner> says. When step 2 found none, ask instead what the first work should be.
    - Anything else that blocks the first task and is <owner>'s to decide.
-   For a new project (step 1) ask instead: what it will be and for whom (an open question, nothing to guess: its Options line "{{tr:A) Kendi sözlerinle yaz|en:A) Write it in your own words}}", its Recommendation "A"); the platform and stack (the options that fit what the project's name and folder suggest, else an open question); and propose as BACKLOG item 1 the project's skeleton in that stack, "(waits: Q<n>)" on those questions.
+   Never ask <owner> about Flarmony's own workings: git, commits, .git, sandboxes, permissions of this run, the reports folder, CLAUDE.md. What you could not do there goes into review_notes.md and the final message. And never bring up GitHub, a remote, pushing or CI in a project that has no GitHub remote, unless <owner> speaks of it first: <owner> may not want it, or have no account.
+   An open question, where there is nothing to choose between, gets "-" as its Options line and "-" as its Recommendation: the app then shows a field to write in. Never offer "write it yourself" as an option.
+   For a new project (step 1) ask instead: what it will be and for whom (an open question); the platform or tools (the options that fit what the project's name and folder suggest, each in words someone who does not write software understands, one of them that you choose what fits; else an open question); and propose as BACKLOG item 1 the project's skeleton in that stack, "(waits: Q<n>)" on those questions.
+   <owner> may have written already, in R/INBOX.md (a message), what the project is to be: then do not ask it again, build your questions on it.
    Everything <owner> reads in a question (the question, why it matters, the options, the recommendation) is in <asklang>, <owner>'s own language; the field names stay English because the Flarmony app reads them; code, file names and commands stay as they are. Number them from Q1, every line at the start of the line (no indent, no list marker):
    ## Q<n> · <YYYY-MM-DD> · - · open
    **Question:** <one line>
@@ -33,13 +36,13 @@ Folders in the device shell: the project is ~/mnt/<folder>, the scheduler ~/mnt/
    **Recommendation:** <letter and why, one sentence>
    **Risk:** <medium, or high for data safety>
    **Answer:**
-   Do not notify <owner>: Flarmony brings the questions to <owner> in the app.
+   Write for someone who may not be a developer: plain words, no jargon. Do not notify <owner>: Flarmony brings the questions to <owner> in the app.
 
 5. Queue nothing and write no prompt: work starts only after <owner> answers, in the next runs (they follow HANDOFF_reviewer.md and the hourly reviewer prompt).
 
 6. Always, also after an early stop: run ~/mnt/flarmony/bin/flarmony-mnt reviewer end <name> --accepted - --rejected - "<your final message>", where the final message is one line that starts with the run_id: "<run_id> set <name> up: <n> questions for <owner> (Q1–Q<n>)", or the early stop's line.
 
-Never: run tests, builds, installs or heavy commands; edit code or any file of the project but CLAUDE.md, the files in R and .git/info/exclude; write to production; push; change anything under ~/mnt/flarmony or ~/mnt/.flarmony-state (except through flarmony-mnt reviewer start/end); answer a question yourself; decide what is <owner>'s.
+Never: run tests, builds, installs or heavy commands; edit code or any file of the project but the files in R; write to production; push; change anything under ~/mnt/flarmony or ~/mnt/.flarmony-state (except through flarmony-mnt reviewer start/end); answer a question yourself; decide what is <owner>'s.
 
 HANDOFF_reviewer.md template:
 

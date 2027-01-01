@@ -10,6 +10,7 @@ import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/host.dart';
 import 'package:flarmony_desktop/src/model.dart';
+import 'package:flarmony_desktop/src/words.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -84,7 +85,13 @@ void main() {
       tester.view.physicalSize = const Size(1280, 820);
       tester.view.devicePixelRatio = 1;
       Directory('$dir/out').createSync(recursive: true);
-      final m = Model(ShotsCli(dir), host: ShotsHost());
+      // 3.0.144: and other machines' pages, from inputs laid beside (<folder>/extra/<name>/in), each as <name>-<page>-<look>
+      final extra = Directory('$dir/extra');
+      final others = [if (extra.existsSync()) for (final d in extra.listSync().whereType<Directory>()) d.path];
+      for (final from in [dir, ...others]) {
+      final prefix = from == dir ? '' : '${from.split('/').last}-';
+      Lang.owner = '';
+      final m = Model(ShotsCli(from), host: ShotsHost());
       final shot = GlobalKey();
       await tester.runAsync(() async {
         await m.refresh();
@@ -126,10 +133,11 @@ void main() {
             final boundary = shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
             final image = await boundary.toImage();
             final png = await image.toByteData(format: ui.ImageByteFormat.png);
-            if (png != null) File('$dir/out/$name-$look.png').writeAsBytesSync(png.buffer.asUint8List());
+            if (png != null) File('$dir/out/$prefix$name-$look.png').writeAsBytesSync(png.buffer.asUint8List());
           });
-          errors.writeln('== $name-$look');
+          errors.writeln('== $prefix$name-$look');
         }
+      }
       }
     } catch (e, s) {
       errors.writeln('the drawing stopped: $e\n$s');

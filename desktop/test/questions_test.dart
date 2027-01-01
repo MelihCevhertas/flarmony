@@ -67,7 +67,7 @@ void main() {
   uiTest('no open question: the green card', (tester) async {
     await asks(tester, FakeCli(snap()));
     expect(find.byKey(const Key('asks-none')), findsOneWidget);
-    expect(find.text('No open question. Questions come to you at the question hours; high-risk ones at once.'), findsOneWidget);
+    expect(find.textContaining('No open question. Questions come to you at the question hours;'), findsOneWidget);
   });
 
   uiTest("the held and the answered ones are in their own sections, closed; the week's flow above", (tester) async {

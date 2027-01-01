@@ -30,7 +30,7 @@ EOF
   echo "now|$n|$(fmt_local "$n")"
   echo "budget|$(budget_mode)"
   # the pilot: its mode, the slots it allows, why, the budget that applies, its settings (reserve by day/night, week)
-  echo "pilot|$pm|$psl|$pwhy|$eb|$(pilot_get on "$PILOT")|$(pilot_get reserve "$PILOT_RESERVE")|$(pilot_get reserve_night "$PILOT_RESERVE_NIGHT")|$(pilot_get week "$PILOT_WEEK")"
+  echo "pilot|$pm|$psl|$pwhy|$eb|$(pilot_get on "$PILOT")|$(pilot_get reserve "$PILOT_RESERVE")|$(pilot_get reserve_night "$PILOT_RESERVE_NIGHT")|$(pilot_get week "$PILOT_WEEK")|$(pilot_tool)"   # … and the tool whose limits it watches (3.0.144)
   echo "slots|$(count_words "$(busy_list "")")|$psl"
   echo "activity|$(owner_activity)"   # the owner's last input (3.0.71; "melih|" before)
   echo "owner|$OWNER_NAME|$ASK_FILE|$ASK_LANG"   # who answers the questions, their file, their language (3.0.68)
@@ -115,6 +115,11 @@ QUEUE
     # 3.0.125: where its reviewer runs (local: started on this machine at once; cloud: its API trigger)
     kv_get_v bv "$STATE/projset/$p" runner; [ "$bv" = local ] || bv=cloud
     echo "fire|$p|$bx|$by|$bz|$bw|$bv"
+    if kv_get_v bx "$STATE/access/$p" refused && [ -n "$bx" ]; then echo "access|$p|$bx"; fi   # macOS keeps its folder from the dispatch job (3.0.144)
+    # has its reviewer set it up (its first run is over)? a folder this view does not see is not called new
+    proj_path_v bx "$p"; rep_name_v by "$p"; bz=1   # reviewer_set_up, no subshell
+    if [ -d "$bx" ] && [ ! -f "$bx/$by/HANDOFF_reviewer.md" ] && [ ! -f "$bx/.cc-reports/HANDOFF_reviewer.md" ] && ! folder_refused "$p"; then bz=0; fi
+    echo "setup|$p|$bz"
     u="$(reports_dir "$p")/BACKLOG.md"
     echo "bl|$p|$(grep -c '^- \[ \]' "$u" 2>/dev/null || echo 0)|$(grep -c '^- \[~\]' "$u" 2>/dev/null || echo 0)"
     msgs_full "$p" | tail -n 8 | sed 's/^M|/msg|/'

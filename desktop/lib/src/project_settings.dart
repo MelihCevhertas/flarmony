@@ -261,7 +261,8 @@ class ProjectRoleRows extends StatelessWidget {
           items: [for (final m in offered('reviewer', ps.reviewer)) (m, motorLabel(m))],
           onChanged: (v) => choose(context, 'reviewer', v, ps.reviewer),
         ),
-        ..._note(context, ps.reviewer, 'reviewer'),
+        // the same tool for both: its warning is above already (3.0.144)
+        if (ps.reviewer != ps.agent) ..._note(context, ps.reviewer, 'reviewer'),
         _caption(
             context,
             L('Reviewer her reviewer saatinde bu Mac\'te başlar. Buluttaki zamanlanmış görev çalışırsa hiçbir şey yapmadan biter. Mac uyurken reviewer çalışmaz.',

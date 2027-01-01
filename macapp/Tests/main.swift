@@ -171,6 +171,8 @@ for name in ["brief", "brief-gate", "brief-audit", "brief-audit-proj", "brief-ap
         case "pilot": ok = s.pilot.mode == p
         case "gate": ok = s.gates[p]?.result == f.at(2)
         case "total": ok = f.count == 11 && f.int(2) != nil   // 3.0.135: shown by the Flutter app only (this one retires)
+        case "access": ok = f.int(2) != nil   // 3.0.144: these two are shown by the Flutter app only
+        case "setup": ok = ["0", "1"].contains(f.at(2))
         case "share": ok = s.shares[p]?.target == f.int(2) && s.shares[p]?.estimate == num(f.at(3))   // its values (3.0.43)
         // 3.0.43 (cfg| passed through "default"): every kind has its check, and an unknown kind fails
         // every cfg key with its value, codex_executor too (3.0.52: an unknown key passed)
@@ -205,7 +207,7 @@ if let out = fixture("quota") {
     expect(q.windowUSD == 4 && q.weekUSD == 40 && q.calibrated == 1, "quota: the calibration (K| 5-hour and week in dollars, one closed window)")
     expect(q.share("letswork", in: "five_hour")?.usd == 1 && q.share("letswork", in: "five_hour")?.pct == 25, "quota: a project's share in dollars and % (P|)")
     expect(q.shares["seven_day"]?.first?.project == "qrdump", "quota: the shares, the largest first")
-    expect(Set(Tool.records(out).map { $0.at(0) }).isSubset(of: ["Q", "W", "K", "P", "O", "E"]), "quota: no record kind the app does not read")
+    expect(Set(Tool.records(out).map { $0.at(0) }).isSubset(of: ["Q", "W", "K", "P", "O", "E", "T", "CQ", "CW"]), "quota: no record kind the app does not read")
 }
 if let out = fixture("quota-est") {
     let q = QuotaInfo.parse(out)

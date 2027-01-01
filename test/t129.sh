@@ -108,6 +108,6 @@ awk -v q="${Q129:-QUOTA=off}" '/^QUOTA=/ { next } { print } END { print q }' "$F
 echo "== 3.0.128: the app's words"
 D129="$ROOT/desktop/lib/src"
 absent "an old token is not called an expired login"        "girişinin süresi dolmuş|Claude Code's login has expired" cat "$D129/words_more.dart"
-check "the limits card says it calmly"                      0 'yerel tahmin · sıradaki Claude Code turunda okunur' cat "$D129/overview.dart"
+check "the limits card says it calmly"                      0 'yerel tahmin · sıradaki Claude Code turunda okunur' cat "$D129/limits.dart"
 check "the limits' alert says why"                          0 "quotaErrorText\\(detail\\)" cat "$D129/words.dart"
 reset

@@ -114,6 +114,11 @@ mac_nfc() {  # stdin with its letters composed: iconv's UTF-8-MAC is the decompo
 }
 mac_claude_paths() { printf '%s\n' /opt/homebrew/bin/claude /usr/local/bin/claude; }   # Homebrew on Apple silicon, Intel
 mac_gh_paths() { printf '%s\n' /opt/homebrew/bin/gh /usr/local/bin/gh; }   # Homebrew on Apple silicon, Intel
+mac_lang() { defaults read -g AppleLanguages 2> /dev/null | sed -n -E 's/^[[:space:]]*"?([A-Za-z]{2}[-_A-Za-z]*)"?,?$/\1/p' | head -n 1; }
+mac_folder_guarded() {
+  case "$1" in "$HOME"/Documents|"$HOME"/Documents/*|"$HOME"/Desktop|"$HOME"/Desktop/*|"$HOME"/Downloads|"$HOME"/Downloads/*|"$HOME/Library/Mobile Documents"/*|/Volumes/*) return 0 ;; esac
+  return 1
+}
 mac_tmp_dirs() { printf '%s\n' /tmp /private/tmp /var/folders /private/var/folders; }   # $TMPDIR is under /var/folders
 mac_secrets_dir() { printf '%s' "$HOME/Library/Application Support/flarmony"; }
 mac_secrets_dir_old() { printf '%s' "$HOME/Library/Application Support/cc-sched"; }   # before 2.0.0 (migrate)

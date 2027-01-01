@@ -222,6 +222,15 @@ class HumanEvent {
         return ('folder.badge.plus', L('yeni proje: klasörü açıldı, git başlatıldı', 'new project: its folder made, git started'), Tone.off);
       case 'PROJECT-SETUP':
         return ('wand.and.stars', L('proje kendiliğinden kuruluyor: reviewer birkaç dakika içinde sorularını sorar', 'the project is being set up: the reviewer asks its questions within minutes'), Tone.off);
+      // 3.0.144: a folder macOS keeps from the background job; the questions' language; whether Claude's limits are read
+      case 'FOLDER-REFUSED':
+        return ('lock', L('macOS, arka plandaki işi projenin klasörüne sokmuyor; iş Flarmony açıkken sürer', "macOS keeps the background job out of the project's folder; the work goes on while Flarmony is open"), Tone.warn);
+      case 'FOLDER-OPEN':
+        return ('lock.open', L('arka plandaki iş projenin klasörüne yeniden girebiliyor', "the background job can open the project's folder again"), Tone.good);
+      case 'LANGUAGE-SET':
+        return ('slider.horizontal.3', v('lang') == 'Turkish' ? L('sorular ve cevaplar artık Türkçe', 'the questions and answers are in Turkish now') : L('sorular ve cevaplar artık İngilizce', 'the questions and answers are in English now'), Tone.mine);
+      case 'QUOTA-SET':
+        return ('gauge', v('on') == 'on' ? L('Claude limitleri okunuyor', "Claude's limits are read") : L('Claude limitleri okunmuyor', "Claude's limits are not read"), Tone.mine);
       case 'REVIEWER-LOCAL-START':
         return (
           'sparkles',

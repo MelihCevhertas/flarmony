@@ -11,7 +11,7 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.143
+VERSION=3.0.144
 # One locale whoever starts it: none, as the scheduler's own (launchd, cron, systemd) runs always had. A Turkish locale
 # writes 5,45 for 5.45 (the app then reads no number) and leaves "i" out of [a-z] (project folders were then not found by
 # their names). In a UTF-8 locale the Mac's awk, sed, tr and cut end at the first byte that is not UTF-8 (3.0.138: half a
@@ -104,7 +104,7 @@ PILOT_WEEK=off           # on: spread the weekly limit evenly to its reset (slow
 PILOT_WEEK_TARGET=90     # % of the weekly limit the pace aims to use by the reset
 RUN_MAX_MIN=180          # a headless run this old is stopped (RUN-OVERDUE) and its task closed as incomplete; 0 = never
 ASK_DEFAULT_HOURS=0      # 0 = never (owner's decision, 27 Nov 2026: no question is answered for them). >0: a low-risk Default after so long
-ASK_WINDOWS="9 18"       # local hours questions reach the owner (architecture §9); "" = at once. High risk and Flarmony's own: at once
+ASK_WINDOWS="9 18"       # local hours questions reach the owner (architecture §9); "" = at once. High risk, Flarmony's own and a new project's first: at once
 ASK_WEEKLY_MAX=0         # questions a project may bring to the owner per week; 0 = no cap (owner's decision, 27 Nov 2026: ask, they steer)
 ASK_TASK_SINCE=1796078760   # 30 Nov 2026 22:46Z, 3.0.54: since then ASK-NEW names its task (task=) when it has one
 IDLE_ASK_DAYS=3          # a project with no work this long (empty backlog and queue) asks the owner: give it work or turn it off
@@ -130,6 +130,7 @@ AUDIT_PCT=5              # the share of a project's accepted tasks its auditor r
 CODEX_READ_FREE_5H=70    # Codex reads a whole project (its appraisal) only while this much of its 5-hour limit is free, percent; 0: never asked (3.0.142)
 CODEX_READ_FREE_WEEK=50  # … and this much of its weekly limit: the rest is the owner's
 CODEX_AUDIT_FREE=20      # Codex rates a task (the audit) only while this much of both its limits is free; 0: never asked
+CODEX_LIMIT_SEC=900      # where a project works on Codex: how often Codex is asked what is left of its limits, for the app and the pilot; 0: never (3.0.144)
 AUDIT_TRIES=2            # audits the AI may try on one task before the owner rates it
 AUDIT_OZET_WAIT_MIN=120  # a fresh pick waits this long for the reviewer's summary for the owner before the AI audits it
 APP_UPDATE=on            # the dispatch rebuilds the owner's Flarmony.app when a release changed it (3.0.35)
@@ -144,14 +145,14 @@ CODEX_WRITE_SCOPE=required  # a Codex run that writes gets the write profile (it
 # ---- end of the policy defaults
 # policy.conf overrides them. It is read as data, never run as code (2.5.1): KEY=value or KEY="value", an optional
 # "# comment" after it; any other line is skipped here and reported by `flarmony config check` (and doctor, health).
-policy_load() {  # policy_load <file>
-  local line k v
+policy_load() {  # policy_load <file> [the settings taken from it]
+  local line k v keys="${2:-$POLICY_KEYS}"
   [ -f "$1" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%$'\r'}"; line="${line#"${line%%[![:space:]]*}"}"
     case "$line" in [A-Z]*=*) ;; *) continue ;; esac
     k="${line%%=*}"; v="${line#*=}"
-    case " $POLICY_KEYS " in *" $k "*) ;; *) continue ;; esac   # only the settings above, never PATH, HOME, STATE…
+    case " $keys " in *" $k "*) ;; *) continue ;; esac   # only the settings above, never PATH, HOME, STATE…
     case "$v" in
       \"*) v="${v#\"}"; v="${v%%\"*}" ;;
       *) v="${v%%[[:space:]]*}" ;;
@@ -161,6 +162,7 @@ policy_load() {  # policy_load <file>
 }
 POLICY_KEYS="$(sed -n '/^# Policy defaults/,/^# ---- end of the policy defaults/s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ROOT/bin/flarmony" | tr '\n' ' ')"
 policy_load "$CONF_DIR/policy.conf"
+policy_load "$STATE/guard/owner.conf" "ASK_LANG DECISIONS_FILE QUOTA"   # what the owner chose in the app (3.0.144, lib/45)
 # there and unreadable: the owner's caps, hours and tools are not known, so no new task starts (3.0.141; tick, doctor)
 policy_unread() { [ -e "$CONF_DIR/policy.conf" ] && { [ ! -f "$CONF_DIR/policy.conf" ] || [ ! -r "$CONF_DIR/policy.conf" ]; }; }
 # The questions file follows the owner's name (3.0.68): Ada → ASK_ADA.md, the default Owner → ASK_OWNER.md.
@@ -247,6 +249,7 @@ case "$cmd" in
   usage) cmd_usage ${1+"$@"} ;;
   totals) cmd_totals ${1+"$@"} ;;
   quota) cmd_quota ${1+"$@"} ;;
+  language) cmd_language ${1+"$@"} ;;
   timeline) cmd_timeline ${1+"$@"} ;;
   session) cmd_session ${1+"$@"} ;;
   term) cmd_term ${1+"$@"} ;;

@@ -3,6 +3,30 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.144 — 1 January 2027
+Plan: the first install on a Mac with Codex alone, by someone new to Flarmony: what stood in the way.
+- Codex can commit. Codex keeps a project's `.git` closed unless a profile opens it, and Flarmony's did not: no task on Codex could
+  commit, its work was turned back, and the reviewer asked the owner about git. `.git` and the temp folders are open now; git's
+  config and hooks stay closed. Each Codex version is tried once (`CODEX-WRITESCOPE git=`). Codex starts in a folder without git too.
+- Flarmony does its own git steps when a project is added (the reports folder kept out of git, its section in CLAUDE.md, that file
+  committed alone), before the reviewer's first run. Where git knows no name, commits carry the owner's. The reviewer never asks
+  about git, sandboxes or folders.
+- GitHub only when you want it: a project with no GitHub remote gets no CI setup, and nobody brings up GitHub or pushing there.
+- Folders macOS keeps from background jobs (Documents, Desktop, Downloads, iCloud Drive, other disks): the dispatch job no longer
+  takes what it cannot read for "nothing there". It leaves such a project alone and says so once; the app, while it is open, runs
+  its work (`dispatch --app`). The app says so when such a folder is picked.
+- An answer or a message that comes while the reviewer runs starts its next run as soon as that one ends. A run that ended without
+  saying so no longer counts as going for 45 minutes. A reviewer starts at once when a project is added in the app.
+- The limit card and the pilot follow the tool that does the work: Codex's 5-hour and weekly limits where projects work on Codex
+  (`CODEX_LIMIT_SEC`), Claude's where they work on Claude Code. Claude's reading is turned on with a button (`quota on`).
+- One language: the one picked in the app is also that of the questions, replies and digests (`flarmony language`). A message is
+  answered in the language it was written in. A new install on a Turkish machine starts in Turkish.
+- First steps: with no project the app shows what to do. `project prompt` (and "Copy the text") gives a prompt for a chat of Claude
+  Code or Codex that sets a project up with you and records your answers. A project that is being set up says so.
+- The first questions of a new project come at once, until a first task of it ends well; they used to wait for the question hours
+  (`ASK_WINDOWS`, 9 and 18).
+- A question with nothing to choose between has only the field to write in. A project's name may be written as you like.
+
 ## 3.0.143 — 1 January 2027
 Plan: the hunt for defects goes on: headless runs, sessions, the reviewer's files, the queue, the questions page and the timeline.
 - Questions: an answer that is written and not sent stays when its card leaves the page; the box is closed while it is sent; a

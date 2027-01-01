@@ -40,6 +40,7 @@ const _sf = <String, IconData>{
   'clock.badge.exclamationmark': Icons.alarm,
   'dice': Icons.casino_outlined,
   'doc.badge.gearshape': Icons.settings_applications_outlined,
+  'doc.on.doc': Icons.copy_outlined,
   'doc.text': Icons.description_outlined,
   'ellipsis.circle': Icons.more_horiz,
   'exclamationmark.arrow.triangle.2.circlepath': Icons.sync_problem,

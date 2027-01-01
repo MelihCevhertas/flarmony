@@ -2,6 +2,8 @@
 // app reads them (macapp/Sources/TimelineData.swift `Snapshot`, Data.swift). The words for them are in words.dart; the
 // window's own commands (usage, quota, tasks, stats, score, work, lessons) in data.dart; the projects and questions in
 // items.dart. test/swift_test.dart reads what the CLI printed in its own test run.
+import 'clock.dart';
+
 export 'items.dart';
 
 /// One section of `flarmony snapshot`: "@@<name>[ <arg>]" opens it.
@@ -211,11 +213,11 @@ class AttentionItem {
   int get rank => switch (severity) { 'red' => 0, 'orange' => 1, 'amber' => 2, _ => 3 };
 }
 
-/// The pilot (brief "pilot|mode|slots|why|budget|on|reserve|reserve night|week"): Flarmony slows new work down near
-/// Claude's limits by itself, so the owner keeps a part of the 5-hour window for their own Claude use.
+/// The pilot (brief "pilot|mode|slots|why|budget|on|reserve|reserve night|week|tool"): Flarmony slows new work down near
+/// the limits of the tool that does the work, so the owner keeps a part of the 5-hour window for their own use.
 class PilotInfo {
   const PilotInfo({this.mode = 'normal', this.slots = 2, this.why = 'off', this.effective = 'normal', this.on = true,
-      this.reserve = 20, this.reserveNight = 5, this.week = false});
+      this.reserve = 20, this.reserveNight = 5, this.week = false, this.tool = 'claude'});
   final String mode; // normal | tight | stop
   final int slots;
   final String why; // - | off | no-data | reserve | near-reserve | week-ahead | week-behind | week-full
@@ -224,6 +226,7 @@ class PilotInfo {
   final int reserve;
   final int reserveNight;
   final bool week;
+  final String tool; // whose limits it watches (3.0.144): claude | codex | none
 
   /// The pilot is changing something right now.
   bool get acting => const ['reserve', 'near-reserve', 'week-ahead', 'week-behind', 'week-full'].contains(why);
@@ -489,7 +492,28 @@ class Snapshot {
   final Map<String, ProjAppraise> projAppraise = {};
   final List<RatePick> ratePicks = [];
 
-  ProjectState state(String project) => states[project] ?? const ProjectState();
+  /// The projects whose folder macOS keeps from the background job (access|, 3.0.144): the app starts their work.
+  final Set<String> refused = {};
+
+  /// The projects whose reviewer has not set them up yet (setup|p|0, 3.0.144).
+  final Set<String> unready = {};
+
+  /// Its messages no reviewer has read yet.
+  int unreadMessages(String project) => (messages[project] ?? const <MessageItem>[]).where((m) => m.state == 'open').length;
+
+  /// The project's state; an idle one says what its reviewer does or is about to do (3.0.144: "Nothing to do" stood there
+  /// while the reviewer was setting the project up and a message waited).
+  ProjectState state(String project) {
+    final s = states[project] ?? const ProjectState();
+    if (s.code != 'idle') return s;
+    final waiting = unreadMessages(project);
+    if (fire[project]?.busy ?? false) {
+      final since = reviewers[project]?.started;
+      return ProjectState('reviewing', since == null ? '' : '${nowEpoch() - since}', '$waiting', unready.contains(project) ? 'setup' : '');
+    }
+    if (unready.contains(project)) return const ProjectState('settingup');
+    return waiting > 0 ? ProjectState('unread', '$waiting') : s;
+  }
 
   /// "Hepsini durdur" is on (flarmony halt): nothing new starts anywhere.
   bool get halted => attention.any((a) => a.code == 'halt');
@@ -612,6 +636,10 @@ class Snapshot {
         case 'fire':
           s.fire[at(f, 1)] =
               FireInfo(ready: at(f, 2) == '1', pending: at(f, 3) == '1', fired: intAt(f, 4), busy: at(f, 5) == '1', local: at(f, 6) == 'local');
+        case 'access':
+          s.refused.add(at(f, 1));
+        case 'setup':
+          if (at(f, 2) == '0') s.unready.add(at(f, 1));
         case 'bl':
           s.backlog[at(f, 1)] = BacklogInfo(open: intAt(f, 2) ?? 0, handed: intAt(f, 3) ?? 0);
         case 'st':
@@ -628,6 +656,7 @@ class Snapshot {
             reserve: intAt(f, 6) ?? 20,
             reserveNight: intAt(f, 7) ?? 5,
             week: at(f, 8) == 'on',
+            tool: at(f, 9).isEmpty ? 'claude' : at(f, 9),
           );
         case 'gate':
           s.gates[at(f, 1)] = GateInfo(result: at(f, 2), task: _dash(at(f, 3)), command: at(f, 4));

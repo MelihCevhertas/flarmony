@@ -51,7 +51,7 @@ extension ModelActions on Model {
   /// What needs the owner: bin/flarmony's list, then the limit warnings, most urgent first (a stable order).
   List<AttentionItem> get allAttention {
     final items = [...snap.attention];
-    final q = quota;
+    final q = quota.main; // the limits of the tool that does the work (3.0.144)
     // with the pilot on, Flarmony acts on the limits itself: no "the limit is filling" warning for the owner
     if (q.hasNumbers && !snap.pilot.on) {
       for (final (key, code) in const [('five_hour', 'quota5'), ('seven_day', 'quota7')]) {
@@ -64,7 +64,7 @@ extension ModelActions on Model {
         items.add(AttentionItem(w.used >= 90 ? 'orange' : 'amber', code, '', pctText(w.used), clockText(r)));
       }
     }
-    if (!q.off && q.failed && const ['no-login', 'keychain-denied', 'format'].contains(q.error)) {
+    if (quota.tool == 'claude' && !q.off && q.failed && const ['no-login', 'keychain-denied', 'format'].contains(q.error)) {
       items.add(AttentionItem('orange', 'quotaerr', '', q.error, ''));
     }
     final idx = [for (var i = 0; i < items.length; i++) i];
@@ -89,19 +89,16 @@ extension ModelActions on Model {
     final working = codes.where((c) => c == 'working' || c == 'starting').length;
     final queued = codes.where((c) => c == 'queued').length;
     if (working == 0 && queued == 0) {
+      final fresh = projects.map((p) => p.name).where((n) => snap.unready.contains(n) && const {'settingup', 'reviewing'}.contains(snap.state(n).code)).toList();
+      if (fresh.isNotEmpty) {
+        return L("${fresh.join(', ')} kuruluyor; soruları birkaç dakika içinde Sorular sayfasına gelir.",
+            '${fresh.join(', ')} is being set up; its questions come to the Questions page in a few minutes.');
+      }
       return L("Şu an çalışan görev yok; reviewer'lar yeni iş verince başlar.", 'No task running now; tasks start when the reviewers give new work.');
     }
     var t = L('Şu an $working proje çalışıyor', '$working projects running now');
     if (queued > 0) t += L(', $queued projede görev sırada', ', tasks queued in $queued projects');
     return '$t.';
-  }
-
-  String get quotaReadLine {
-    final q = quota;
-    final ok = q.okAt;
-    if (ok == null) return quotaErrorText(q.error);
-    final ago = L('${fmtDur(nowEpoch() - ok)} önce okundu', 'read ${fmtDur(nowEpoch() - ok)} ago');
-    return q.failed ? ago + L(' · son okuma olmadı', ' · the last read failed') : ago;
   }
 
   /// The ⓘ of the limits: where the numbers come from and how the per-project parts are estimated.
@@ -489,13 +486,19 @@ extension ModelActions on Model {
     if (note.isNotEmpty) args.addAll(['--note', note]);
     var ok = false, out = '';
     await act(args,
-        success: L('$name eklendi. Reviewer birkaç dakika içinde kurulumu yapıp sorularını Sorular\'a koyar.',
-            '$name added. Within minutes the reviewer sets it up and puts its questions in Questions.'),
+        success: L('$name eklendi. Reviewer projeyi kuruyor; birkaç dakika içinde sorularını Sorular\'a koyar.',
+            '$name added. The reviewer is setting it up; within minutes it puts its questions in Questions.'),
         quietError: true,
         then: (o, s) {
       ok = o;
       out = s;
     });
+    // its reviewer at once, by the app (3.0.144): the background job comes within two minutes, or never where macOS keeps
+    // the project's folder from it
+    if (ok) {
+      await cli.run(['reviewer', 'fire', name]);
+      await refresh();
+    }
     return (ok, out);
   }
 

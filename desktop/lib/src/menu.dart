@@ -39,7 +39,7 @@ List<MenuLine> menuLines(Model m) {
     ],
     const MenuLine.separator(),
     for (final p in m.projects) MenuLine(menuProjectLine(p.name, s.state(p.name))),
-    if (m.quota.hasNumbers) ...[const MenuLine.separator(), MenuLine(quotaMenuText(m.quota))],
+    if (m.quota.main.hasNumbers) ...[const MenuLine.separator(), MenuLine(quotaMenuText(m.quota))],
     const MenuLine.separator(),
     MenuLine(L("Flarmony'yi aç", 'Open Flarmony'), key: 'show'),
     MenuLine(L('Ayarlar', 'Settings'), key: 'settings'),

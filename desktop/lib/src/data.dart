@@ -348,6 +348,19 @@ class QuotaInfo {
   double? windowUSD; // a 5-hour window ≈ this much Claude Code use at API prices
   double? weekUSD;
   int calibrated = 0;
+
+  /// The tool the pilot watches here (T|, 3.0.144): claude, codex, or none (Antigravity alone). Before it: Claude's.
+  String tool = 'claude';
+
+  /// What Codex does here: main (a project works on it), side (it audits or gives a second opinion), no.
+  String codexHere = 'no';
+
+  /// Codex's own limits (CQ|, CW|): no plan, no projects' parts.
+  QuotaInfo get codex => _codex ??= QuotaInfo();
+  QuotaInfo? _codex;
+
+  /// The limits of the tool that does the work here.
+  QuotaInfo get main => tool == 'codex' ? codex : this;
   final Map<String, double> estimates = {}; // E lines (2.6.0): this machine's own estimate while the reading is stale
 
   /// The window's % while it is open, else 0 (it has reset).
@@ -380,15 +393,20 @@ class QuotaInfo {
     final q = QuotaInfo();
     for (final f in records(out)) {
       switch (at(f, 0)) {
-        case 'Q':
+        case 'T':
+          q.tool = at(f, 1);
+          q.codexHere = at(f, 2);
+        case 'Q' || 'CQ':
+          final to = at(f, 0) == 'Q' ? q : q.codex;
           final ok = intAt(f, 1), tried = intAt(f, 2);
-          if (ok != null && ok > 0) q.okAt = ok;
-          if (tried != null && tried > 0) q.triedAt = tried;
-          q.error = at(f, 3);
-          q.plan = at(f, 4) == '-' ? '' : at(f, 4);
-        case 'W':
+          if (ok != null && ok > 0) to.okAt = ok;
+          if (tried != null && tried > 0) to.triedAt = tried;
+          to.error = at(f, 3);
+          to.plan = at(f, 4) == '-' ? '' : at(f, 4);
+        case 'W' || 'CW':
+          final to = at(f, 0) == 'W' ? q : q.codex;
           final reset = intAt(f, 3) ?? 0;
-          q.windows[at(f, 1)] = QuotaWindow(at(f, 1), numOf(at(f, 2)) ?? 0, reset > 0 ? reset : null);
+          to.windows[at(f, 1)] = QuotaWindow(at(f, 1), numOf(at(f, 2)) ?? 0, reset > 0 ? reset : null);
         case 'K':
           q.windowUSD = numOf(at(f, 1));
           q.weekUSD = numOf(at(f, 2));

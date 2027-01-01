@@ -282,18 +282,43 @@ quota_err_text() {
   esac
 }
 
-cmd_quota() {  # quota [--refresh] [--records] [--estimate]: Claude's 5-hour and weekly limits and each project's share
+quota_codex() {  # quota_codex <1: records>: Codex's limits where it is used (3.0.144). Records: T|the tool the pilot watches|Codex's part
+  # here (main, side, no), then Codex's reading as CQ| and CW| (Q| and W| are Claude's)
+  local here f n okt err w u r
+  here="$(codex_here)"; f="$(codex_seen)"
+  if [ "$1" = 1 ]; then
+    echo "T|$(pilot_tool)|$here"
+    [ "$here" = no ] || if [ -f "$f" ]; then sed 's/^/C/' "$f"; else echo "CQ|0|0|never|-"; fi
+    return 0
+  fi
+  [ "$here" != no ] || return 0
+  n="$(now)"
+  IFS='|' read -r _ okt _ err _ <<EOF_QC
+$(head -n 1 "$f" 2> /dev/null)
+EOF_QC
+  if is_num "${okt:-}" && [ "$okt" -gt 0 ]; then echo "CODEX LIMITS — read $(fmt_dur $(( n - okt ))) ago"; else echo "CODEX LIMITS — not read yet"; fi
+  [ "${err:--}" = - ] || echo "  the last time Codex did not say"
+  grep '^W|' "$f" 2> /dev/null | while IFS='|' read -r _ w u r; do
+    printf '  %-16s %5s%%  resets %s %s (in %s)\n' "$(if [ "$w" = five_hour ]; then echo 5-hour; else echo weekly; fi)" "$u" "$(fmt_local "$r")" "$TZ_LABEL" "$(fmt_dur $(( r > n ? r - n : 0 )))"
+  done
+}
+
+cmd_quota() {  # quota [--refresh] [--records] [--estimate]: Claude's 5-hour and weekly limits and each project's share; Codex's
+  # quota on|off: whether Flarmony reads Claude's (the app's button; 3.0.144)
   local rec=0 force="" out n okt err plan w u r line lbl k5 k7 kn est=0 e
+  case "${1:-}" in on|off) quota_switch "$1"; return 0 ;; esac
   while [ $# -gt 0 ]; do
     case "$1" in
       --records) rec=1; shift ;;
       --estimate) [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "quota --estimate is run on the Mac (not from a mounted view)"; est=1; shift ;;
       --refresh) [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "quota --refresh is run on the Mac (not from a mounted view)"; force=--force; shift ;;
-      *) die "usage: flarmony quota [--refresh] [--records] [--estimate]" ;;
+      *) die "usage: flarmony quota [--refresh] [--records] [--estimate] | on | off" ;;
     esac
   done
+  if [ "$est" = 0 ]; then codex_limit_tend $force > /dev/null 2>&1 || true; quota_codex "$rec"; fi
   if [ "$QUOTA" != on ]; then
-    if [ "$rec" = 1 ]; then echo "Q|0|0|off|-"; else echo "quota is off (QUOTA=off in policy.conf)"; fi
+    if [ "$rec" = 1 ]; then echo "Q|0|0|off|-"
+    elif [ "$(codex_here)" != main ] || motor_in_use claude; then echo "Claude's limits are not read (QUOTA=off): flarmony quota on"; fi
     return 0
   fi
   quota_tend $force

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 
 import 'clock.dart';
 import 'data.dart';
+import 'first_steps.dart';
 import 'look.dart';
 import 'messages.dart';
 import 'model.dart';
@@ -150,6 +151,10 @@ class _ProjectPageState extends State<ProjectPage> {
           // 3.0.127 (the owner, 28 Dec: the overview counted "1 uyarı" and no page said what it was): what waits on the
           // owner here, in words and with its buttons; its height has a ceiling (project_alerts.dart)
           ProjectAlerts(model: model, project: name, onSection: (v) => setState(() => model.prefs.projectSection = v)),
+          if (model.snap.refused.contains(name)) ...[
+            const SizedBox(height: 8),
+            Text(refusedText, key: const Key('refused-note'), maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.caption, color: Look.orange(context))),
+          ],
         ]),
       );
 
@@ -189,12 +194,13 @@ class _ProjectPageState extends State<ProjectPage> {
     ];
     return ColumnsPage(
       left: [
+        if (ProjectSetupCard.shows(model, name)) ProjectSetupCard(model: model, project: name),
         Panel(L('Çalışma biçimi', 'How it runs'), info: modeInfo, children: [
           LabeledRow(
             label: L('Nasıl çalışsın', 'How it runs'),
             valueWidget: Seg<String>(keyPrefix: 'mode-$name', value: mode, items: modes, onPick: (v) => _requestMode(context, v, mode, st)),
           ),
-          Text(modeExplanation(mode, agent: model.snap.projSet[name]?.agent ?? 'claude'),
+          Text(modeExplanation(mode, agent: agent),
               style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
           if (mode == 'headless') ..._headlessRows(context) else if (mode == 'interactive') ..._interactiveRows(context),
         ]),
@@ -232,6 +238,9 @@ class _ProjectPageState extends State<ProjectPage> {
     return L('Süren görev biter, yarıda kesilmez; sonraki görevler yeni biçimle başlar.', 'The running task ends, it is not cut off; the next tasks start the new way.');
   }
 
+  /// Who does its tasks: Claude Code's own flags and share are shown only where it does (3.0.144).
+  String get agent => model.snap.projSet[name]?.agent ?? 'claude';
+
   List<Widget> _headlessRows(BuildContext context) {
     final run = model.snap.runs[name] ?? const RunInfo();
     return [
@@ -247,7 +256,7 @@ class _ProjectPageState extends State<ProjectPage> {
         MacButton(L('Durdur…', 'Stop…'), key: Key('stop-$name'), onPressed: run.state != 'running' ? null : () => confirmStopRun(context, model, name)),
         MacButton(L('Çalışma kaydını aç', 'Open the run log'), key: Key('runlog-$name'), onPressed: run.log.isEmpty ? null : () => model.openLog(run.log)),
       ]),
-      Disclosure(
+      if (agent == 'claude') Disclosure(
         key: const Key('flags'),
         open: advanced,
         onToggle: (v) => setState(() => advanced = v),
@@ -295,7 +304,7 @@ class _ProjectPageState extends State<ProjectPage> {
           label: 'Token',
           value: L('bugün ${fmtTok(u.today?.total ?? 0)} · 7 gün ${fmtTok(u.weekTotal)}', 'today ${fmtTok(u.today?.total ?? 0)} · 7 days ${fmtTok(u.weekTotal)}')),
       ..._totalRows(context),
-      LabeledRow(
+      if (agent == 'claude') LabeledRow(
         labelWidget: titled(context, L('Claude limitinden payı', 'Its share of the Claude limit'), info: model.quotaInfoText),
         value: quotaCardText(model.quota, name)?.replaceAll('Limit: ', '') ?? L('bu pencerede kullanım yok', 'no use in this window'),
       ),
@@ -303,7 +312,7 @@ class _ProjectPageState extends State<ProjectPage> {
         LabeledRow(
             label: L('Son oturumun bağlamı', "Last session's context"),
             value: L('${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} önce', '${fmtTok(c)} · ${fmtDur(nowEpoch() - at)} ago')),
-      LabeledRow(
+      if (agent == 'claude') LabeledRow(
         labelWidget: titled(context, L('Haftalık pay sınırı', 'Weekly share limit'), info: shareInfo),
         valueWidget: PopUp<int>(
           key: Key('share-$name'),

@@ -60,6 +60,7 @@ ci_remote_ok() {  # ci_remote_ok <dir> <owner/repo>: its origin is that GitHub r
 ci_wf_in() {  # ci_wf_in <dir> <commit> <workflow file>: that commit has .github/workflows/<file> (3.0.61)
   git -C "$1" cat-file -e "$2:.github/workflows/$3" 2>/dev/null
 }
+ci_github() { git -C "$1" remote -v 2> /dev/null | grep -qi 'github\.com[:/]'; }   # ci_github <folder>: a remote of it is on GitHub
 ci_wf_fact() {  # ci_wf_fact <project>: "ok|<path>" or "missing|<path>" on its main branch (record's, else HEAD); "-|-"
   local p="$1" c dir br wf r
   c="$(ci_conf "$p")"; dir="$(proj_path "$p")"
@@ -69,7 +70,9 @@ EOF_C
     r="refs/heads/$br"
   else wf=ci.yml; r=HEAD; fi
   git -C "$dir" rev-parse -q --verify "$r^{commit}" > /dev/null 2>&1 || { echo "-|-"; return 0; }
-  if ci_wf_in "$dir" "$r" "$wf"; then echo "ok|.github/workflows/$wf"; else echo "missing|.github/workflows/$wf"; fi
+  if ci_wf_in "$dir" "$r" "$wf"; then echo "ok|.github/workflows/$wf"
+  elif [ -z "$c" ] && ! ci_github "$dir"; then echo "-|-"   # no GitHub: nothing would run it (3.0.144: a new project's first task was CI)
+  else echo "missing|.github/workflows/$wf"; fi
 }
 ok_head_set() {  # ok_head_set <project> <commit>: the last commit Flarmony may push for it (a task's end that passed)
   { [ -n "$2" ] && [ "$2" != "$EMPTY_TREE" ]; } || return 0

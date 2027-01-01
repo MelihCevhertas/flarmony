@@ -63,6 +63,7 @@ codex_limit() {  # codex_limit <seconds a reading may be old>: sets CL_H CL_HE C
 $l
 EOF_CL
   kv_set "$f" at "$n" five "$CL_H" five_ends "$CL_HE" week "$CL_W" week_ends "$CL_WE" || :
+  codex_seen_put "$n"
   [ -n "$CL_H" ]
 }
 
@@ -115,4 +116,30 @@ codex_read_room() {  # may Codex read a whole project or code now? When it does 
   return 1
 }
 codex_audit_room() { local rc=0; codex_room "$CODEX_AUDIT_FREE" "$CODEX_AUDIT_FREE" || rc=$?; [ "$rc" != 1 ]; }   # not said: as before, its limit message holds it
+# What Codex said last, for the app and the pilot (3.0.144: on a Mac with Codex alone the limit card spoke of Claude, and the
+# pilot kept a share of a limit nobody used there). In quota.now's own form: Q|read|tried|error|plan, W|window|% used|reset
+codex_seen() { printf '%s/quota.codex' "$STATE"; }
+codex_seen_put() {  # codex_seen_put <now>: after a reading (CL_H …); when Codex did not say, the numbers before stay
+  local f ok; f="$(codex_seen)"
+  if [ -n "$CL_H" ]; then
+    { printf 'Q|%s|%s|-|-\n' "$1" "$1"; codex_seen_w five_hour "$CL_H" "$CL_HE" $(( $1 + 18000 )); codex_seen_w seven_day "$CL_W" "$CL_WE" $(( $1 + 604800 )); } > "$f.tmp.$$"
+  else
+    ok="$(sed -n 's/^Q|\([0-9]*\)|.*/\1/p' "$f" 2> /dev/null | head -n 1)"
+    { printf 'Q|%s|%s|no-answer|-\n' "${ok:-0}" "$1"; grep '^W|' "$f" 2> /dev/null; } > "$f.tmp.$$"
+  fi
+  mv "$f.tmp.$$" "$f" 2> /dev/null || rm -f "$f.tmp.$$"
+}
+codex_seen_w() { is_num "$2" || return 0; printf 'W|%s|%s|%s\n' "$1" "$2" "$(if is_num "$3"; then echo "$3"; else echo "$4"; fi)"; }
+codex_here() {  # codex_here: main (a project works on Codex, or a new one would), side (it audits or gives a second opinion), or no
+  if motor_in_use codex; then echo main; elif motor_side_use codex > /dev/null; then echo side; else echo no; fi
+}
+codex_limit_tend() {  # codex_limit_tend [--force]: the dispatch, and the app's "read now": Codex asked what is left (it uses nothing up)
+  local at n
+  [ "$CODEX_LIMIT_SEC" -gt 0 ] && [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
+  n="$(now)"; at="$(kv_get "$(codex_limit_file)" at 2> /dev/null)"; is_num "$at" && [ "$at" -le "$n" ] || at=0
+  if [ "${1:-}" = --force ]; then [ $(( n - at )) -ge 30 ] || return 0
+  else [ $(( n - at )) -ge "$CODEX_LIMIT_SEC" ] || return 0; fi
+  [ "$(codex_here)" != no ] && codex_bin > /dev/null 2>&1 || return 0
+  if [ "${1:-}" = --force ]; then rm -f "$(codex_limit_file)" 2> /dev/null; codex_limit 0 || true; else codex_limit "$CODEX_LIMIT_SEC" || true; fi
+}
 codex_limit_used() { rm -f "$(codex_limit_file)" 2> /dev/null; :; }   # Codex just worked for Flarmony: the last reading is old

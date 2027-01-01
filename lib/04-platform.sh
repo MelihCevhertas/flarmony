@@ -180,6 +180,14 @@ plat_claude_paths() {  # plat_claude_paths [macos|linux]: where claude may be in
   case "${1:-$(plat_os)}" in macos) mac_claude_paths ;; linux) linux_claude_paths ;; esac
 }
 plat_gh_paths() { case "$(plat_os)" in macos) mac_gh_paths ;; linux) linux_gh_paths ;; esac; }   # GitHub's gh (3.0.60)
+plat_lang() {  # the language of this machine's own screens, like "tr" or "tr-TR", else nothing (3.0.144: a new install speaks it)
+  if [ "$(plat_os)" = macos ]; then mac_lang; else printf '%s' "$OWN_LOCALE" | sed -n -E 's/^(LC_ALL|LC_MESSAGES|LANG)=([A-Za-z]{2}[-_A-Za-z]*).*/\2/p' | head -n 1; fi
+}
+plat_folder_guarded() {  # plat_folder_guarded <path>: macOS guards this folder from a background job (3.0.144): Documents, Desktop,
+  # Downloads, iCloud Drive, another disk. An app the owner allowed reads it; the dispatch job may be refused
+  [ "$(plat_os)" = macos ] || [ -n "${FLARMONY_REFUSED:-}" ] || return 1
+  mac_folder_guarded "$1"
+}
 plat_tmp_dirs() { case "$(plat_os)" in macos) mac_tmp_dirs ;; *) linux_tmp_dirs ;; esac; }   # where temp files go
 plat_idle_seconds() {  # the owner's last input (display only): macOS, and Windows from WSL (W1)
   if [ "$(plat_os)" = macos ]; then mac_idle_seconds; elif plat_wsl; then wsl_idle_seconds; else return 1; fi

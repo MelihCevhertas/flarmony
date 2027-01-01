@@ -218,7 +218,8 @@ class _QuestionsPageState extends State<QuestionsPage> {
             Expanded(
               child: Text(
                 cur == '*'
-                    ? L('Açık soru yok. Sorular sana soru saatlerinde gelir; yüksek riskliler hemen.', 'No open question. Questions come to you at the question hours; high-risk ones at once.')
+                    ? L('Açık soru yok. Sorular sana soru saatlerinde gelir; yeni projenin ilk soruları ve yüksek riskliler hemen.',
+                        "No open question. Questions come to you at the question hours; a new project's first ones and high-risk ones at once.")
                     : L('$cur projesinde açık soru yok.', 'No open question in $cur.'),
                 style: TextStyle(fontSize: Fonts.body, color: Look.text(context)),
               ),
@@ -361,7 +362,11 @@ class _AskCardState extends State<AskCard> {
   Widget build(BuildContext context) {
     final a = widget.ask;
     final m = widget.model;
-    final opts = parseOptions(a.options);
+    final all = parseOptions(a.options);
+    // one option is no choice ("A) Write it in your own words", with "Suggested: A"), and "-" says there is none: an open
+    // question, the field alone (3.0.144)
+    final open = all.length == 1 || (all.isEmpty && const ['', '-', '—'].contains(a.options.trim()));
+    final opts = open ? const <AskOption>[] : all;
     final replied = a.state == 'replied';
     final unsaid = replied ? m.unsaid(a) : null; // whose decision it was is not known (3.0.131)
     final body = TextStyle(fontSize: Fonts.body, color: Look.text(context));
@@ -386,7 +391,7 @@ class _AskCardState extends State<AskCard> {
         ]),
         SelectableText(a.question, style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w700, color: Look.text(context))),
         if (a.why.isNotEmpty) SelectableText(a.why, style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context))),
-        if (a.recommendation.isNotEmpty)
+        if (a.recommendation.isNotEmpty && all.length != 1 && !const ['-', '—'].contains(a.recommendation))
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Padding(padding: const EdgeInsets.only(top: 1), child: Icon(sf('lightbulb'), size: 13, color: Look.amber)),
             const SizedBox(width: 6),
@@ -394,9 +399,9 @@ class _AskCardState extends State<AskCard> {
           ]),
         if (opts.isNotEmpty)
           Wrap(spacing: 8, runSpacing: 8, children: [for (final o in opts) _option(context, a, o, opts)])
-        else if (a.options.isNotEmpty && a.options != '—')
+        else if (!open)
           SelectableText(L('Seçenekler: ', 'Options: ') + a.options, style: body),
-        if (replied && a.answer.isNotEmpty) SelectableText((unsaid == null ? L('Cevabın: ', 'Your answer: ') : L('Yazılan cevap: ', 'Answer as written: ')) + a.answer,
+        if (replied && a.answer.isNotEmpty) SelectableText((unsaid == null ? L('Cevabın: ', 'Your answer: ') : L('Yazılan cevap: ', 'Answer as written: ')) + answerShown(a.answer),
               style: TextStyle(fontSize: Fonts.body, color: unsaid == null ? Look.green(context) : Look.text(context))),
         if (unsaid != null)
           Wrap(spacing: 8, runSpacing: 6, children: [
@@ -411,7 +416,7 @@ class _AskCardState extends State<AskCard> {
               focusNode: box,
               enabled: !sending, // what is written now would be lost when the answer is in (3.0.143)
               maxLines: 10, // a long option is read whole once picked (the owner, 30 Nov)
-              hint: replied ? L('Cevabı değiştir', 'Change the answer') : L('Cevabın', 'Your answer'),
+              hint: replied ? L('Cevabı değiştir', 'Change the answer') : (open ? L('Kendi sözlerinle yaz', 'Write it in your own words') : L('Cevabın', 'Your answer')),
               onChanged: (_) => setState(() {}), // Send follows what is in the box
             ),
           ),

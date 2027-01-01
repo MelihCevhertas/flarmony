@@ -10,7 +10,7 @@ import 'words.dart';
 
 extension PilotWords on PilotInfo {
   String get line {
-    if (!on) return L('Pilot kapalı: Claude limitine yaklaşınca yeni işler kendiliğinden yavaşlamaz.', 'Pilot off: new work does not slow down by itself near the Claude limit.');
+    if (!on) return L('Pilot kapalı: limite yaklaşınca yeni işler kendiliğinden yavaşlamaz.', 'Pilot off: new work does not slow down by itself near the limit.');
     switch (why) {
       case 'reserve':
         return L("Pilot yeni görevleri durdurdu: 5 saatlik limitin son %$reserve'i senin için ayrılmış. Pencere sıfırlanınca kendiliğinden devam eder.",
@@ -78,7 +78,7 @@ String quotaErrorText(String e) => switch (e) {
       'network' => L('api.anthropic.com cevap vermedi.', 'api.anthropic.com did not answer.'),
       'format' => L('Kullanım servisi tanımadığım bir biçimde cevap verdi (Anthropic değiştirmiş olabilir).', 'The usage service answered in a form the app does not know (Anthropic may have changed it).'),
       'never' => L('Henüz okunmadı.', 'Not read yet.'),
-      'off' => L('Kapalı (policy.conf: QUOTA=off).', 'Off (policy.conf: QUOTA=off).'),
+      'off' => L('Limitler şu an okunmuyor.', 'The limits are not read now.'),
       _ => e,
     };
 
@@ -133,6 +133,8 @@ String motorUseText(MotorInfo m) {
 
 /// What the tool can do, and whether Flarmony checks its steps before they run.
 String motorCanText(MotorInfo m) {
+  // one that is not here needs no list of what it could do and is not proven for (3.0.144)
+  if (!m.installed) return L('Kurarsan Flarmony onu kendiliğinden bulur.', 'When you install it, Flarmony finds it by itself.');
   final can = [for (final r in const ['executor', 'reviewer', 'second-opinion', 'auditor', 'appraisal']) if (m.can(r)) roleWord(r)];
   var t = L('Yapabildikleri: ', 'Can do: ') + can.join(', ');
   if (!m.can('reviewer')) t += L(' (reviewer olamaz)', ' (cannot review)');
@@ -314,6 +316,8 @@ extension LockWords on Snapshot {
 }
 
 /// The menu's limit line.
-String quotaMenuText(QuotaInfo q) => L(
-    'Claude limiti: 5 saat %${pctText(q.openUsed('five_hour'))} · hafta %${pctText(q.openUsed('seven_day'))}',
-    'Claude limit: 5 hours ${pctText(q.openUsed('five_hour'))}% · week ${pctText(q.openUsed('seven_day'))}%');
+String quotaMenuText(QuotaInfo of) {
+  final q = of.main;
+  return L('${toolName(of.tool)} limiti: 5 saat %${pctText(q.openUsed('five_hour'))} · hafta %${pctText(q.openUsed('seven_day'))}',
+      '${toolName(of.tool)} limit: 5 hours ${pctText(q.openUsed('five_hour'))}% · week ${pctText(q.openUsed('seven_day'))}%');
+}

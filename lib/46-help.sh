@@ -14,6 +14,7 @@ doctor_own_files() {  # the files this machine rewrites itself, named (3.0.10): 
         # written again from the templates into a scratch folder, with this machine's projects.conf
         t="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-doc.XXXXXX")" || continue
         cp "$PROJECTS" "$t/projects.conf" 2>/dev/null
+        mkdir -p "$t/state/guard"; cp "$STATE/guard/owner.conf" "$t/state/guard/" 2>/dev/null   # the owner's language (3.0.144)
         cp "$CONF_DIR/policy.conf" "$t/policy.conf" 2>/dev/null   # its labels too (3.0.48: REVIEWER_LABELS made a false WARN)
         FLARMONY_CONF_DIR="$t" FLARMONY_STATE_DIR="$t/state" "$SELF" project files "$p" > /dev/null 2>&1
         g="$t/rollout/$p/${f##*/}"
@@ -250,10 +251,13 @@ Owner:
   timeline [--hours N]                   tasks, heavy-lock holds, waits, reviewer runs and limits per project (app)
   project list | add <name> --path DIR [--prio N] [--reports DIR] [--emulator AVD] [--simulator NAME]
           [--ports LIST] [--note TEXT] | new <name> [--in DIR] [add's options] | rm <name> | setup <name>
-          | files <name>
+          | files <name> | prompt [<name>]
                                          register a project (checked like doctor) and write rollout/<name>/;
                                          add (with AUTO_SETUP=on) and setup: headless, its reviewer on this Mac at
-                                         once, whose first run sets the project up and asks the owner in the app
+                                         once, whose first run sets the project up and asks the owner in the app;
+                                         prompt: what to paste into a chat of Claude Code or Codex that sets a
+                                         project up with you (no name: a new one from the start)
+  language [tr|en]                       the language of the questions, replies, summaries and the digest
   progress <project> [n]                 the newest task report: title, status, last n Progress lines
   events [n]                             the last n events
   budget [normal|tight|stop]             tight: only P1 prompts are taken; stop: no new prompts
@@ -261,7 +265,9 @@ Owner:
   usage [--days N] [--records]           tokens of each project's Claude Code sessions per day (from ~/.claude)
   totals [project] [--records]           the time Flarmony worked on each project and the tokens spent, since its count began
   quota [--refresh] [--records]          Claude's 5-hour and weekly limits (as claude.ai shows them, read with Claude
-                                         Code's login at most every QUOTA_SEC) and each project's estimated share
+                                         Code's login at most every QUOTA_SEC) and each project's estimated share;
+                                         Codex's, where a project works on it (CODEX_LIMIT_SEC)
+  quota on | off                         read Claude's limits, or not (over QUOTA in policy.conf)
   quota --estimate [--records]           what this Mac's own estimate would say if the limit service were down
   work <project>                         its queued and finished tasks: title, brief for the owner, goal, result (app)
   tasks [project] [--refresh]            finished tasks of 30 days: time, API value, commits, the reviewer's word

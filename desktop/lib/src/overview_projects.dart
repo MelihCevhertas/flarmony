@@ -168,9 +168,9 @@ class ProjectCard extends StatelessWidget {
       if (mode != 'off') Tooltip(message: modeExplanation(mode), child: FlChip(modeName(mode), icon: modeIcon(mode))),
       if (q.queued > 0 && st.code != 'queued') FlChip(L('${q.queued} görev sırada', '${q.queued} tasks queued'), icon: 'list.number'),
       if (asks > 0 && st.code != 'asks') FlChip(L('$asks soru', '$asks questions'), icon: 'questionmark.bubble', color: Look.amber),
-      if (reviewerBusy)
+      if (reviewerBusy && st.code != 'reviewing')
         Tooltip(
-          message: L('Bulutta çalışan reviewer şu an bu projenin işini planlıyor.', "The reviewer in the cloud is planning this project's work now."),
+          message: L('Reviewer şu an bu projenin işini planlıyor.', "The reviewer is planning this project's work now."),
           child: FlChip(L('Reviewer çalışıyor', 'Reviewer running'), icon: 'sparkles'),
         ),
       // 3.0.135 (the owner, 30 Dec): what the project took in all; its parts are on its page

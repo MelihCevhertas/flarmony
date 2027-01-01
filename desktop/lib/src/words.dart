@@ -6,6 +6,7 @@ import 'data.dart';
 import 'records.dart';
 import 'words_more.dart';
 
+export 'words_limits.dart';
 export 'words_more.dart';
 
 /// The app's language: the one picked on the settings page ("tr" or "en"), else the owner's (ASK_LANG from the brief,
@@ -214,22 +215,6 @@ For a single urgent task the reviewer writes "Priority: P1" at the top of the ta
 
 The priority is changed in the "Project priorities" box on the Settings page.''').trim();
 
-String get pilotInfo => L('''
-Pilot, Claude limitlerine bakıp yeni görevleri kendiliğinden ayarlar; sen bir şey yapmazsın.
-
-5 saatlik limit: gündüz son %20'si, gece son %5'i senin kendi Claude kullanımın için ayrılır. Limit o noktaya yaklaşınca aynı anda tek görev çalışır, gelince yeni görev başlamaz. Pencere sıfırlanınca kendiliğinden devam eder. Süren görevler kesilmez.
-
-Haftalık plan (açıkken): haftalık limit sıfırlanmaya kadar düzenli harcanır. Planın önündeyse yavaşlar, gerisindeyse bir görev fazla çalıştırır.
-
-"Yeni görevler" ayarın hep geçerli; pilot yalnız daha sıkı olduğunda devreye girer. Her kararı Olaylar'a yazılır.''', '''
-The pilot watches the Claude limits and sets the pace of new tasks by itself; you do nothing.
-
-5-hour limit: the last 20% by day and the last 5% at night are kept for your own Claude use. When the limit gets near that point one task runs at a time; when it reaches it no new task starts. It goes on by itself when the window resets. Running tasks are not cut off.
-
-Weekly plan (when on): the weekly limit is spent evenly until it resets. Ahead of the plan it slows down; behind it, it runs one task more.
-
-Your "New tasks" setting always holds; the pilot steps in only when it is stricter. Each of its decisions is written to Events.''').trim();
-
 String get gateInfo => L('''
 Her görev "bitti" dedikten sonra bu komut proje klasöründe, Terminal'deki ortamla çalışır. Analyze ve birim testleri içindir; emülatör ya da uçtan uca test buraya yazılmaz. 20 dakikayı geçerse durdurulur.
 
@@ -317,11 +302,11 @@ enum Tone { good, mine, bad, warn, calm, off }
 
 extension ProjectStateWords on ProjectState {
   Tone get tone => switch (code) {
-        'working' || 'starting' || 'gate' => Tone.good,
+        'working' || 'starting' || 'gate' || 'reviewing' => Tone.good,
         'asks' => Tone.mine,
         'failing' || 'gatefail' => Tone.bad,
         'limit' || 'nosession' || 'notick' => Tone.warn,
-        'queued' || 'held' => Tone.calm,
+        'queued' || 'held' || 'settingup' || 'unread' => Tone.calm,
         _ => Tone.off,
       };
 
@@ -338,6 +323,8 @@ extension ProjectStateWords on ProjectState {
         'gate' => 'checklist',
         'gatefail' => 'xmark.seal.fill',
         'off' => 'power',
+        'reviewing' || 'settingup' => 'sparkles',
+        'unread' => 'bubble.left',
         _ => 'moon.zzz',
       };
 
@@ -355,6 +342,9 @@ extension ProjectStateWords on ProjectState {
         'gatefail' => L('Testler geçmedi', 'Tests failed'),
         'off' => L('Kapalı', 'Off'),
         'idle' => L('Boşta', 'Idle'),
+        'reviewing' => c == 'setup' ? L('Kuruluyor', 'Being set up') : L('Reviewer çalışıyor', 'Reviewer at work'),
+        'settingup' => L('Kuruluyor', 'Being set up'),
+        'unread' => L('Mesajın sırada', 'Your message waits'),
         _ => L('Bilinmiyor', 'Unknown'),
       };
 
@@ -364,7 +354,7 @@ extension ProjectStateWords on ProjectState {
       case 'working':
         return L('$a görevinde · ${fmtDur(int.tryParse(b))}.', 'On $a · ${fmtDur(int.tryParse(b))}.');
       case 'starting':
-        return L('Claude Code açılıyor · ${fmtDur(int.tryParse(a))}.', 'Claude Code is starting · ${fmtDur(int.tryParse(a))}.');
+        return L('Görev açılıyor · ${fmtDur(int.tryParse(a))}.', 'The task is starting · ${fmtDur(int.tryParse(a))}.');
       case 'asks':
         return L('$a sorunun cevabını bekliyor. Cevaplayınca iş devam eder.', 'Waiting for your answer to $a. The work goes on once you answer.');
       case 'failing':
@@ -373,10 +363,9 @@ extension ProjectStateWords on ProjectState {
       case 'limit':
         final t = int.tryParse(a);
         if (t != null) {
-          return L('Claude limiti doldu; kendiliğinden devam eder (saat ${clockText(t)}).',
-              'The Claude limit is used up; it goes on by itself (at ${clockText(t)}).');
+          return L('Limit doldu; kendiliğinden devam eder (saat ${clockText(t)}).', 'The limit is used up; it goes on by itself (at ${clockText(t)}).');
         }
-        return L('Claude limiti doldu; açılınca kendiliğinden devam eder.', 'The Claude limit is used up; it goes on by itself when it opens.');
+        return L('Limit doldu; açılınca kendiliğinden devam eder.', 'The limit is used up; it goes on by itself when it opens.');
       case 'nosession':
         return L("Terminal'de çalışacak ama açık oturum yok. Oturumu başlat ya da arka planda çalıştır.",
             'It should run in Terminal but no session is open. Start the session or run it in the background.');
@@ -388,8 +377,7 @@ extension ProjectStateWords on ProjectState {
           case 'slot':
             return L('$a görev hazır. Görev yerleri dolu; sıra gelince başlar.', '$a tasks ready. All task slots are taken; they start when their turn comes.');
           case 'budget':
-            return L('$a görev hazır. Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).',
-                '$a tasks ready. Waiting for the Claude limit (the New tasks setting or the pilot).');
+            return L('$a görev hazır. Limit için bekliyor (Yeni görevler ayarı ya da pilot).', '$a tasks ready. Waiting for the limit (the New tasks setting or the pilot).');
           case 'share':
             return L('$a görev hazır. Proje haftalık limit payını doldurdu; yalnız öncelikli görevler başlar.',
                 '$a tasks ready. The project used up its weekly share; only priority tasks start.');
@@ -426,6 +414,15 @@ extension ProjectStateWords on ProjectState {
         return L('Yeni görev almıyor.', 'Takes no new task.');
       case 'idle':
         return L('Yapılacak iş yok; reviewer yeni iş verince başlar.', 'Nothing to do; it starts when the reviewer gives new work.');
+      case 'reviewing': // 3.0.144: what its reviewer does now (Snapshot.state)
+        final d = a.isEmpty ? '' : ' · ${fmtDur(int.tryParse(a))}';
+        if (c == 'setup') return L("Reviewer projeyi kuruyor$d; soruları Sorular'a gelir.", 'The reviewer is setting the project up$d; its questions come to Questions.');
+        return L('Reviewer işi planlıyor$d.', 'The reviewer is planning the work$d.') +
+            (b.isEmpty || b == '0' ? '' : L(' Mesajını bu turda ya da hemen ardından okur.', ' It reads your message in this run or right after it.'));
+      case 'settingup':
+        return L("Reviewer birkaç dakika içinde projeyi kurar; soruları Sorular'a gelir.", 'The reviewer sets the project up within minutes; its questions come to Questions.');
+      case 'unread':
+        return L('Reviewer mesajını birkaç dakika içinde okur.', 'The reviewer reads your message within minutes.');
       default:
         return L('Durum okunamadı.', 'Could not read the state.');
     }
@@ -563,11 +560,11 @@ extension AttentionWords on AttentionItem {
         return L('Açık bıraktığı $a süresini aştı. Executor kapatmalı; kapatmazsa elle kapat.',
             'What it left on has gone past its time, $a. The executor should close it; if it does not, close it by hand.');
       case 'quota5':
-        return L('5 saatlik Claude limitinin %$a kadarı doldu (sıfırlanma $b). Yeni görevler limiti doldurabilir; istersen yalnız öncelikli görevler başlasın.',
-            '$a% of the 5-hour Claude limit is used (resets $b). New tasks could use it up; you can let only priority tasks start.');
+        return L('5 saatlik limitin %$a kadarı doldu (sıfırlanma $b). Yeni görevler limiti doldurabilir; istersen yalnız öncelikli görevler başlasın.',
+            '$a% of the 5-hour limit is used (resets $b). New tasks could use it up; you can let only priority tasks start.');
       case 'quota7':
-        return L('Haftalık Claude limitinin %$a kadarı doldu (sıfırlanma $b). Hafta bitmeden dolabilir; istersen yalnız öncelikli görevler başlasın.',
-            '$a% of the weekly Claude limit is used (resets $b). It could run out before the week ends; you can let only priority tasks start.');
+        return L('Haftalık limitin %$a kadarı doldu (sıfırlanma $b). Hafta bitmeden dolabilir; istersen yalnız öncelikli görevler başlasın.',
+            '$a% of the weekly limit is used (resets $b). It could run out before the week ends; you can let only priority tasks start.');
       case 'quotaerr':
         return L('Claude limitleri okunamıyor: ', 'The Claude limits cannot be read: ') + quotaErrorText(a);
       case 'secret':

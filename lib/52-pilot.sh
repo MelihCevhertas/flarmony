@@ -25,14 +25,36 @@ pilot_get() {  # pilot_get <key> <default>: a setting from `flarmony pilot`, els
   if [ -n "$v" ]; then printf '%s' "$v"; else printf '%s' "${2:-}"; fi
 }
 
-pilot_eval() {  # "<normal|tight|stop> <slots> <reason>" from Claude's limits now
-  local n res wk qf
-  n="$(now)"; qf="$(quota_now)"
-  if [ "$(pilot_get on "$PILOT")" != on ] || [ "$QUOTA" != on ]; then echo "normal $MAX_ACTIVE off"; return 0; fi
+pilot_tool() {  # the AI tool whose limits the pilot watches: claude where a project works on Claude Code, else codex, else none
+  # (3.0.144: on a machine with Codex alone it watched Claude's, which nobody used). No subshell a project: the brief asks
+  local p a r l="" ps
+  ps="$(proj_names)"
+  for p in $ps; do
+    [ "$p" = drill ] && [ "$ps" != drill ] && continue
+    kv_get_v a "$STATE/projset/$p" agent; kv_get_v r "$STATE/projset/$p" reviewer
+    if [ "$r" = codex ]; then kv_get_v r "$STATE/projset/$p" runner; [ "$r" = local ] && r=codex; fi   # reviewer_motor
+    case "$a" in codex|agy) ;; *) echo claude; return 0 ;; esac
+    [ "$r" = codex ] || { echo claude; return 0; }
+    l=codex
+  done
+  if [ -z "$ps" ]; then
+    case "$EXECUTOR_DEFAULT" in codex|agy) ;; *) echo claude; return 0 ;; esac
+    if [ "$REVIEWER_DEFAULT" = codex ]; then l=codex; else l=claude; fi
+  fi
+  echo "${l:-none}"
+}
+
+pilot_eval() {  # "<normal|tight|stop> <slots> <reason>" from the limits of the tool it watches now
+  local n res wk qf tool ef
+  n="$(now)"; qf="$(quota_now)"; tool="$(pilot_tool)"
+  if [ "$(pilot_get on "$PILOT")" != on ] || { [ "$tool" = claude ] && [ "$QUOTA" != on ]; } || { [ "$tool" = codex ] && [ "$CODEX_LIMIT_SEC" = 0 ]; }; then
+    echo "normal $MAX_ACTIVE off"; return 0; fi
+  ef="$STATE/quota.est"   # Claude's alone: the use of its sessions on this machine
+  if [ "$tool" = codex ]; then qf="$(codex_seen)"; ef=""; fi
   if is_night "$n"; then res="$(pilot_get reserve_night "$PILOT_RESERVE_NIGHT")"; else res="$(pilot_get reserve "$PILOT_RESERVE")"; fi
   wk="$(pilot_get week "$PILOT_WEEK")"
   [ -f "$qf" ] || { echo "normal $MAX_ACTIVE no-data"; return 0; }
-  local ef="$STATE/quota.est"; [ -f "$ef" ] || ef=/dev/null
+  [ -n "$ef" ] && [ -f "$ef" ] || ef=/dev/null
   awk -F'|' -v n="$n" -v res="$res" -v wk="$wk" -v tgt="$PILOT_WEEK_TARGET" -v max="$MAX_ACTIVE" '
     $1 == "Q" { ok = $2 } $1 == "W" && $2 == "five_hour" { f5 = $3; r5 = $4 } $1 == "W" && $2 == "seven_day" { f7 = $3; r7 = $4 }
     $1 == "E" && n - $5 < 1800 { E[$2] = $3; B[$2] = $4; est = 1 }

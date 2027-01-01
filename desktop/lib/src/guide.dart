@@ -3,6 +3,7 @@
 // asks the owner what is theirs to decide.
 import 'package:flutter/material.dart';
 
+import 'first_steps.dart';
 import 'look.dart';
 import 'model.dart';
 import 'records.dart';
@@ -109,8 +110,8 @@ class _SetupGuideState extends State<SetupGuide> {
             const SizedBox(height: 14),
             _step(context, 2, L('Soruları cevapla', 'Answer the questions'), [
               Text(
-                  L("Reviewer birkaç dakika içinde projeyi okur, CLAUDE.md'nin sonuna Flarmony bölümünü ekler ve sana Sorular'da sorar: proje ne, her görevin geçmesi gereken test, dokunulmayacak veriler, ilk işler. Sen cevaplayana kadar hiçbir görev başlamaz.",
-                      'Within minutes the reviewer reads the project, adds the Flarmony section at the end of CLAUDE.md and asks you in Questions: what the project is, the test every task must pass, the data never to touch, the first work. No task starts before you answer.'),
+                  L("Reviewer birkaç dakika içinde projeyi okur ve sana Sorular'da sorar: proje ne, her görevin geçmesi gereken test, dokunulmayacak veriler, ilk işler. Sen cevaplayana kadar hiçbir görev başlamaz.",
+                      'Within minutes the reviewer reads the project and asks you in Questions: what the project is, the test every task must pass, the data never to touch, the first work. No task starts before you answer.'),
                   style: callout),
               if (item != null && setUp != null)
                 Padding(
@@ -128,6 +129,11 @@ class _SetupGuideState extends State<SetupGuide> {
                               onPressed: () => model.setupProject(project),
                             ),
                 ),
+            ]),
+            const SizedBox(height: 14),
+            _step(context, 3, L('İstersen konuşarak kur', 'Or set it up by talking'), [
+              // 3.0.144: the prompt earlier versions gave; for the project picked above while it is being set up, else a new one
+              ChatSetup(model: model, project: item != null && setUp == false ? project : ''),
             ]),
             const SizedBox(height: 14),
             Row(children: [

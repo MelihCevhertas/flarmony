@@ -13,6 +13,7 @@ import 'clock.dart';
 import 'data.dart';
 import 'host.dart';
 import 'look.dart';
+import 'model_owner.dart';
 import 'presence.dart';
 import 'prefs.dart';
 import 'records.dart';
@@ -206,7 +207,12 @@ class Model extends ChangeNotifier {
     if (plan.snapshot) refresh();
     if (plan.usage) refreshUsage();
     if (plan.quota) readQuota();
+    helpRefused(now);
   }
+
+  /// Its own dispatch for the folders macOS keeps from the background job (model_owner.dart): one at a time.
+  bool helping = false;
+  DateTime lastHelp = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// The window was seen or hidden, the screens slept or woke (3.0.108). What comes into view is read at once.
   void setPresence(Presence p) {
@@ -288,6 +294,7 @@ class Model extends ChangeNotifier {
     prefs.lang = lang;
     Lang.pick = lang;
     notifyListeners();
+    sendLanguage(lang); // the questions' too (3.0.144)
   }
 
   void setTimelineFilter(TimelineFilter f) {
@@ -480,6 +487,7 @@ class Model extends ChangeNotifier {
     if (w != null) _watch = w; // a cut-off read keeps the list it had
     _lastRaw = raw;
     if (snap.ok) {
+      syncLanguage();
       checkMorning();
       checkUrgent();
     }

@@ -375,13 +375,14 @@ cmd_project() {
       project_autosetup "$name"
       ready_note
       return 0 ;;
+    prompt) shift; cmd_project_prompt ${1+"$@"}; return $? ;;   # 3.0.144: for a chat (lib/81)
     files)
       [ -n "$name" ] || die "usage: flarmony project files <name>"
       need_proj "$name"
       dir="$(project_files "$name")" || die "cannot write $CONF_DIR/rollout/$name"
       echo "files=$dir"
       return 0 ;;
-    *) die "usage: flarmony project list | add <name> --path DIR … | new <name> [--in DIR] | rm <name> | setup <name> | files <name> | args <name> [--set FLAGS] | gate <name> [--set CMD | --clear]" ;;
+    *) die "usage: flarmony project list | add <name> --path DIR … | new <name> [--in DIR] | rm <name> | setup <name> | files <name> | prompt [<name>] | args <name> [--set FLAGS] | gate <name> [--set CMD | --clear]" ;;
   esac
 }
 

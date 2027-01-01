@@ -96,8 +96,8 @@ without the details and ask for a private channel.
   (`CODEX_READ_SCOPE=required`, the default: when this Codex version does not hold the profile, they do not start).
 - **A project's tasks**, when you let Codex run them (`project set <p> executor codex`): Codex
   has no guard before a step, so its permission profile is the limit. It writes its project and Flarmony's state
-  folder, but not the project settings or the guard's files in it, nor Flarmony's code; it cannot read the other
-  projects; no approval is asked for anything outside the profile. `CODEX_WRITE_SCOPE=required` (the default): when
+  folder (and the temp folders), but not the project settings or the guard's files in it, nor Flarmony's code; in the
+  project's `.git` it may commit, but not change git's config or hooks; it cannot read the other projects; no approval is asked for anything outside the profile. `CODEX_WRITE_SCOPE=required` (the default): when
   this Codex version does not hold the profile (`CODEX-WRITESCOPE`), no Codex run starts.
 - **A project's appraisal** (`appraise request --project <p>`, the app's "Appraise" button, or an interval at night):
   **the project's code goes to Codex (OpenAI)**. Left out of the copy: files whose names say they may hold secrets

@@ -54,11 +54,13 @@ project_autosetup() {  # a project just added (3.0.42): the skill, headless, its
   # in the OS sandbox from the start, as the four active projects (3.0.43: a new project without it had only the
   # guard's reading of commands between it and the other projects)
   cmd_project_set "$p" sandbox on > /dev/null 2>&1 || true
+  # its git steps, by Flarmony itself: no run's sandbox lets a reviewer do them everywhere (3.0.144)
+  local gr; gr="$(project_git_ready "$p")"
   # its motors (3.0.85): the owner's defaults for a new project (3.0.99: no switch of their own); no auditor until the owner picks one
   case "${EXECUTOR_DEFAULT:-claude}" in codex|agy) kv_set "$(projset_file "$p")" agent "$EXECUTOR_DEFAULT" ;; esac
   [ "${REVIEWER_DEFAULT:-claude}" = codex ] && kv_set "$(projset_file "$p")" reviewer codex
   kv_set "$(reviewer_local_file "$p")" asap 1
-  log_ev PROJECT-SETUP "project=$p mode=headless runner=local sandbox=$(projset_get "$p" sandbox) claude_md=$cmd executor=$(role_motor "$p" executor) reviewer=$(role_motor "$p" reviewer)"
+  log_ev PROJECT-SETUP "project=$p mode=headless runner=local sandbox=$(projset_get "$p" sandbox) claude_md=$cmd git=$gr executor=$(role_motor "$p" executor) reviewer=$(role_motor "$p" reviewer)"
   echo "setup=auto: the reviewer on $(plat_machine) sets $p up within minutes and asks its questions in the app"
 }
 
@@ -101,9 +103,11 @@ reviewer_local_runs() {  # reviewer_local_runs <project>: its local reviewer run
   f="$(reviewer_local_file "$1")"; pid="$(kv_get "$f" pid 2>/dev/null)"
   is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running 2>/dev/null)" = 1 ]
 }
+in_agent_shell() { [ -n "${CODEX_SANDBOX:-}${CLAUDECODE:-}" ]; }   # a command Codex or Claude Code runs for a chat: what it starts would be inside its sandbox, or refused as a session in a session
 reviewer_local_now() {  # reviewer_local_now <project> (3.0.125): start its local reviewer now (asap is set); 0 when this
   # started it (its start time changed; a quick run may already have ended) or one runs, 1 when something holds it
   local f s0
+  in_agent_shell && return 1   # from a chat's own shell: the dispatch starts it (3.0.144)
   f="$(reviewer_local_file "$1")"; s0="$(kv_get "$f" started 2>/dev/null)"
   reviewer_local_tend "$1" > /dev/null 2>&1 || true
   [ "$(kv_get "$f" started 2>/dev/null)" != "$s0" ] || reviewer_local_runs "$1"
@@ -161,6 +165,7 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
   if [ -n "${1:-}" ]; then ps="$1"; else ps="$(proj_names)"; fi
   for p in $ps; do
     [ "$(reviewer_runner "$p")" = local ] || continue
+    bg_refused "$p" && continue
     f="$(reviewer_local_file "$p")"; pid="$(kv_get "$f" pid 2>/dev/null)"
     if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then
       # timed from its start, never from the file's time: an "asap 1" written meanwhile (a task finished) reset that
@@ -219,7 +224,7 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
     if [ -n "$late" ]; then [ "$lc" -lt 1 ] || continue; lc=1; fi
     # one start at a time (3.0.125: the app's message starts it while the dispatch may be at the same point): the
     # one that holds the lock looks again whether it runs
-    rl="$STATE/reviewer/$p.starting"
+    rl="$STATE/reviewer/$p.starting"; git_who "$(proj_path "$p")"
     mkdir_excl "$rl" || { lock_reclaim "$rl"; mkdir_excl "$rl"; } || continue
     pid="$(kv_get "$f" pid 2>/dev/null)"
     if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then rm -rf "$rl"; continue; fi
@@ -256,7 +261,7 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
 # switch) and with a write profile this Codex held.
 codex_reviewer_note() {
   owner_text <<'EOF_CODEX_REVIEWER'
-You are Codex, running as this project's reviewer in place of Claude Code. Where the prompt below names Claude Code's own things, use yours: the project's CLAUDE.md is your instructions file (read it as you would AGENTS.md; never write an AGENTS.md); edit files with your own patch tool where it says "the Edit tool"; there are no subagents and no skills, so do that work yourself. Write questions for <owner> into the questions file it names and never answer one: only <owner> answers. Never change Flarmony's settings (flarmony project set, policy.conf) or its code. Nothing stops a step before it runs here, so keep to the prompt's rules yourself; your sandbox lets you write only this project and Flarmony's state folder.
+You are Codex, running as this project's reviewer in place of Claude Code. Where the prompt below names Claude Code's own things, use yours: the project's CLAUDE.md is your instructions file (read it as you would AGENTS.md; never write an AGENTS.md); edit files with your own patch tool where it says "the Edit tool"; git works here (commits too), only .git/config and the hooks are closed; there are no subagents and no skills, so do that work yourself. Write questions for <owner> into the questions file it names and never answer one: only <owner> answers. Never change Flarmony's settings (flarmony project set, policy.conf) or its code. Nothing stops a step before it runs here, so keep to the prompt's rules yourself; your sandbox lets you write only this project and Flarmony's state folder.
 
 EOF_CODEX_REVIEWER
 }
@@ -280,6 +285,7 @@ reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <sl
       else
         set -- --approve-for-me --add-dir "$FL_STATE" -c sandbox_workspace_write.network_access=true
       fi
+      set -- --skip-git-repo-check "$@"   # a project without git too (3.0.144)
       "$FL_BIN" exec --cd "$FL_DIR" "$@" "$(cat "$FL_PR")" < /dev/null; rc=$?
       "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
   printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=\nlog=%s\nasap=\nmotor=codex\n' "$!" "$slot" "$n" "$log" > "$f"
@@ -292,7 +298,7 @@ reviewer_local_total() {  # reviewer_local_total <project> <start>: a turn ended
   total_add "$1" review "$2" "$(now)" "$(kv_get "$f" sid 2> /dev/null)" "$(kv_get "$f" log 2> /dev/null)" "$m"
 }
 cmd_reviewer_local_ended() {  # _reviewer-local-ended <project> <exit status>
-  local p="$1" rc="${2:-}" f s w was
+  local p="$1" rc="${2:-}" f s w was e r
   need_proj "$p"; f="$(reviewer_local_file "$p")"
   s="$(kv_get "$f" started 2>/dev/null)"; is_num "$s" || s="$(now)"
   was="$(kv_get "$f" running 2> /dev/null)"
@@ -300,7 +306,13 @@ cmd_reviewer_local_ended() {  # _reviewer-local-ended <project> <exit status>
   # why it stopped, when it did not end well (W1: "rc=1 took=1" said nothing; its log said the sandbox lacked bubblewrap)
   w=""; [ "$rc" != 0 ] && w="$(fail_why "$(kv_get "$f" log 2>/dev/null)")"
   log_ev REVIEWER-LOCAL-END "project=$p rc=$rc took=$(( $(now) - s ))${w:+ why=$w}"
-  msgs_reply_check "$p"   # also when the run stopped before its reviewer end (3.0.66)
+  # a run that never said its end is over with its process: the app said "the reviewer is running" for 45 minutes (3.0.144)
+  e="$(kv_get "$STATE/reviewer/$p" ended 2> /dev/null)"; r="$(kv_get "$STATE/reviewer/$p" started 2> /dev/null)"
+  if [ -z "$e" ] && is_num "$r" && [ "$r" -ge "$s" ]; then kv_set "$STATE/reviewer/$p" ended "$(now)"; fi
+  if ! folder_refused "$p"; then   # else the app's dispatch does both
+    msgs_reply_check "$p"   # also when the run stopped before its reviewer end (3.0.66)
+    fire_tend "$p"          # a message that came meanwhile: at once, not at the next dispatch (3.0.144)
+  fi
   [ "$was" != 1 ] || reviewer_local_total "$p" "$s"   # once: a turn stopped as too long was counted then
 }
 

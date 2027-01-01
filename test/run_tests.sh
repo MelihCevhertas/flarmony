@@ -28,7 +28,8 @@ export FLARMONY_CLAUDE="$GUARD/claude"
 export HOME="$T/home"
 export FLARMONY_STATE_DIR="$HOME/.flarmony-state"
 export FLARMONY_CONF_DIR="$T/conf"
-unset FLARMONY_NOW
+unset FLARMONY_NOW CODEX_SANDBOX CLAUDECODE
+export FLARMONY_SYSLANG=en   # not the language of the machine the tests run on (3.0.144)
 # W1: a machine that is set up — its dispatch job runs, Claude Code's sandbox tools are there (Linux); the tests of a
 # machine that is not set them otherwise
 mkdir -p "$T/sandbox-tools"; printf '#!/bin/sh\nexit 0\n' > "$T/sandbox-tools/bwrap"; cp "$T/sandbox-tools/bwrap" "$T/sandbox-tools/socat"
@@ -69,6 +70,7 @@ AUDIT_AI=off
 CODEX_READ_FREE_5H=0
 CODEX_READ_FREE_WEEK=0
 CODEX_AUDIT_FREE=0
+CODEX_LIMIT_SEC=0
 APP_UPDATE=off
 AUTO_SETUP=off
 CODEX_READ_SCOPE=off
@@ -1060,7 +1062,7 @@ check "… through the Fire URL"                                 0 'trig_01X/fir
 A1="$(events REVIEWER-AUTO)"
 cs dispatch > /dev/null
 ok "… not again within REVIEW_FIRE_GAP_SEC"                    '[ "$(events REVIEWER-AUTO)" = "$A1" ]'
-sed -i.bak 's/^fired=.*/fired=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
 sed -i.bak "s/^started=.*/started=$(( $(date -u +%s) + 2 ))/; s/^ended=.*/ended=$(( $(date -u +%s) + 5 ))/" "$FLARMONY_STATE_DIR/reviewer/gamma"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.bak"
 cs dispatch > /dev/null
 ok "a reviewer that started after the report is not restarted" '[ "$(events REVIEWER-AUTO)" = "$A1" ]'
@@ -1069,7 +1071,7 @@ sed -i.bak "s/^started=.*/started=1/; s/^ended=.*/ended=$(( $(date -u +%s) + 5 )
 cs dispatch > /dev/null
 ok "a report written while the last run went on starts it again (3.0.16)" '[ "$(events REVIEWER-AUTO)" -gt "$A1" ]'
 A1="$(events REVIEWER-AUTO)"
-sed -i.bak 's/^fired=.*/fired=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
 sed -i.bak 's/^ended=.*/ended=2/; s/^started=.*/started=1/' "$FLARMONY_STATE_DIR/reviewer/gamma"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.bak"
 printf 'until=%s\nmessage=x\n' "$(( $(date -u +%s) + 600 ))" > "$FLARMONY_STATE_DIR/usage_hold"
 cs dispatch > /dev/null
@@ -1080,7 +1082,7 @@ cs dispatch > /dev/null
 ok "a project that is off: no automatic reviewer"              '[ "$(events REVIEWER-AUTO)" = "$A1" ]'
 cs mode gamma interactive > /dev/null
 # 3.0.59: a task the queue waits for that has no report starts the reviewer once, however old it is
-sed -i.bak 's/^fired=.*/fired=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
 sed -i.bak "s/^started=.*/started=$(( $(date -u +%s) + 2 ))/; s/^ended=.*/ended=$(( $(date -u +%s) + 5 ))/" "$FLARMONY_STATE_DIR/reviewer/gamma"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.bak"
 mkdir -p "$GR/queue"; printf '# Task G69 — x\nbody\n# end of prompt\n' > "$GR/queue/20_G69.md"
 printf 'G68 incomplete 1\n' > "$FLARMONY_STATE_DIR/tasks/gamma.last"
@@ -1089,7 +1091,7 @@ A2="$(events REVIEWER-AUTO)"
 cs dispatch > /dev/null
 ok "a task with no report that holds the queue starts the reviewer (3.0.59)" '[ "$(events REVIEWER-AUTO)" -gt "$A2" ]'
 A2="$(events REVIEWER-AUTO)"
-sed -i.bak 's/^fired=.*/fired=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FLARMONY_STATE_DIR/reviewer/gamma.fire"; rm -f "$FLARMONY_STATE_DIR/reviewer/gamma.fire.bak"
 cs dispatch > /dev/null
 ok "… once"                                                    '[ "$(events REVIEWER-AUTO)" = "$A2" ]'
 rm -rf "$GR/queue"; rm -f "$FLARMONY_STATE_DIR/tasks/gamma.last"
@@ -1704,7 +1706,7 @@ check "… the text only points to INBOX.md"                  0 'INBOX.md' cat "
 check "… REVIEWER-FIRED logged"                             0 'REVIEWER-FIRED project=gamma' cat "$LOGF"
 check "a second message within 2 minutes waits"             0 '^PENDING\|just-fired$' sh -c "'$CS' msg add gamma again | tail -n 1"
 FC="$FLARMONY_STATE_DIR/reviewer/gamma.fire"
-sed -i.bak 's/^fired=.*/fired=1/' "$FC"; rm -f "$FC.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FC"; rm -f "$FC.bak"
 check "reviewer start (a run begins)"                       0 '^run_id\|GAMMA Reviewer - ' cs reviewer start gamma
 check "a message while it runs: PENDING busy"               0 '^PENDING\|busy$' sh -c "'$CS' msg add gamma 'one more' | tail -n 1"
 check "a second reviewer start while one runs: busy"        0 '^busy\|GAMMA Reviewer - [0-9]+ - [0-9.]+ started [0-9]+s ago' cs reviewer start gamma
@@ -1732,7 +1734,7 @@ cs reviewer end gamma "answered M1" > /dev/null
 cs dispatch > /dev/null
 ok "dispatch fires the waiting message once the run ended"  '[ "$(events REVIEWER-FIRED)" -gt "$F0" ]'
 check "… pending cleared"                                   0 '^fire\|gamma\|1\|0\|' cs brief
-sed -i.bak 's/^fired=.*/fired=1/' "$FC"; rm -f "$FC.bak"
+sed -i.bak 's/^fired=.*/fired=1/; s/^auto=.*/auto=1/' "$FC"; rm -f "$FC.bak"
 check "a rejected fire: FIRE-FAILED with the HTTP code"     1 '^FIRE-FAILED\|401\|' env FAKE_CURL_CODE=401 FAKE_CURL_BODY='{"error": "invalid token"}' "$CS" reviewer fire gamma
 check "… REVIEWER-FIRE-FAILED logged"                       0 'REVIEWER-FIRE-FAILED project=gamma http=401' cat "$LOGF"
 check "reviewer fire from a mounted view: refused"          2 'mounted view' env FLARMONY_MOUNT_ROOT="$T/mnt" FLARMONY_STATE_DIR="$T/mnt/.flarmony-state" FLARMONY_CONF_DIR="$T/mnt/flarmony-conf" "$CS" reviewer fire qrdump
@@ -1914,7 +1916,7 @@ rm -f "$FLARMONY_STATE_DIR/quota.est"
 qnow "$DAY" 85 $(( DAY + 7200 )) 40 $(( DAY + 300000 ))
 printf '# Task G80\nbody\n# end of prompt\n' > "$GP"
 check "tick: the pilot's stop pauses new work"              0 '^PAUSED reason=budget-stop ' at "$DAY" tick gamma
-check "brief: the pilot line (mode, slots, why, budget, settings)" 0 '^pilot\|stop\|2\|reserve\|stop\|on\|20\|5\|off$' at "$DAY" brief
+check "brief: the pilot line (mode, slots, why, budget, settings)" 0 '^pilot\|stop\|2\|reserve\|stop\|on\|20\|5\|off\|claude$' at "$DAY" brief
 check "… queued for the budget"                             0 '^st\|gamma\|queued\|1\|budget$' at "$DAY" brief
 check "… shown to Deniz with the reason"                    0 '^att\|info\|pilot\|-\|stop\|reserve$' at "$DAY" brief
 check "review: the effective budget"                        0 '^budget\|stop$' at "$DAY" review gamma
@@ -3845,6 +3847,10 @@ echo "ARGS: $*" >> "$FAKE_CODEX_LOG"
 if [ "${1:-}" = sandbox ]; then   # `codex sandbox -C <dir> -c … -P <profile> -- <command>` (3.0.55: the read probe)
   shift; dir=.; while [ $# -gt 0 ] && [ "$1" != -- ]; do case "$1" in -C) dir="$2"; shift 2 ;; -c|-P) shift 2 ;; *) shift ;; esac; done
   shift; cd "$dir" || exit 3
+  case "$*" in *"commit -q --allow-empty"*)   # 3.0.144: the probe whether a run may commit, as the real one does it
+    [ -n "${FAKE_WS:-}" ] && [ -z "${FAKE_WS_NOGIT:-}" ] || exit 1
+    echo x > tmp.txt; git -c user.name=p -c user.email=p@localhost -c commit.gpgsign=false commit -q --allow-empty -m probe; exit $? ;;
+  esac
   if [ -n "${FAKE_WS:-}" ]; then   # M2: a Codex that holds the write profile: settings, guard, code not written; another project not read
     case "$*" in *">"*/projset/*|*">"*/guard/*|*">"*/code/*) echo "Read-only file system" >&2; exit 1 ;; esac
     case "$1 $*" in "/bin/cat "*/other/*) echo "Operation not permitted" >&2; exit 1 ;; esac
@@ -3916,7 +3922,7 @@ check "… a bad agent refused"                              2 'agent: claude or
 printf '# Task G97 — by codex\nBrief: Codex yapar.\n## Steps\n# end of prompt\n' > "$GR/next_prompt.md"; cs mode gamma headless > /dev/null
 check "dispatch: codex exec runs it"                       0 '^LAUNCHED gamma run=.* agent=codex$' cs dispatch --now gamma
 wait_run_end gamma
-check "… in its sandbox: workspace-write, the state folder, the network" 0 '^ARGS: exec --cd .*/gm --approve-for-me --add-dir .*\.flarmony-state -c sandbox_workspace_write\.network_access=true -o .*\.last You are the executor of the project "gamma"' cat "$FAKE_CODEX_LOG"
+check "… in its sandbox: workspace-write, the state folder, the network" 0 '^ARGS: exec --cd .*/gm --skip-git-repo-check --approve-for-me --add-dir .*\.flarmony-state -c sandbox_workspace_write\.network_access=true -o .*\.last You are the executor of the project "gamma"' cat "$FAKE_CODEX_LOG"
 check "… RUN-START agent=codex"                            0 'RUN-START project=gamma run=[0-9TZ]+ agent=codex' cat "$LOGF"
 check "… the task done"                                    0 'TASK-DONE project=gamma task=G97 status=done' cat "$LOGF"
 check "… the run ended"                                    0 'RUN-END project=gamma run=[0-9TZ]+ rc=0' cat "$LOGF"
@@ -3929,7 +3935,8 @@ check "… a project's: the other projects denied"           0 "^permissions\.fl
 absent "… never its own folder"                             "\"$HOME/gm\"=\"deny\"" bash -c ". '$T/fl-lib.sh'; codex_write_args gamma"
 check "… the profile named, the network on"                0 '^permissions\.flarmony_write\.network\.enabled=true$' bash -c ". '$T/fl-lib.sh'; codex_write_args gamma"
 check "a Codex that holds it: the probe passes"            0 '^ok 0\.169\.0$' env FAKE_WS=1 "$CS" _codex-writescope
-check "… CODEX-WRITESCOPE result=ok"                       0 'CODEX-WRITESCOPE result=ok version=0\.169\.0' cat "$LOGF"
+check "… CODEX-WRITESCOPE result=ok, and it may commit (3.0.144)" 0 'CODEX-WRITESCOPE result=ok version=0\.169\.0 git=ok$' cat "$LOGF"
+check "… one that keeps .git closed: said"                 0 '^ok 0\.169\.0 \(no commits: no-commit\)$' env FAKE_WS=1 FAKE_WS_NOGIT=1 "$CS" _codex-writescope
 check "… and writes nothing real"                          0 '' sh -c "! ls '$FLARMONY_STATE_DIR/projset' 2>/dev/null | grep -qx p"
 check "a Codex that does not: why"                         0 '^no writes-the-settings \(0\.169\.0\)$' "$CS" _codex-writescope
 printf 'CODEX_WRITE_SCOPE=required\n' >> "$FLARMONY_CONF_DIR/policy.conf"
@@ -3941,7 +3948,7 @@ check "… doctor says so"                                   0 '^WARN  codex wri
 : > "$FAKE_CODEX_LOG"; FAKE_WS=1 "$CS" _codex-writescope > /dev/null
 check "a Codex that held it: the run starts"               0 '^LAUNCHED gamma run=.* agent=codex$' env FAKE_WS=1 "$CS" dispatch --now gamma
 wait_run_end gamma
-check "… under the profile: no approval asked, its table, the network" 0 "^ARGS: exec --cd .*/gm -c approval_policy=\"never\" -c default_permissions=\"flarmony_write\" -c permissions\.flarmony_write\.filesystem=\{.*\"$FLARMONY_STATE_DIR/projset\"=\"read\".*\"$HOME/lw\"=\"deny\".*\} -c permissions\.flarmony_write\.network\.enabled=true -o .*\.last You are the executor" cat "$FAKE_CODEX_LOG"
+check "… under the profile: no approval asked, its table, the network" 0 "^ARGS: exec --cd .*/gm --skip-git-repo-check -c approval_policy=\"never\" -c default_permissions=\"flarmony_write\" -c permissions\.flarmony_write\.filesystem=\{.*\"$FLARMONY_STATE_DIR/projset\"=\"read\".*\"$HOME/lw\"=\"deny\".*\} -c permissions\.flarmony_write\.network\.enabled=true -o .*\.last You are the executor" cat "$FAKE_CODEX_LOG"
 absent "… never the whole state folder"                     'approve-for-me|--add-dir' grep '^ARGS: exec --cd' "$FAKE_CODEX_LOG"
 check "… RUN-START says it"                                0 'RUN-START project=gamma run=[0-9TZ]+ agent=codex scope=profile$' cat "$LOGF"
 check "… doctor: ok"                                       0 '^OK    codex write scope: a Codex run writes its project and the state' sh -c "'$CS' doctor; true"
@@ -4473,7 +4480,7 @@ printf 'CODEX_WRITE_SCOPE=required\n' >> "$FLARMONY_CONF_DIR/policy.conf"
 export FLARMONY_CODEX="$T/fake-codex" FAKE_CODEX_LOG="$T/codex-rev.log" FAKE_WS=1
 at $(( DAY + 5 * 3600 )) dispatch > /dev/null 2>&1; sleep 1
 check "17:00: the reviewer starts on Codex, under the write profile" 0 'REVIEWER-LOCAL-START project=gamma motor=codex scope=profile$' cat "$LOGF"
-check "… codex exec in its project, no approval asked, the profile" 0 '^ARGS: exec --cd .*/gm -c approval_policy="never" -c default_permissions="flarmony_write" -c permissions\.flarmony_write\.filesystem=\{.*\} -c permissions\.flarmony_write\.network\.enabled=true You are Codex, running as this project.s reviewer' cat "$T/codex-rev.log"
+check "… codex exec in its project, no approval asked, the profile" 0 '^ARGS: exec --cd .*/gm --skip-git-repo-check -c approval_policy="never" -c default_permissions="flarmony_write" -c permissions\.flarmony_write\.filesystem=\{.*\} -c permissions\.flarmony_write\.network\.enabled=true You are Codex, running as this project.s reviewer' cat "$T/codex-rev.log"
 check "… its prompt: what differs, then the reviewer's own" 0 "Run $ROOT/bin/flarmony reviewer start gamma" cat "$FLARMONY_STATE_DIR/runs/gamma/reviewer.prompt"
 check "… CLAUDE.md is its instructions file"               0 'the project.s CLAUDE\.md is your instructions file' cat "$FLARMONY_STATE_DIR/runs/gamma/reviewer.prompt"
 for i in 1 2 3 4 5 6 7 8 9 10; do [ "$(grep -c 'REVIEWER-LOCAL-END project=gamma' "$LOGF")" -gt "$E0" ] && break; sleep 0.5; done
@@ -6669,6 +6676,8 @@ GHEOF
   check "CI_SETUP_FIRST=off: no full run for it"            0 '^quick\|(yes|no)$' cs review qrdump
   printf 'CI_SETUP_FIRST=on\n' >> "$FLARMONY_CONF_DIR/policy.conf"
   printf '## Q1 · 2026-11-16 · - · open\n**Question:** x\n**Why it matters:** y\n**Options:** A) a B) b\n**Recommendation:** A\n**Risk:** low\n**Answer:**\n' > "$QR/ASK_DENIZ.md"
+  check "… a project with no GitHub: not for it (3.0.144)"   0 '^quick\|yes$' cs review qrdump
+  git -C "$HOME/qd" remote add origin https://github.com/x/qd.git
   check "… with nothing else to do, a full run for it"       0 '^quick\|no\|ci$' cs review qrdump
   printf -- '- [x] CI setup: GitHub Actions on push to main (Task K1, 2026-12-02)\n' > "$QR/BACKLOG.md"
   check "… not once BACKLOG has its CI setup item"           0 '^quick\|yes$' cs review qrdump
@@ -6890,6 +6899,7 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # 3.0.143: the hunt's findings in the runs, the sessions, the queue, the questions, the messages and the timeline
 # shellcheck source=/dev/null
 . "$ROOT/test/t143.sh"
+. "$ROOT/test/t144.sh"
 
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \

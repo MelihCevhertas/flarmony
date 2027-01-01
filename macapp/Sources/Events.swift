@@ -134,6 +134,11 @@ struct HumanEvent: Identifiable {
         case "LAUNCHD": icon = "wrench.and.screwdriver"; text = L("Mac kontrolü: \(v("action"))", "Mac check: \(v("action"))")
         case "PROJECT-ADD": icon = "plus.circle"; text = L("proje eklendi", "project added")
         case "PROJECT-NEW": icon = "folder.badge.plus"; text = L("yeni proje: klasörü açıldı, git başlatıldı", "new project: its folder made, git started")
+        // 3.0.144
+        case "FOLDER-REFUSED": icon = "lock"; text = L("macOS, arka plandaki işi projenin klasörüne sokmuyor; iş Flarmony açıkken sürer", "macOS keeps the background job out of the project's folder; the work goes on while Flarmony is open"); tone = .warn
+        case "FOLDER-OPEN": icon = "lock.open"; text = L("arka plandaki iş projenin klasörüne yeniden girebiliyor", "the background job can open the project's folder again"); tone = .good
+        case "LANGUAGE-SET": icon = "slider.horizontal.3"; text = v("lang") == "Turkish" ? L("sorular ve cevaplar artık Türkçe", "the questions and answers are in Turkish now") : L("sorular ve cevaplar artık İngilizce", "the questions and answers are in English now"); tone = .mine
+        case "QUOTA-SET": icon = "gauge"; text = v("on") == "on" ? L("Claude limitleri okunuyor", "Claude's limits are read") : L("Claude limitleri okunmuyor", "Claude's limits are not read"); tone = .mine
         case "PROJECT-SETUP": icon = "wand.and.stars"; text = L("proje kendiliğinden kuruluyor: reviewer birkaç dakika içinde sorularını sorar", "the project is being set up: the reviewer asks its questions within minutes")
         case "REVIEWER-LOCAL-START": icon = "sparkles"; text = v("motor") == "codex" ? L("reviewer turu bu Mac'te Codex'le başladı", "reviewer run started on this Mac, on Codex") : L("reviewer turu bu Mac'te başladı", "reviewer run started on this Mac"); tone = .calm
         case "REVIEWER-LOCAL-END": icon = "sparkles"; text = L("Mac'teki reviewer turu bitti\(took("took"))", "reviewer run on the Mac ended\(took("took"))")

@@ -106,6 +106,10 @@ class Prefs {
   String? get lang => _str('lang');
   set lang(String? v) => _set('lang', v);
 
+  /// The language last sent to flarmony for the questions (3.0.144).
+  String? get langSent => _str('langSent');
+  set langSent(String? v) => _set('langSent', v);
+
   /// The owner's language from the last brief (the first frame of the next start).
   String? get ownerLang => _str('ownerLang');
   set ownerLang(String? v) => _set('ownerLang', v);

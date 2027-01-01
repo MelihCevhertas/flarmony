@@ -4,7 +4,7 @@
 
 # Who steers the projects and answers their questions; the questions file is ASK_<NAME>.md in each reports folder.
 #OWNER_NAME=Owner
-# The language of every question, the digest and the app: English or Turkish.
+# The language of every question, reply and digest: English or Turkish. The language picked in the app stands above it.
 #ASK_LANG=English
 # Local time: seconds east of UTC and its name. Empty: this machine's own zone.
 #TZ_OFFSET_SEC=
@@ -37,6 +37,8 @@
 #CODEX_READ_FREE_5H=70
 #CODEX_READ_FREE_WEEK=50
 #CODEX_AUDIT_FREE=20
+# Where a project works on Codex, the app shows Codex's limits and the pilot follows them: how often Codex is asked, in seconds.
+#CODEX_LIMIT_SEC=900
 
 # macOS: what Flarmony.app is: flutter (desktop/: the ready one from the GitHub Release, built here only where that
 # cannot be had) or swift (macapp/, the earlier app, built with the Command Line Tools).

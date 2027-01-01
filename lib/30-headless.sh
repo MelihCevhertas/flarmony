@@ -106,7 +106,7 @@ launch_run() {  # launch_run <project>: start the project's agent (claude -p, or
   local p="$1" dir runs ts log cb shell sid="" kind
   dir="$CONF_DIR/rollout/$p"; runs="$(runs_dir "$p")"
   project_files "$p" > /dev/null || { echo "cannot write $dir"; return 1; }
-  kind="$(agent_of "$p")"
+  kind="$(agent_of "$p")"; git_who "$(proj_path "$p")"   # its commits have an author (3.0.144)
   if [ "$kind" = codex ]; then launch_codex "$p"; return $?; fi
   if [ "$kind" = agy ]; then launch_agy "$p"; return $?; fi
   if ! cb="$(claude_bin)"; then
@@ -470,14 +470,19 @@ fire_tend() {  # fire_tend <project>: a message that came while its reviewer was
   reviewer_fire "$1" > /dev/null || true
 }
 
+review_waits() {  # review_waits <project>: the answers and messages that wait for its reviewer now, "Q1 M2 " ("" : none)
+  { asks_in "$1" replied noaudit | awk -F'|' '{ print $3 }'; msgs_ids "$1" open | tr ',' '\n'; } | awk 'NF { printf "%s ", $1 }'
+}
 review_tend() {  # review_tend <project>: with the API trigger set, start the reviewer as soon as something waits for it
-  local p="$1" cf last e st rd fresh=0 m id nr ds
+  local p="$1" cf last e st rd fresh=0 m id nr ds hv nw
   can_fire "$p" || return 0
   [ "$(mode_of "$p")" = off ] && return 0
   halted && return 0
   reviewer_busy "$p" && return 0
   cf="$(fire_conf "$p")"
-  last="$(kv_get "$cf" fired 2>/dev/null)"
+  # the last one Flarmony started itself: a start the owner's message made holds nothing back (3.0.144: a task that took three
+  # minutes waited eight for its review, for a message sent before it)
+  last="$(kv_get "$cf" auto 2>/dev/null)"; is_num "$last" || last="$(kv_get "$cf" fired 2>/dev/null)"
   is_num "$last" && [ $(( $(now) - last )) -lt "$REVIEW_FIRE_GAP_SEC" ] && return 0
   e="$(kv_get "$STATE/reviewer/$p" ended 2>/dev/null)"; is_num "$e" || e=0
   st="$(kv_get "$STATE/reviewer/$p" started 2>/dev/null)"; { is_num "$st" && [ "$st" -le "$e" ]; } || st="$e"
@@ -502,6 +507,10 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
   if [ -n "$(msgs_ids "$p" open)" ]; then
     m="$(mtime "$(inbox_file "$p")")"; is_num "$m" && [ "$m" -gt "$e" ] && fresh=1
   fi
+  # … and an answer or a message that came while the last run was going, which it had not at its start (3.0.144: answered
+  # 80 s before the run ended, two answers waited for the reviewer's next hour). Once for each: never again for what a run had
+  hv=" $(kv_get "$STATE/reviewer/$p" had 2>/dev/null) $(kv_get "$cf" auto_had 2>/dev/null) "; nw="$(review_waits "$p")"
+  case "$hv" in *" - "*) for id in $nw; do case "$hv" in *" $id "*) ;; *) fresh=1 ;; esac; done ;; esac
   if [ "$fresh" = 0 ]; then
     # or the executor ran dry: nothing queued or going, approved work in the backlog, the reviewer quiet a while
     [ "$(mode_of "$p")" = headless ] || return 0
@@ -519,7 +528,7 @@ review_tend() {  # review_tend <project>: with the API trigger set, start the re
     kv_set "$cf" drylook "$(now)" || :
     case "$(reviewer_quick "$p")" in yes*) return 0 ;; esac
   fi
-  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; [ -n "$ds" ] && kv_set "$cf" depstuck "$ds"; }
+  reviewer_fire "$p" > /dev/null && { log_ev REVIEWER-AUTO "project=$p"; kv_set "$cf" auto "$(now)" auto_had "$nw"; [ -n "$nr" ] && kv_set "$cf" noreport "$nr"; [ -n "$ds" ] && kv_set "$cf" depstuck "$ds"; }
   return 0
 }
 
@@ -554,11 +563,13 @@ dispatch_order() {  # the projects in the order dispatch offers them a free slot
 }
 
 cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prompt is ready (launchd every 2 minutes)
-  local only="" p d out=0 rl
+  # dispatch --app: the same, started by the app for the projects the job may not read (folder_refused, 3.0.144)
+  local only="" p d out=0 rl app=""
   case "$#:${1:-}" in   # anything else is a mistake, never a whole dispatch (3.0.143: "dispatch --no gamma")
     0:) ;;
+    1:--app) app=app ;;
     2:--now) only="$2"; need_proj "$only" ;;
-    *) die "usage: flarmony dispatch [--now <project>]" ;;
+    *) die "usage: flarmony dispatch [--now <project> | --app]" ;;
   esac
   # the time of the last dispatch is the job's own: "Şimdi başlat" just after the machine woke hid the sleep from it, and a
   # run that had slept was stopped as overdue (3.0.143)
@@ -567,8 +578,10 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   [ -n "$only" ] || sleep_tend "$prev"
   quota_tend > /dev/null 2>&1 || true   # Claude's limits for the app (at most every QUOTA_SEC)
   if [ -z "$only" ]; then
+    codex_limit_tend > /dev/null 2>&1 || true   # Codex's, where it works here (CODEX_LIMIT_SEC)
+    access_tend $app
     halt_tend; gone_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
-    for p in $(proj_names); do lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
+    for p in $(proj_names); do bg_refused "$p" && continue; lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
     drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
   if [ -n "$only" ]; then
@@ -582,9 +595,10 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
   fi
   # a motor's usage limit (3.0.86: each its own): what runs on it waits until it resets; Claude's cloud reviewers are
   # Claude's, a local reviewer its own motor's (reviewer_local_tend)
-  [ -n "$only" ] || { for p in $(proj_names); do session_tend "$p"; motor_held "$(reviewer_motor "$p")" || { fire_tend "$p"; review_tend "$p"; }; done; reviewer_local_tend; }
+  [ -n "$only" ] || { for p in $(proj_names); do bg_refused "$p" && continue; session_tend "$p"; motor_held "$(reviewer_motor "$p")" || { fire_tend "$p"; review_tend "$p"; }; done; reviewer_local_tend; }
   for p in $(dispatch_order); do
     [ -n "$only" ] && [ "$p" != "$only" ] && continue
+    bg_refused "$p" && continue
     if [ "$(mode_of "$p")" != headless ]; then
       [ -n "$only" ] && { echo "$p: mode is $(mode_of "$p"), not headless"; out=1; }
       continue

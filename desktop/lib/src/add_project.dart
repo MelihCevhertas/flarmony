@@ -110,7 +110,14 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
     return h.isNotEmpty && parent.startsWith(h) ? '~${parent.substring(h.length).replaceAll('\\', '/')}' : parent;
   }
 
-  bool get ready => name.text.isNotEmpty && (kind == 'new' || path.text.isNotEmpty);
+  /// The name as Flarmony keeps it (3.0.144: "Test" was refused with the command line's own rule): small plain letters,
+  /// digits, _ and -.
+  String get slug => projectNameFrom(name.text.trim().replaceAll(RegExp(r'[\\/]'), ' ')).replaceFirst(RegExp('^-+'), '');
+
+  bool get ready => slug.isNotEmpty && (kind == 'new' || path.text.isNotEmpty);
+
+  /// Where the project will be, when macOS keeps that folder from the background job.
+  bool get guarded => Platform.isMacOS && macGuardedFolder(kind == 'new' ? parent : path.text, widget.model.host.home);
 
   /// The system's folder panel with its button's word (NSOpenPanel's prompt), or the tests' picker.
   Future<String?> _pick(String prompt) {
@@ -134,7 +141,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   }
 
   Future<void> _add() async {
-    final chosen = name.text;
+    final chosen = slug;
     await _run(
         chosen,
         () => widget.model.addProject(
@@ -152,7 +159,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
 
   /// The folder a new project's name already has, added as it is: its files are left alone.
   Future<void> _addExisting() async {
-    final chosen = name.text, there = existing;
+    final chosen = slug, there = existing;
     await _run(
         chosen,
         () => widget.model.addProject(
@@ -190,7 +197,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   Widget build(BuildContext context) {
     final fresh = kind == 'new';
     final caption = TextStyle(fontSize: Fonts.caption, color: Look.secondary(context));
-    final shownName = name.text.isEmpty ? L('<ad>', '<name>') : name.text;
+    final shownName = slug.isEmpty ? L('<ad>', '<name>') : slug;
     final sep = home == null || parent.isNotEmpty ? '/' : '\\';
     final rows = <Widget>[
       Text(L('Proje ekle', 'Add a project'), style: TextStyle(fontSize: Fonts.title2, fontWeight: FontWeight.w700, color: Look.text(context))),
@@ -221,7 +228,8 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               key: const Key('windows-note'),
               style: TextStyle(fontSize: Fonts.caption, color: onWindowsDrive(path.text) ? Look.orange(context) : Look.secondary(context))),
       ],
-      _field('project-name', name, L('Ad (a-z 0-9 _ -)', 'Name (a-z 0-9 _ -)')),
+      _field('project-name', name, L('Ad', 'Name')),
+      if (!fresh && slug.isNotEmpty && slug != name.text) Text(L("Flarmony'deki adı: $slug", 'Its name in Flarmony: $slug'), key: const Key('project-slug'), style: caption),
       if (fresh)
         Row(children: [
           Expanded(
@@ -234,6 +242,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
           const SizedBox(width: 8),
           MacButton(L('Konumu değiştir…', 'Change the place…'), key: const Key('pick-parent'), onPressed: _chooseParent),
         ]),
+      if (guarded) Text(guardedFolderNote, key: const Key('guarded-note'), style: TextStyle(fontSize: Fonts.caption, color: Look.orange(context))),
       // 3.0.42: the folder and the name are enough; the rest has defaults and is rarely needed
       Disclosure(
         key: const Key('add-advanced'),
@@ -279,10 +288,10 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
         ),
       Text(
           fresh
-              ? L("Flarmony klasörü açar, git'i başlatır ve CLAUDE.md'yi yazar. Reviewer birkaç dakika içinde sana Sorular'da ne yapmak istediğini, kimin için ve hangi platformda sorar; ilk iş olarak projenin iskeletini önerir. Sen cevaplayana kadar hiçbir görev başlamaz.",
-                  "Flarmony makes the folder, starts git and writes CLAUDE.md. Within minutes the reviewer asks you in Questions what you want to build, for whom and on which platform, and proposes the project's skeleton as the first work. No task starts before you answer.")
-              : L("Ekleyince başka bir şey yapman gerekmez. CLAUDE.md yoksa Flarmony yazar; reviewer birkaç dakika içinde projeyi okur, CLAUDE.md'ye Flarmony bölümünü ekler ve sorularını Sorular'a koyar. Sen cevaplayana kadar hiçbir görev başlamaz.",
-                  'Once added there is nothing else to do. Flarmony writes CLAUDE.md if there is none; within minutes the reviewer reads the project, adds the Flarmony section to CLAUDE.md and puts its questions in Questions. No task starts before you answer.'),
+              ? L("Flarmony klasörü açar. Birkaç dakika içinde Sorular'da sana ne yapmak istediğini, kimin için ve hangi platformda olacağını sorar. Sen cevaplayana kadar hiçbir görev başlamaz. Proje bu Mac'te durur; sen istemeden GitHub'a yüklenmez.",
+                  'Flarmony makes the folder. Within minutes it asks you in Questions what you want to build, for whom and on which platform. No task starts before you answer. The project stays on this Mac; it is not put on GitHub unless you ask for it.')
+              : L("Ekleyince başka bir şey yapman gerekmez. Flarmony kurallarını projenin CLAUDE.md dosyasının sonuna yazar; reviewer birkaç dakika içinde projeyi okur ve sorularını Sorular'a koyar. Sen cevaplayana kadar hiçbir görev başlamaz.",
+                  "Once added there is nothing else to do. Flarmony writes its rules at the end of the project's CLAUDE.md; within minutes the reviewer reads the project and puts its questions in Questions. No task starts before you answer."),
           style: caption),
       Row(children: [
         const Spacer(),

@@ -44,6 +44,12 @@ class FakeHost extends Host {
   @override
   Future<String> stamp(List<String> paths) async => [for (final p in paths) '$p|${marks[p] ?? '-'}'].join('\n');
 
+  /// What was put on the clipboard.
+  final List<String> copied = [];
+
+  @override
+  Future<void> copy(String text) async => copied.add(text);
+
   @override
   void beep() => beeps++;
 

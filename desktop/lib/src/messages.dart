@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'clock.dart';
 import 'look.dart';
 import 'model.dart';
 import 'records.dart';
@@ -147,8 +148,8 @@ class _MessagesSheetState extends State<MessagesSheet> {
                   fire.local
                       // 3.0.125: a reviewer on this machine has no trigger to set up or remove; a message starts it
                       ? (fire.busy
-                          ? L("Reviewer bu Mac'te çalışıyor; mesajın bu turda ya da hemen arkasından gelende işlenir.",
-                              'The reviewer is running on this Mac; your message is handled in this run or the one right after it.')
+                          ? L("Reviewer bu Mac'te çalışıyor${_since(model, project)}; mesajın bu turda ya da hemen arkasından gelende işlenir. Bir tur genelde 2–5 dakika sürer.",
+                              'The reviewer is running on this Mac${_since(model, project)}; your message is handled in this run or the one right after it. A run usually takes 2 to 5 minutes.')
                           : L("Reviewer bu Mac'te: mesaj gönderince hemen başlar.", 'The reviewer runs on this Mac: it starts at once when you send a message.'))
                       : fire.ready
                       ? (fire.busy
@@ -168,6 +169,12 @@ class _MessagesSheetState extends State<MessagesSheet> {
           );
         },
       );
+
+  /// " · 3 dk": how long its run has been going.
+  static String _since(Model model, String project) {
+    final s = model.snap.reviewers[project]?.started;
+    return s == null ? '' : ' · ${fmtDur(nowEpoch() - s)}';
+  }
 
   Widget _message(BuildContext context, MessageItem m, TextStyle caption) {
     final body = TextStyle(fontSize: Fonts.body, color: Look.text(context));
