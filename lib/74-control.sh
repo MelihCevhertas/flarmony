@@ -24,7 +24,11 @@ projset_unread() {  # projset_unread <project>: its settings are there and canno
   # cannot be seen is not "none": no new task starts meanwhile (3.0.140)
   local f="$STATE/projset/$1"
   if [ -e "$f" ]; then [ ! -f "$f" ] || [ ! -r "$f" ]
-  else [ -e "$STATE/projset" ] && ! { [ -r "$STATE/projset" ] && [ -x "$STATE/projset" ]; }; fi   # its folder closed: not "none" (3.0.141)
+  else [ -e "$STATE/projset" ] && ! { [ -r "$STATE/projset" ] && [ -x "$STATE/projset" ]; }; return; fi && return 0   # its folder closed: not "none" (3.0.141)
+  # nor is a value that is no setting: a Windows line end ("1\r"), a line cut in the middle ("9-") (3.0.146: a trial ran for real)
+  local _pu; kv_get_v _pu "$f" dryrun; case "$_pu" in ""|0|1) ;; *) return 0 ;; esac
+  kv_get_v _pu "$f" cap; case "$_pu" in *[!0-9]*) return 0 ;; esac
+  kv_get_v _pu "$f" hours; case "$_pu" in ""|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) return 1 ;; *) return 0 ;; esac
 }
 
 cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | … | auditor … | appraise … | show
@@ -83,13 +87,23 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         { print }
         END { exit !done }' "$PROJECTS" > "$PROJECTS.tmp.$$" || { rm -f "$PROJECTS.tmp.$$"; projects_unlock; die "no line for $p in $PROJECTS, or it cannot be written: the priority stands"; }
       projects_put "$PROJECTS.tmp.$$" "the priority of $p stands" ;;
+    title)   # the name the app shows (3.0.145): "Top Çizimi" for top_cizimi; empty or -: the id itself
+      local tt
+      not_from_a_run project-set-title "the name $p is shown by is $OWNER_NAME's"
+      project_title_v tt "$p" "$v"
+      kv_must "$f" title "$tt"
+      log_ev PROJECT-SET "project=$p title=$([ -n "$tt" ] && echo set || echo off)"
+      echo "SET $p title ${tt:-$p}"
+      return 0 ;;
     cap)
-      case "$v" in off) kv_must "$f" cap "" ;; *) is_num "$v" || die "cap: a number of tasks a day, or off"; kv_must "$f" cap "$v" ;; esac ;;
+      # off is no limit: its own 0 where DAILY_TASK_CAP has one for all (3.0.146: "no limit" fell back to that one)
+      case "$v" in off) kv_must "$f" cap "$([ "$DAILY_TASK_CAP" -gt 0 ] 2> /dev/null && echo 0)" ;; *) is_num "$v" || die "cap: a number of tasks a day, or off"; kv_must "$f" cap "$v" ;; esac ;;
     hours)
       case "$v" in
         off) kv_must "$f" hours "" ;;
         *-*)
           { is_num "${v%-*}" && is_num "${v#*-}" && [ "${v%-*}" -le 24 ] && [ "${v#*-}" -le 24 ]; } || die "hours: like 9-18 (local hours), or off"
+          [ "$((10#${v%-*}))" != "$((10#${v#*-}))" ] || die "$(tl "saatler: $v aralığında hiç saat yok; her saat için: off" "hours: $v holds no hour at all; for every hour: off")"   # no task ever started (3.0.146)
           kv_must "$f" hours "$v" ;;
         *) die "hours: like 9-18 (local hours), or off" ;;
       esac ;;
@@ -102,6 +116,13 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=project-set-executor-from-a-run"
         die "the executor of $p is $OWNER_NAME's setting: a run of $FL_P never changes it"
       fi
+      # each tool keeps the model chosen for it (3.0.146: a model saved for the second one erased the first's)
+      local om of nm
+      kv_get_v of "$f" executor_model_for; kv_get_v om "$f" executor_model
+      case " $MOTOR_NAMES " in *" $v "*) if [ "$of" != "$v" ]; then
+        kv_get_v nm "$f" "executor_model_$v"
+        if [ -n "$nm" ] || [ -n "$om" ]; then kv_must "$f" "executor_model_${of:-claude}" "$om" executor_model "$nm" executor_model_for "$v"; fi
+      fi ;; esac
       case "$v" in
         claude) kv_must "$f" agent "$v" ;;
         codex)   # no pre-tool guard: protected files are not stopped before a step, only its write profile keeps it to
@@ -125,7 +146,7 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
         default) kv_must "$f" executor_model "" ;;
         *) [ "$mo" != agy ] || die "model: the Antigravity CLI does $p's tasks on its own default model"
            printf '%s' "$v" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$' || die "model: a model name like opus or gpt-5.1-codex (letters, digits, . _ : -)"
-           kv_must "$f" executor_model "$v"; kv_must "$f" executor_model_for "$mo" ;;
+           kv_must "$f" executor_model "$v" executor_model_for "$mo" ;;   # one write (3.0.146)
       esac ;;
     reviewer)   # which motor reviews the project (M2, architecture §6): the owner's setting, never from inside a run
       if [ -n "${FL_P:-}" ]; then
@@ -199,7 +220,7 @@ cmd_project_set() {  # project set <name> prio 1|2|3 | cap N|off | hours H-H|off
                kv_must "$f" net "$v" ;;
           esac ;;
       esac ;;
-    *) die "usage: flarmony project set <name> prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | executor claude|codex|agy | model <model>|default | reviewer claude|codex | second off|claude|codex|agy | sandbox on|off | outside <dir>[:<dir>]|off | net <domain>[,<domain>]|off | nosandbox <command pattern>[,…]|off | shared-ports <port>[,…]|off | auditor owner|claude|codex|agy|off [--model <model>|--model default] | audit 1|2|5|10|20|50|100 | appraise off|7|14|30 | show" ;;
+    *) die "usage: flarmony project set <name> title \"<name as written>\"|- | prio 1|2|3 | cap N|off | hours H-H|off | dryrun on|off | executor claude|codex|agy | model <model>|default | reviewer claude|codex | second off|claude|codex|agy | sandbox on|off | outside <dir>[:<dir>]|off | net <domain>[,<domain>]|off | nosandbox <command pattern>[,…]|off | shared-ports <port>[,…]|off | auditor owner|claude|codex|agy|off [--model <model>|--model default] | audit 1|2|5|10|20|50|100 | appraise off|7|14|30 | show" ;;
   esac
   log_ev PROJECT-SET "project=$p $k=${v:-}"
   echo "SET $p $k ${v:-}"
@@ -236,45 +257,58 @@ proj_auditor_set() {  # proj_auditor_set <project> owner|<AI>|off [--model <mode
   elif [ "$a" != off ] && model_kept "$f" "$a"; then
     m="$(projset_get "$p" auditor_model)"   # an AI keeps only its own model; another starts on its default (M2)
   fi
-  kv_must "$f" auditor "$a"; kv_must "$f" auditor_model "$m"
-  case "$a" in off|owner) ;; *) kv_must "$f" auditor_model_for "$a" ;; esac
+  case "$a" in
+    off|owner) kv_must "$f" auditor "$a" auditor_model "$m" ;;
+    *) kv_must "$f" auditor "$a" auditor_model "$m" auditor_model_for "$a" ;;   # one write (3.0.146)
+  esac
   log_ev AUDITOR-SET "project=$p auditor=$a model=$(clean "${m:--}")"
   echo "SET $p auditor $a${m:+ $m}"
 }
 
 halted() { [ -f "$STATE/halt" ]; }
 
-cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anywhere; running runs are stopped too)
-  # a run that could not be stopped now (it was just starting, or did not take the signal) is the next dispatch's to stop,
-  # and said so (3.0.140: "stopped" was said while it went on)
-  local p keep=0 n=0 left="" i=0
+halt_runs() {  # halt_runs <project>: something of it goes: its task's run, or its reviewer's turn on this machine (3.0.146)
+  run_active "$1" || reviewer_local_runs "$1"
+}
+halt_stop() {  # halt_stop <project>: stop what goes of it
+  run_active "$1" && cmd_stop "$1" > /dev/null 2>&1
+  reviewer_local_runs "$1" && reviewer_local_stop "$1" again
+  return 0
+}
+cmd_halt() {  # halt [--keep-running]: stop everything at once (no new task anywhere; what runs is stopped too, a reviewer's
+  # turn here as well: 3.0.146). A run that could not be stopped now (it was just starting, or did not take the signal) is
+  # the next dispatch's to stop, and said so (3.0.140: "stopped" was said while it went on)
+  local p keep=0 n=0 left="" i=0 asked=1
+  not_from_a_run halt "stopping everything is $OWNER_NAME's"
   [ "${1:-}" = --keep-running ] && keep=1
   mkdir -p "$STATE"
   halted || { printf 'since=%s\nbudget=%s\n' "$(now)" "$(budget_mode)" > "$STATE/halt"; } 2> /dev/null ||
     die "$(tl "DURDURULAMADI: $STATE/halt yazılamıyor" "NOT HALTED: $STATE/halt cannot be written")"
-  cmd_budget stop > /dev/null
+  # asked with the halt itself, before anything that can fail (3.0.146)
+  [ "$keep" = 1 ] || { : > "$STATE/halt.stop-runs"; } 2> /dev/null || asked=0
+  ( cmd_budget stop ) > /dev/null 2>&1 || :   # the halt alone holds every new task
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then   # from a chat (3.0.1): the Mac stops the running runs at its next dispatch
-    [ "$keep" = 0 ] && : > "$STATE/halt.stop-runs"
     log_ev HALT "via=chat keep_running=$keep"
-    echo "HALTED from a chat: no new task starts$([ "$keep" = 0 ] && echo "; the Mac stops the running runs within 2 minutes") (flarmony resume goes on)"
+    [ "$asked" = 1 ] || die "$(tl "yeni görev başlamaz, ama çalışanlara dur denemedi: $STATE/halt.stop-runs yazılamıyor" "HALTED: no new task starts; the running ones could not be asked to stop ($STATE/halt.stop-runs cannot be written)")"
+    echo "HALTED from a chat: no new task starts$([ "$keep" = 0 ] && echo "; the Mac stops the running runs at its next dispatches, in 2 to 4 minutes") (flarmony resume goes on)"
     return 0
   fi
   if [ "$keep" = 0 ]; then
     for p in $(proj_names); do
-      run_active "$p" || continue
-      cmd_stop "$p" > /dev/null 2>&1; left="$left $p"
+      halt_runs "$p" || continue
+      halt_stop "$p"; left="$left $p"
     done
     # told is not stopped (3.0.143): a few seconds to end; one that has not is the next dispatch's to stop
     while [ -n "$left" ]; do
       p="$left"; left=""
-      for p in $p; do if run_active "$p"; then left="$left $p"; else n=$(( n + 1 )); fi; done
+      for p in $p; do if halt_runs "$p"; then left="$left $p"; else n=$(( n + 1 )); fi; done
       [ -n "$left" ] && [ "$i" -lt "${FLARMONY_HALT_TRIES:-20}" ] || break
       sleep 0.5; i=$(( i + 1 ))
     done
-    [ -z "$left" ] || : > "$STATE/halt.stop-runs"
+    [ -n "$left" ] || file_gone "$STATE/halt.stop-runs"
   fi
   log_ev HALT "stopped=$n keep_running=$keep${left:+ left=$(clean "${left# }")}"
-  echo "HALTED: no new task starts; $n running run(s) stopped${left:+; not stopped yet, the next dispatch stops it (2 minutes at most):$left} (flarmony resume goes on)"
+  echo "HALTED: no new task starts; $n running run(s) stopped${left:+; not stopped yet, the next dispatches stop it (4 minutes at most):$left} (flarmony resume goes on)"
 }
 
 halt_tend() {  # dispatch: a halt asked from a chat stops the running runs here
@@ -282,21 +316,25 @@ halt_tend() {  # dispatch: a halt asked from a chat stops the running runs here
   [ -f "$STATE/halt.stop-runs" ] || return 0
   if ! halted; then rm -f "$STATE/halt.stop-runs"; return 0; fi   # resumed meanwhile
   for p in $(proj_names); do
-    run_active "$p" || continue
-    cmd_stop "$p" > /dev/null 2>&1; sleep 1
-    if run_active "$p"; then left=1; else n=$(( n + 1 )); fi
+    halt_runs "$p" || continue
+    halt_stop "$p"; sleep 1
+    if halt_runs "$p"; then left=1; else n=$(( n + 1 )); fi
   done
   [ "$left" = 1 ] || rm -f "$STATE/halt.stop-runs"
   log_ev HALT "stopped=$n via=chat-dispatch"
 }
 
-cmd_resume() {  # resume: undo halt (back to the budget mode it had before)
+cmd_resume() {  # resume: undo halt (back to the budget mode it had before; a "stop" the owner had set before it stays:
+  # 3.0.146, it became "normal" and ready tasks started)
   local b
+  not_from_a_run resume "going on after a stop is $OWNER_NAME's"
   halted || { echo "not halted"; return 0; }
-  b="$(kv_get "$STATE/halt" budget)"; case "$b" in normal|tight) ;; *) b=normal ;; esac
-  rm -f "$STATE/halt" "$STATE/halt.stop-runs"; cmd_budget "$b" > /dev/null
+  b="$(kv_get "$STATE/halt" budget)"; case "$b" in normal|tight|stop) ;; *) b=normal ;; esac
+  ( cmd_budget "$b" ) > /dev/null || die "$(tl "hâlâ durdurulmuş: $BUDGET yazılamıyor" "still halted: $BUDGET cannot be written")"
+  file_gone "$STATE/halt" || die "$(tl "hâlâ durdurulmuş: $STATE/halt kaldırılamıyor" "still halted: $STATE/halt cannot be removed")"
+  file_gone "$STATE/halt.stop-runs"
   log_ev RESUME "budget=$b"
-  echo "RESUMED (budget $b)"
+  echo "RESUMED (budget $b$([ "$b" != stop ] || echo ": new tasks wait, as before the halt"))"
 }
 
 queue_lock() { printf '%s/queue/.order' "$(reports_dir "$1")"; }   # what a reorder and a promotion lock (file_lock, 3.0.139)
@@ -368,7 +406,8 @@ cmd_diff() {  # diff <project> <task> [--stat|--full]: what the task changed (it
     echo "# $p $t: $a..$b"
     git -C "$dir" log --format='- %h %s' "$a..$b" 2>/dev/null
   fi
-  git -C "$dir" diff --stat "$a" "$b" 2>/dev/null | tail -n 40
+  n="$(git -C "$dir" diff --stat "$a" "$b" 2>/dev/null)" || { echo "# could not read the diff: git could not compare the two commits"; return 1; }
+  [ -z "$n" ] || printf '%s\n' "$n" | tail -n 40
   [ "${3:-}" = --stat ] && return 0
   echo
   # 2000 lines in the app's view; --full all of it, and a cut view says how much more there is (3.0.41)
@@ -397,12 +436,15 @@ notes_entry() {  # notes_entry <project> <task>: the last review_notes.md entry 
   # id of its kind in it (same letters: K131 for a K task, past "Q65", past the "QR Reviewer - 16 - 26.11.2026" head;
   # an entry about LS33 that names LS32 on the way is not LS32's).
   awk -v t="$2" '
-    function idfirst(s, pre,   r, m) {
-      sub(/^[A-Za-z][A-Za-z]* Reviewer - [0-9][0-9]* - [0-9.][0-9.]*/, "", s)
-      while (match(s, /[A-Z][A-Z]*[0-9][0-9]*/)) {   # no {1,4}: macOS awk
-        m = substr(s, RSTART, RLENGTH); r = m; sub(/[0-9]+$/, "", r)
-        if (r == pre && (RSTART == 1 || substr(s, RSTART - 1, 1) !~ /[A-Za-z0-9]/) && substr(s, RSTART + RLENGTH, 1) !~ /[A-Za-z0-9]/) return m
-        s = substr(s, RSTART + RLENGTH)
+    function idfirst(s, pre,   i, r, c, d) {   # pre may hold a "-" (MY-APP12, 3.0.146)
+      sub(/^[A-Za-z][A-Za-z]* Reviewer - [0-9][0-9]* - [0-9.][0-9.]*/, "", s); c = ""
+      if (pre == "") return ""
+      while ((i = index(s, pre)) > 0) {
+        if (i > 1) c = substr(s, i - 1, 1)
+        r = substr(s, i + length(pre)); d = ""
+        while (substr(r, length(d) + 1, 1) ~ /[0-9]/) d = d substr(r, length(d) + 1, 1)
+        if (d != "" && c !~ /[A-Za-z0-9]/ && substr(r, length(d) + 1, 1) !~ /[A-Za-z0-9]/) return pre d
+        c = substr(pre, length(pre), 1); s = r
       }
       return ""
     }
@@ -424,10 +466,11 @@ reasons_fill() {  # reasons_fill <project> <run> <ids> <--reasons text> [backfil
   local p="$1" rn="$2" t w
   for t in $(printf '%s' "$3" | tr ',;' '  '); do
     case "$t" in -|*[!A-Za-z0-9_.-]*) continue ;; esac
-    printf '%s' "$4" | grep -qE "(^|;)[[:space:]]*${t}[[:space:]]*:" && continue
+    # given in this call and kept (3.0.146: by the file, not by the words: one that could not be written, or whose id was
+    # not taken, was neither shown nor missed)
+    [ "${5:-}" != backfill ] && printf '%s' "$4" | grep -qF -- "$t" && awk -F'|' -v t="$t" -v r="$rn" '$1 == t && $2 == r { f = 1 } END { exit !f }' "$(reasons_file "$p")" 2> /dev/null && continue
     w="$(notes_entry "$p" "$t" | reason_cut)"
-    if [ -n "$w" ]; then
-      mkdir -p "$STATE/reasons"; printf '%s|%s|%s\n' "$t" "$rn" "(review_notes) $w" >> "$(reasons_file "$p")"
+    if [ -n "$w" ] && mkdir -p "$STATE/reasons" && { printf '%s|%s|%s\n' "$t" "$rn" "(review_notes) $w" >> "$(reasons_file "$p")"; } 2> /dev/null; then :
     elif [ "${5:-}" = backfill ]; then
       log_ev REASON-MISSING "project=$p task=$t run=$rn via=backfill"   # 3.0.8: the backfill says so too
     else
@@ -498,7 +541,7 @@ reasons_add() {  # reasons_add <project> <run> "<id>: <text>; <id>: <text>"
   local p="$1" rn="$2" s="$3" item id txt
   mkdir -p "$STATE/reasons"
   printf '%s\n' "$s" | tr ';' '\n' | while IFS= read -r item; do
-    id="$(printf '%s' "$item" | sed -n 's/^[[:space:]]*\([A-Za-z0-9]*\)[[:space:]]*:.*/\1/p')"
+    id="$(printf '%s' "$item" | sed -n 's/^[[:space:]]*\([A-Za-z0-9_.-]*\)[[:space:]]*:.*/\1/p')"   # as the outcomes (MY-APP12)
     txt="$(printf '%s' "$item" | sed 's/^[^:]*:[[:space:]]*//' | tr '|\r\n' '/  ' | cut_text 300)"
     [ -n "$id" ] && [ -n "$txt" ] && printf '%s|%s|%s\n' "$id" "$rn" "$txt" >> "$(reasons_file "$p")"
   done

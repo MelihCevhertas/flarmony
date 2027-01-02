@@ -154,6 +154,20 @@ void main() {
     expect(m.drafts['gamma/Q1'], 'A) read|write');
   });
 
+  uiTest('3.0.146: an answer that is changed names the one the card shows', (tester) async {
+    final cli = FakeCli(snap(asks: [askLine('Q1'), replied]).replaceFirst('@@flarmony 0', '@@flarmony 3.0.146'));
+    await asks(tester, cli, filter: 'gamma');
+    await tester.tap(find.textContaining('Answered, waiting to be handled (1)'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('answer-gamma/Q4')));
+    await tester.enterText(find.byKey(const Key('answer-gamma/Q4')), 'A) x');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('send-gamma/Q4')));
+    await tester.tap(find.byKey(const Key('send-gamma/Q4')));
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'asks').single, ['asks', 'answer', '--was', 'replied', '--over', 'B) y', 'gamma', 'Q4', 'A) x']);
+  });
+
   uiTest('3.0.143: an answer nobody owns asks who decided; a file that cannot be read keeps its questions', (tester) async {
     final cli = FakeCli(snap(brief: ['att|orange|untracked|gamma|Q4|codex|Done?|B) y'], asks: [askLine('Q1'), replied]));
     final m = await asks(tester, cli, filter: 'gamma');

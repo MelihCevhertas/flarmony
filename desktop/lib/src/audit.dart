@@ -61,7 +61,7 @@ class AuditPage extends StatelessWidget {
           for (final p in model.projects.map((p) => p.name).where((n) => n != 'drill')) ...[
             const SizedBox(height: 8),
             Row(children: [
-              Expanded(child: Text(p, style: TextStyle(fontSize: Fonts.body, color: Look.text(context)))),
+              Expanded(child: Text(shownName(p), style: TextStyle(fontSize: Fonts.body, color: Look.text(context)))),
               Text(auditorLine(p), style: secondary),
               const SizedBox(width: 8),
               MacButton(L('Ayarlar', 'Settings'), key: Key('audit-settings-$p'), onPressed: () => openSettings(p)),
@@ -233,7 +233,7 @@ class _SpotCheckRowState extends State<SpotCheckRow> {
         // the name, the task and who rated it take the room left; the buttons stay at the right edge
         Expanded(
           child: Row(children: [
-            Flexible(child: Text(pick.project, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)))),
+            Flexible(child: Text(shownName(pick.project), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context)))),
             const SizedBox(width: 10),
             TaskIdButton(id: pick.task, name: pick.task, openReport: f == null ? null : () => model.reveal('$f/task_${pick.task}.md')),
             if (pick.rating.isNotEmpty) ...[

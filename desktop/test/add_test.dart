@@ -57,12 +57,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pick-folder')));
     await tester.pumpAndSettle();
-    expect(field(tester, 'project-name'), 'proje_bir', reason: "Swift's suggestedName: spaces are _");
+    expect(field(tester, 'project-name'), 'Proje Bir', reason: "3.0.145: the folder's own name; its id is made of it");
+    expect(find.text('Its name in commands: proje_bir'), findsOneWidget);
     expect(field(tester, 'project-folder'), '/x/Proje Bir');
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
     expect(adds(cli).single,
-        ['project', 'add', 'proje_bir', '--path', '/x/Proje Bir', '--prio', '2', '--reports', '.flarmony-reports']);
+        ['project', 'add', 'proje_bir', '--path', '/x/Proje Bir', '--prio', '2', '--reports', '.flarmony-reports', '--title', 'Proje Bir']);
     expect(find.byKey(const Key('add-error')), findsOneWidget, reason: 'the answer stays until the owner changes something');
     expect(find.descendant(of: find.byKey(const Key('add-error')), matching: find.textContaining('is not a folder')), findsOneWidget);
     expect(find.byKey(const Key('message')), findsNothing, reason: 'said in the window, not again in a note under it');

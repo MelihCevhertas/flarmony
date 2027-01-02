@@ -117,6 +117,8 @@ void main() {
     await tester.tap(find.byKey(const Key('add-confirm')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.length > 2 && c[1] == 'new').single.sublist(0, 3), ['project', 'new', 'top_cizimi']);
+    expect(cli.calls.where((c) => c.length > 2 && c[1] == 'new').single.sublist(7), ['--title', 'Top Çizimi'], reason: '3.0.145: shown as it was written');
+    expect(m.message, startsWith('Top Çizimi added.'));
     expect(cli.calls.any((c) => c.join(' ') == 'reviewer fire top_cizimi'), isTrue, reason: 'its reviewer at once');
   });
 

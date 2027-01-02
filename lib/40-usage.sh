@@ -26,14 +26,19 @@ fmt_day() {  # epoch -> local YYYY-MM-DD
 
 usage_scan() {  # usage_scan <jsonl> <cache> [from to]: add the file's new complete lines to its cache (only the answers
   # between two epochs, for a project's totals: a cache of its own then, never the shared one)
-  local file="$1" cache="$2" size off=0 lastb partial=0
+  local file="$1" cache="$2" size off=0 lastb partial=0 pl=""
   size="$(fsize "$file")"; is_num "$size" || return 0
   if [ -f "$cache" ]; then off="$(sed -n 's/^off=//p' "$cache" | head -n 1)"; is_num "$off" || off=0; fi
   if [ "$off" -gt "$size" ]; then off=0; rm -f "$cache"; fi
   [ "$off" = "$size" ] && { touch "$cache"; return 0; }
+  # one reader at a time, from its offset to its new numbers (3.0.146: the app and the dispatch counted the same lines twice)
+  mkdir_excl "$cache.lk" 2> /dev/null || { lock_reclaim "$cache.lk"; mkdir_excl "$cache.lk" 2> /dev/null; } || return 0
+  echo "$$" > "$cache.lk/pid"
+  if [ -f "$cache" ]; then off="$(sed -n 's/^off=//p' "$cache" | head -n 1)"; is_num "$off" || off=0; pl="$(sed -n 's/^L //p' "$cache" | tail -n 1)"; fi
+  [ "$off" -lt "$size" ] || { rm -rf "$cache.lk"; return 0; }
   lastb="$(tail -c +"$size" "$file" 2>/dev/null | head -c 1 | od -An -tx1 | tr -d ' \n')"
   [ "$lastb" = 0a ] || partial=1
-  tail -c +$(( off + 1 )) "$file" 2>/dev/null | head -c $(( size - off )) | LC_ALL=C awk -v tzo="$TZ_OFFSET_SEC" -v partial="$partial" -v lo="${3:-0}" -v hi="${4:-0}" '
+  tail -c +$(( off + 1 )) "$file" 2>/dev/null | head -c $(( size - off )) | LC_ALL=C awk -v tzo="$TZ_OFFSET_SEC" -v partial="$partial" -v lo="${3:-0}" -v hi="${4:-0}" -v pl="$pl" '
     function dfc(y, m, d,   era, yoe, doy) {
       y -= (m <= 2); era = int(y / 400); yoe = y - era * 400
       doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
@@ -76,6 +81,9 @@ usage_scan() {  # usage_scan <jsonl> <cache> [from to]: add the file's new compl
     END {
       if (NR > 0 && partial != 1) proc(prev)
       printf "C %.0f\n", cons
+      # the last answer of the last read goes on here: its numbers then are replaced, not added (3.0.146)
+      if (split(pl, Z, " ") == 8 && (Z[1] in dd)) { printf "D %s -%s -%s -%s -%s -1\n", Z[2], Z[3], Z[4], Z[5], Z[6]; printf "H %s -%s\n", Z[7], Z[8] }
+      if (nid > 0) { id = ord[nid]; printf "L %s %s %.0f %.0f %.0f %.0f %s %.0f\n", id, dd[id], di[id], dw[id], dr[id], dout[id], dh[id], dc[id] }
       for (k = 1; k <= nid; k++) { id = ord[k]; d = dd[id]; I[d] += di[id]; W[d] += dw[id]; R[d] += dr[id]; O[d] += dout[id]; N[d]++; H[dh[id]] += dc[id] }
       for (d in I) printf "D %s %.0f %.0f %.0f %.0f %d\n", d, I[d], W[d], R[d], O[d], N[d]
       for (d in H) printf "H %s %.0f\n", d, H[d]
@@ -86,25 +94,29 @@ usage_scan() {  # usage_scan <jsonl> <cache> [from to]: add the file's new compl
     $1 == "D" { k = $2; I[k] += $3; W[k] += $4; R[k] += $5; O[k] += $6; N[k] += $7; next }
     $1 == "H" { H[$2] += $3; next }
     $1 == "X" { x = $0; next }
+    $1 == "L" { l = $0; next }
     END { printf "off=%.0f\n", base + cons
           for (k in I) printf "D %s %.0f %.0f %.0f %.0f %d\n", k, I[k], W[k], R[k], O[k], N[k]
           for (k in H) printf "H %s %.0f\n", k, H[k]
+          if (l != "") print l
           if (x != "") print x }' > "$cache.tmp.$$" && mv "$cache.tmp.$$" "$cache"
-  rm -f "$cache.new.$$"
+  # more came while it was read: older than the file again, so the next look reads the rest (3.0.146)
+  [ "$(fsize "$file")" = "$size" ] || touch -t 200001010000 "$cache" 2> /dev/null
+  rm -f "$cache.new.$$"; rm -rf "$cache.lk"
 }
 
 usage_format() {  # the caches of an older format are dropped once: the next scan reads those sessions from the start
   mkdir -p "$STATE/usage" || return 1
   [ "$(head -n 1 "$STATE/usage/.format" 2>/dev/null)" = "$USAGE_FORMAT" ] && return 0
   find "$STATE/usage" -maxdepth 1 -type f ! -name '.*' -exec rm -f {} + 2>/dev/null
-  echo "$USAGE_FORMAT" > "$STATE/usage/.format"
+  { echo "$USAGE_FORMAT" > "$STATE/usage/.format"; } 2> /dev/null
 }
 
 usage_records() {  # usage_records <days>: U|project|day|input|cache write|cache read|output|responses and C|project|context|epoch
   local days="$1" p d f key cache from list base
   from="$(fmt_day $(( $(now) - (days - 1) * 86400 )))"
   base="$(claude_dir)/projects/"
-  usage_format || return 0
+  usage_format || return 1   # no figures, said (3.0.146: the app showed zeros)
   for p in $(proj_names); do
     d="$(transcripts_dir "$p")"
     [ -d "$d" ] || continue
@@ -127,7 +139,7 @@ usage_records() {  # usage_records <days>: U|project|day|input|cache write|cache
     fi
     rm -f "$list"
   done
-  find "$STATE/usage" -type f -mtime +40 -exec rm -f {} + 2>/dev/null
+  find "$STATE/usage" -type f ! -name '.*' -mtime +40 -exec rm -f {} + 2>/dev/null
   return 0
 }
 
@@ -137,13 +149,13 @@ cmd_usage() {  # usage [--days N] [--records]: tokens of each project's Claude C
   local days="$USAGE_DAYS" rec=0 out p today n tot o
   while [ $# -gt 0 ]; do
     case "$1" in
-      --days) is_num "${2:-}" && [ "$2" -ge 1 ] || die "bad --days"; days="$2"; shift 2 ;;
+      --days) is_num "${2:-}" && [ "$2" -ge 1 ] || die "bad --days"; days="$((10#$2))"; shift 2 ;;
       --records) rec=1; shift ;;
       *) die "usage: flarmony usage [--days N] [--records]" ;;
     esac
   done
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || { echo "usage is read on the Mac (Claude Code's session files are not in the mounted view)"; return 0; }
-  out="$(usage_records "$days")"
+  out="$(usage_records "$days")" || die "cannot write $STATE/usage"
   if [ "$rec" = 1 ]; then [ -n "$out" ] && printf '%s\n' "$out"; return 0; fi
   n="$(now)"; today="$(fmt_day "$n")"
   echo "TOKENS — Claude Code sessions in each project folder (input + cache write + cache read + output), $TZ_LABEL days"

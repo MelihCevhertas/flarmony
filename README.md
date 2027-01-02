@@ -205,7 +205,8 @@ data, never run. A few:
 
 `flarmony config check` validates the file. Projects are in `projects.conf` (also untracked), written by
 `flarmony project add`; a project's priority (1 first, 2 normal, 3 last) is set on the app's settings page, or with
-`flarmony project set <project> prio 2`.
+`flarmony project set <project> prio 2`; the name the app shows for it with
+`flarmony project set <project> title "My App"`.
 
 ## Which AI tool does what
 

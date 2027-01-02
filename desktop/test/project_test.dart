@@ -274,7 +274,7 @@ void main() {
     expect(find.byKey(const Key('revert-confirm')), findsOneWidget);
     await tester.tap(find.byKey(const Key('revert-confirm-yes')));
     await tester.pumpAndSettle();
-    expect(calls(cli, 'revert').single, ['revert', 'gamma', 'G2']);
+    expect(calls(cli, 'revert').single, ['revert', 'gamma', 'G2', 'aaa111..bbb222']);
     await tapShown(tester, find.byKey(const Key('done-older')));
     expect(calls(cli, 'tasks').last, ['tasks', 'gamma', '--older']);
   });
@@ -311,7 +311,7 @@ void main() {
 
   uiTest('Ayarlar: the limits, the Codex score, the record, taking it out asked first', (tester) async {
     final cli = FakeCli(snap(brief: ['ps|gamma|-|9-18|0|claude|off|cloud|off|-|claude|5', 'pa|gamma|-|idle|-|81|6|${now - 86400}|/x/r.md|-|-']));
-    await page(tester, cli, section: 'settings');
+    final m = await page(tester, cli, section: 'settings');
     expect(find.text('81/100'), findsOneWidget);
     expect(find.text('at 85+: 6/9'), findsOneWidget);
     expect(find.byKey(const Key('hours-from-gamma')), findsOneWidget, reason: 'its hours are set');
@@ -323,11 +323,14 @@ void main() {
     expect(calls(cli, 'appraise').single, ['appraise', 'request', '--project', 'gamma']);
     await tester.pump(const Duration(seconds: 6)); // the success note at the bottom goes by itself, over the button
     await tester.pumpAndSettle();
+    // refused (it is running): its page stays (3.0.146)
+    cli.answers['project rm'] = const CliResult(2, 'flarmony: gamma is running now');
     await tapShown(tester, find.byKey(const Key('remove-gamma')));
     expect(find.byKey(const Key('remove-confirm')), findsOneWidget);
     await tester.tap(find.byKey(const Key('remove-confirm-yes')));
     await tester.pumpAndSettle();
     expect(calls(cli, 'project', 'rm').single, ['project', 'rm', 'gamma']);
+    expect(m.selectedProject, 'gamma');
   });
 
   uiTest('Ayarlar: the model of who does the tasks, chosen as the auditor\'s is (3.0.133; the owner, 30 Dec)', (tester) async {

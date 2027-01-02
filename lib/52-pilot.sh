@@ -31,6 +31,7 @@ pilot_tool() {  # the AI tool whose limits the pilot watches: claude where a pro
   ps="$(proj_names)"
   for p in $ps; do
     [ "$p" = drill ] && [ "$ps" != drill ] && continue
+    line1_v a "$STATE/mode/$p"; [ "$a" != off ] || continue   # one that is off uses no tool (3.0.146: its Claude hid Codex's limit)
     kv_get_v a "$STATE/projset/$p" agent; kv_get_v r "$STATE/projset/$p" reviewer
     if [ "$r" = codex ]; then kv_get_v r "$STATE/projset/$p" runner; [ "$r" = local ] && r=codex; fi   # reviewer_motor
     case "$a" in codex|agy) ;; *) echo claude; return 0 ;; esac
@@ -82,7 +83,7 @@ pilot_eval() {  # "<normal|tight|stop> <slots> <reason>" from the limits of the 
         else if (f7 < ex - 15 && f5 < 50 && mode == "normal" && why == "-") { s = max + 1; why = "week-behind" }
       }
       if (mark != "" && why != "-") why = why mark
-      print mode, s, why }' "$qf" "$ef"
+      print mode, s, why }' "$qf" "$ef" 2> /dev/null || echo "normal $MAX_ACTIVE no-data"   # not readable: as no reading (3.0.146: the whole dispatch ended there)
 }
 budget_rank() { case "$1" in stop) echo 2 ;; tight) echo 1 ;; *) echo 0 ;; esac; }
 budget_now() {  # the owner's budget, or the pilot's when that is stricter
@@ -108,6 +109,7 @@ pilot_tend() {  # log the pilot's decision when it changes (PILOT mode=… slots
 
 share_over() {  # share_over <project>: its weekly share of the limit (estimated) has reached its target
   local t sf
+  [ "$QUOTA" = on ] || return 1   # not measured any more: an old reading holds nothing (3.0.146)
   t="$(pilot_get "share.$1" "")"; is_num "$t" || return 1
   sf="$STATE/quota.shares"; [ -f "$sf" ] || return 1
   awk -F'|' -v p="$1" -v t="$t" '$1 == "P" && $2 == "seven_day" && $3 == p && $5 != "-" && $5 + 0 >= t + 0 { f = 1 } END { exit !f }' "$sf"

@@ -211,16 +211,41 @@ EOF_SF
   ' | sort -u
 }
 
+# a string over several lines, in the guard's reading of a command, line by line (3.0.146: what came after its closing quote
+# was taken for a string: git commit -m "a⏎b" && …, echo "A=1⏎B=2" > .env). str_in: how deep the outermost string open at a
+# line's start is; QE: where in the line it has ended; OP: the command before it, which goes on there with X in its place.
+# shellcheck disable=SC2016
+GUARD_STR_AWK='
+  function str_in(   z) { for (z = 1; z <= nq; z++) if (QS[z] ~ /["\047]$/) return z; return 0 }
+  function str_before(t,   z, ch, q, p, b) { b = 1
+    for (z = 1; z <= length(t); z++) { ch = substr(t, z, 1); if (q == "" && index(";|&(", ch)) b = z + 1
+      if (ch == "\\" && q != "\047") z++; else if (q == "" && (ch == "\"" || ch == "\047")) { q = ch; p = z } else if (q != "" && ch == q) q = "" }
+    return (q == "") ? "" : substr(t, b, p - b) }
+  function str_after(line, end,   t, r, x) {   # the command that goes on in this line, or nothing
+    if (HB0 != "" || (D0 && !QE)) return ""
+    t = D0 ? OP "X" substr(line, QE, end - QE) : substr(line, 1, end - 1)
+    if (str_in()) OP = str_before(t)
+    if (!D0) return ""
+    gsub(/\$\(pwd\)|`pwd`|\$\{PWD\}|\$PWD/, cwd, t); gsub(/\$\(git rev-parse --show-toplevel\)|`git rev-parse --show-toplevel`/, root, t)
+    while (match(t, /\$\([^()]*\)/)) { x = substr(t, RSTART + 2, RLENGTH - 3); t = substr(t, 1, RSTART - 1) subst(x) substr(t, RSTART + RLENGTH) }
+    while (match(t, /`[^`]*`/)) t = substr(t, 1, RSTART - 1) "$SUBST" substr(t, RSTART + RLENGTH)
+    return "\n" t }
+'
 guard_scripts() {  # guard_scripts <command> <cwd> <root>: "sh|<file>", "src|<file>" (sourced) or "code|<file>" for
   # each script in the project the command runs (bash x.sh, ./x.sh, python3 tools/y.py; 3.0.20: bash s.sh with
   # cat ~/qd/… in it). In lib/72-guard.sh until 3.0.125 (that file is at its 700 lines)
-  local w want="" a k heads
+  local w want="" a k heads runs
   set -f
   # the words a command starts with (3.0.125, the owner's choice): a word with a / there runs
   # as a path, tool/x.sh as ./tool/x.sh (it was not read); past assignments and exec, time, nohup, env, !, then, do
   heads=" $(printf '%s\n' "$1" | tr ';|&()`{}' '\n' | tr "'\"" ' ' | awk '{ for (i = 1; i <= NF; i++) {
       w = $i; if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || w ~ /^(exec|time|nohup|env|!|then|do|else|elif|if|while|until)$/) continue
       printf "%s ", w; break } }')"
+  # ./x after a command that only reads it is not run (3.0.146: cat ./README.md had its examples read as commands)
+  runs=" $(printf '%s\n' "$1" | tr ';|&()`{}' '\n' | tr "'\"<>" ' ' | awk '{ h = ""; for (i = 1; i <= NF; i++) {
+      if (h == "") { if ($i ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || $i ~ /^(exec|time|nohup|env|!|then|do|else|elif|if|while|until|command)$/) continue; h = $i; sub(/.*\//, "", h) }
+      if (h ~ /^(cat|bat|head|tail|less|more|wc|ls|stat|file|grep|egrep|fgrep|rg|diff|cmp|cksum|md5|shasum|sha256sum|cp|mv|rm|mkdir|touch|chmod|ln|open|git|test|\[|sort|uniq|cut|jq|tree|du)$/) break
+      if ($i ~ /^\.\.?\//) printf "%s ", $i } }')"
   for w in $(printf '%s\n' "$1" | tr ';|&()<>"`' '         ' | tr "'" ' '); do
     if [ -n "$want" ]; then
       case "$w" in -*) continue ;; esac
@@ -230,7 +255,7 @@ guard_scripts() {  # guard_scripts <command> <cwd> <root>: "sh|<file>", "src|<fi
         bash|sh|zsh) want="sh"; continue ;;
         source|.) want="src"; continue ;;
         python|python3|node|ruby|perl) want="code"; continue ;;
-        ./*|../*) k=auto ;;
+        ./*|../*) case "$runs" in *" $w "*) k=auto ;; *) continue ;; esac ;;
         */*) case "$heads" in *" $w "*) k=auto ;; *) continue ;; esac ;;
         *) continue ;;
       esac

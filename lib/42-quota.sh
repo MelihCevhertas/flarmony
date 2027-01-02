@@ -20,10 +20,10 @@ quota_calib() { printf '%s/quota.calib' "$STATE"; }
 quota_login() {  # tok=… exp=… plan=… of Claude Code's login (Keychain, else <claude dir>/.credentials.json)
   # exit 1: no login, 2: the owner denied the Keychain prompt, 3: the Keychain is locked
   local c="" rc=0
-  c="$(plat_secret "$QUOTA_KEYCHAIN")" || { rc=$?; c=""; }
+  c="$(plat_secret_timed "$QUOTA_KEYCHAIN")" || { rc=$?; c=""; }
   if [ -z "$c" ] && [ -f "$(claude_dir)/.credentials.json" ]; then c="$(cat "$(claude_dir)/.credentials.json" 2>/dev/null)"; fi
   if [ -z "$c" ]; then
-    case "$rc" in 2|3) return "$rc" ;; *) return 1 ;; esac
+    case "$rc" in 2|3|4) return "$rc" ;; *) return 1 ;; esac
   fi
   printf '%s' "$c" | awk '
     function val(re,   t) { if (!match(s, re)) return ""; t = substr(s, RSTART, RLENGTH); sub(/^"[A-Za-z]+"[ ]*:[ ]*"?/, "", t); sub(/"$/, "", t); return t }
@@ -62,7 +62,7 @@ quota_parse() {  # the usage endpoint's JSON on stdin → W|<window>|<used %>|<r
 }
 
 quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); prints OK or the reason it failed
-  local n login tok="" exp="" plan="" out code body w="" err="" nx qf okt oldplan olderr
+  local n login tok="" exp="" plan="" out code body w="" err="" crc nx qf okt oldplan olderr
   n="$(now)"; qf="$(quota_now)"
   login="$(quota_login)"
   case $? in
@@ -74,6 +74,7 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
       [ -z "$err" ] && is_num "$exp" && [ "$exp" -lt $(( n * 1000 )) ] && err="login-expired" ;;
     2) err=keychain-denied ;;
     3) err=keychain-locked ;;
+    4) err=keychain-waits ;;
     *) err=no-login ;;
   esac
   login=""
@@ -81,8 +82,9 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
     # the token goes through curl's config on stdin, never on a command line
     out="$(printf 'header = "Authorization: Bearer %s"\n' "$tok" | "${FLARMONY_CURL:-curl}" -sS -m 15 -K - "$QUOTA_URL" \
       -H "anthropic-beta: oauth-2025-04-20" -H "Accept: application/json" -H "User-Agent: flarmony/$VERSION" \
-      -w '\n%{http_code}' 2>&1)"
+      -w '\n%{http_code}' 2>&1)"; crc=$?
     code="$(printf '%s\n' "$out" | tail -n 1)"; body="$(printf '%s\n' "$out" | sed '$d')"
+    [ "$crc" = 0 ] || [ "$code" != 200 ] || code=000   # broken off half way: one window of two would be taken as the whole answer (3.0.146)
     case "$code" in
       200) w="$(printf '%s\n' "$body" | quota_parse)"; [ -n "$w" ] || err=format ;;
       ''|000) err=network ;;
@@ -99,6 +101,7 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
   [ -n "$plan" ] || plan="${oldplan:--}"
   if [ -z "$err" ]; then
     { printf 'Q|%s|%s|-|%s\n' "$n" "$n" "$(clean "$plan")"; printf '%s\n' "$w"; } > "$qf.tmp.$$" && mv "$qf.tmp.$$" "$qf"
+    [ ! -f "$qf.tmp.$$" ] || { rm -f "$qf.tmp.$$"; echo "$(( n + QUOTA_SEC ))" > "$STATE/quota.next"; echo "FAILED state"; return 1; }   # not kept: not read (3.0.146)
     printf '%s\n' "$w" | awk -F'|' -v t="$n" '
       $2 == "five_hour" { u5 = $3; r5 = $4 } $2 == "seven_day" { u7 = $3; r7 = $4 }
       END { printf "%s|%s|%s|%s|%s\n", t, u5 + 0, r5 + 0, u7 + 0, r7 + 0 }' >> "$(quota_log)"
@@ -109,11 +112,11 @@ quota_fetch() {  # one read of QUOTA_URL → quota.now (and a quota.log line); p
     nx=$(( n + QUOTA_SEC ))
     echo "OK"
   else
-    { printf 'Q|%s|%s|%s|%s\n' "${okt:-0}" "$n" "$err" "$(clean "$plan")"; grep '^W|' "$qf" 2>/dev/null; } > "$qf.tmp.$$" && mv "$qf.tmp.$$" "$qf"
+    { printf 'Q|%s|%s|%s|%s\n' "${okt:-0}" "$n" "$err" "$(clean "$plan")"; grep '^W|' "$qf" 2>/dev/null || :; } > "$qf.tmp.$$" && mv "$qf.tmp.$$" "$qf"
     [ "$olderr" = "$err" ] || log_ev QUOTA-FAILED "reason=$err"
     case "$err" in
       http-429) nx=$(( n + 900 )) ;;
-      no-login) nx=$(( n + 3600 )) ;;
+      no-login|keychain-waits) nx=$(( n + 3600 )) ;;
       keychain-denied) nx=$(( n + 86400 )) ;;   # no new Keychain prompt every few minutes; quota --refresh asks again
       keychain-locked) nx=$(( n + 600 )) ;;
       http-401|http-403) nx=$(( n + 600 )) ;;
@@ -230,6 +233,8 @@ quota_report() {  # Q|ok epoch|tried epoch|error or -|plan, W|window|%|reset, K|
         }
       }
     }' "$qf" "$(quota_log)" "$(quota_calib)" "$b"
+  # quota --estimate only shows (3.0.146: it wrote the estimate the pilot goes by)
+  if [ "${QUOTA_PROBE:-0}" = 1 ]; then rm -f "$STATE/quota.est.tmp.$$" "$STATE/quota.shares.tmp.$$" "$b" "$c"; return 0; fi
   replace_if_changed "$STATE/quota.est.tmp.$$" "$STATE/quota.est"
   if [ -s "$c" ]; then
     cat "$c" >> "$(quota_calib)"
@@ -259,7 +264,7 @@ quota_token_rests() {  # quota_token_rests <now>: the token that reads the limit
   # expired). 1 when a Claude Code session started after it was found old and 30 minutes awake did not renew it
   local s z
   s="$(awk '$3 == "QUOTA-FAILED" { f = ($4 == "reason=login-expired"); s = ""; next }
-    f && s == "" && ($3 == "RUN-START" || $3 == "REVIEWER-LOCAL-START") && !/ (agent|motor)=(codex|agy)( |$)/ { s = $2; sub(/^t=/, "", s) }
+    f && s == "" && ($3 == "RUN-START" || $3 == "REVIEWER-LOCAL-START" || $3 == "SESSION-START") && !/ (agent|motor)=(codex|agy)( |$)/ { s = $2; sub(/^t=/, "", s) }
     END { print s }' "$LOG" 2> /dev/null)"
   is_num "$s" || return 0
   asleep_since_v z "$s" "$1"
@@ -271,6 +276,7 @@ quota_err_text() {
     no-login) echo "Claude Code's login was not found (Keychain item \"$QUOTA_KEYCHAIN\"): log in with claude once" ;;
     login-expired) echo "the short-lived token that reads them is old; as long as you are logged in, Claude Code renews it the next time it runs" ;;
     keychain-denied) echo "the Keychain prompt was denied; run flarmony quota --refresh in Terminal and choose Always Allow" ;;
+    keychain-waits) echo "the Mac's question for the Keychain was not answered in a minute; it is asked again in an hour (or now: flarmony quota --refresh, Always Allow)" ;;
     keychain-locked) echo "the Keychain is locked (the Mac is locked); the next read is in 10 minutes" ;;
     http-401|http-403) echo "the login was refused ($1); it renews the next time Claude Code runs" ;;
     http-429) echo "too many reads ($1); the next one in 15 minutes" ;;

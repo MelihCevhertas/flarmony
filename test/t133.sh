@@ -59,7 +59,7 @@ check "Codex with a model of its own"                          0 '^SET gamma mod
 check "… passed to codex exec"                                 0 '^ARGS: exec --cd .* -m gpt-6\.2-astra -o ' run133 M9
 check "… RUN-START says it"                                    0 'RUN-START project=gamma run=[0-9TZ]+ model=gpt-6\.2-astra agent=codex' cat "$LOGF"
 cs project set gamma executor claude > /dev/null 2>&1
-check "back to Claude Code: Codex's model does not go to it"   0 '^S\|gamma\|.*\|-$' cs project set gamma show
+check "back to Claude Code: its own model, not Codex's (3.0.146)" 0 '^S\|gamma\|.*\|opus$' cs project set gamma show
 cs project set gamma executor agy > /dev/null 2>&1
 check "the Antigravity CLI: its own default model only"        2 "the Antigravity CLI does gamma's tasks on its own default model" cs project set gamma model gemini-x
 check "the help names it"                                      0 'project set <p> model <model>\|default' cs help

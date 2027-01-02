@@ -122,7 +122,11 @@ audit_pick_tend() {  # dispatch (3.0.99): the tasks accepted since the last look
   from="$(head -n 1 "$f" 2>/dev/null)"
   is_num "$from" || from="$(kv_get "$(audit_conf)" moved 2>/dev/null)"
   is_num "$from" || from="$to"
+  # the clock was put back (3.0.146): what came since would stay under the old mark for ever
+  [ "$from" -le $(( to + 180 )) ] || from=$(( to - 3600 ))
   [ "$to" -gt "$from" ] || return 0
+  # a list or a project's settings that cannot be read now are not "no such project", "no audit" (3.0.146)
+  [ -r "$PROJECTS" ] || return 0
   # 3.0.139: a log that could not be read, or a pick that could not be written, moves nothing on: the same stretch is
   # looked at again (a task picked before is not picked twice)
   got="$(awk -v from="$from" -v to="$to" '
@@ -133,6 +137,7 @@ audit_pick_tend() {  # dispatch (3.0.99): the tasks accepted since the last look
   while IFS='|' read -r p t; do
     [ -n "$p" ] || continue
     proj_get "$p" 1 > /dev/null 2>&1 || continue
+    projset_unread "$p" && return 0
     [ "$(proj_auditor "$p")" = off ] && continue
     audit_picked "$p" "$t" && continue
     pc="$(proj_audit_pct "$p")"
@@ -268,14 +273,14 @@ audit_run_agy() { audit_text_run agy "$1" "$2" "$3" "$4" ""; }   # agy runs on i
 audit_start() {  # audit_start <auditor> <project> <task>: one audit, in the background
   local a="$1" p="$2" t="$3" d rd pid m sb
   rd="$(reports_dir "$p")"; mkdir -p "$rd/denetim" "$STATE/audit"; rm -f "$STATE/audit/readscope"
-  d="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-audit.XXXXXX")" || return 0
+  d="$(mktemp -d "${TMPDIR:-/tmp}/flarmony-audit.XXXXXX")" || { log_ev AUDIT-FAILED "project=$p task=$t auditor=$a reason=no-temp-folder"; return 0; }   # said, and the next pick gets its turn (3.0.146)
   audit_input "$p" "$t" > "$d/input.md"
   m="$(proj_auditor_model "$p")"   # its project's (3.0.73)
   rm -f "$rd/denetim/$t.md"
   if ! pid="$("audit_run_$a" "$p" "$t" "$d" "$rd/denetim/$t.md" "$m")"; then
     rm -rf "$d"; log_ev AUDIT-FAILED "project=$p task=$t auditor=$a reason=$(clean "${pid:-adapter}")"; return 0
   fi
-  printf 'pid=%s\nproject=%s\ntask=%s\ndir=%s\nauditor=%s\n' "$pid" "$p" "$t" "$d" "$a" > "$STATE/audit/current"
+  printf 'pid=%s\nproject=%s\ntask=%s\ndir=%s\nauditor=%s\npst=%s\n' "$pid" "$p" "$t" "$d" "$a" "$(pid_started "$pid")" > "$STATE/audit/current"
   sb=""; [ -f "$STATE/audit/readscope" ] && sb=" sandbox=$(head -n 1 "$STATE/audit/readscope" | tr ' ' ':')"; rm -f "$STATE/audit/readscope"
   log_ev AUDIT-START "project=$p task=$t auditor=$a model=$(clean "${m:--}")$sb"
 }
@@ -291,8 +296,9 @@ audit_ended() {  # audit_ended <project> <task>: the AI's rating into the log; i
   case "$r" in good|ok|bad|failed) ;; *) r=unclear ;; esac
   # its usage limit: no try of this task, it is rated once the limit is open again (3.0.139)
   [ "$r" = failed ] && limit_hold "$a" "$p" "$f" && r=limit
-  log_ev AUDIT-END "project=$p task=$t auditor=$a rating=$r"
-  case "$r" in good|ok|bad) log_ev RATING "project=$p task=$t rating=$r by=$a" ;; esac
+  # a rating the log did not take is not lost (3.0.146): "current" stays, and the next dispatch says it again
+  log_ev AUDIT-END "project=$p task=$t auditor=$a rating=$r" || return 0
+  case "$r" in good|ok|bad) log_ev RATING "project=$p task=$t rating=$r by=$a" || return 0 ;; esac
   [ "$r" = bad ] && audit_ask "$p" "$t" "$a"
   rm -f "$STATE/audit/current"
   [ "$a" != codex ] || codex_limit_used
@@ -322,10 +328,10 @@ audit_ask() {  # audit_ask <project> <task> <auditor>: the AI said bad: The owne
 audit_answer_rating() {  # audit_answer_rating <text>: bad|ok|good from the owner's words (A/B/C or the word), else nothing
   # a condition or a question back ("kötü ama…", "neden?", "iyi değil") rates nothing: the question stays for them
   local a; a="$(ask_fold "$1")"
-  printf '%s' "$a" | grep -Eq '\?|(^|[^a-z0-9])(ama|fakat|ancak|degil|but|not|isn.t)([^a-z0-9]|$)' && return 0
-  if printf '%s' "$a" | grep -Eq '^[[:space:]]*(a([).:,]|[[:space:]]|$)|kotu|bad)'; then echo bad
+  printf '%s' "$a" | grep -Eq '\?|(^|[^a-z0-9])(ama|fakat|ancak|degil|eger|sadece|yalniz|yalnizca|sartiyla|but|not|isn.t|if|unless|only|provided)([^a-z0-9]|$)' && return 0   # "good if the tests pass" (3.0.146)
+  if printf '%s' "$a" | grep -Eq '^[[:space:]]*(a([).:,]|[[:space:]]|$)|(kotu|kotuydu|bad)([^a-z0-9]|$))'; then echo bad
   elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(b([).:,]|[[:space:]]|$)|idare|ok([[:space:].,!]|ay|$)|fine)'; then echo ok
-  elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(c([).:,]|[[:space:]]|$)|iyi|good)'; then echo good
+  elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(c([).:,]|[[:space:]]|$)|(iyi|iyiydi|iyidir|good)([^a-z0-9]|$))'; then echo good
   fi
   return 0
 }
@@ -369,9 +375,11 @@ audit_answers_tend() {  # the owner's answer to an Audit question is their ratin
       log_ev AUDIT-CLOSED "project=$p q=$q task=$t via=rating$([ "$c" = 3 ] && echo " question=gone")"
       continue
     fi
-    # only the owner's answer: one recorded by Flarmony through the app or their chat
-    via="$(awk -v p="$p" -v q="$q" -v from="$at" '$3 ~ /^ASK-(ANSWERED|REOPENED|UNCLEAR)$/ && substr($2, 3) + 0 >= from && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
-        v = ""; for (i = 4; i <= NF; i++) if ($3 == "ASK-ANSWERED" && $i ~ /^via=/) v = substr($i, 5) " " substr($2, 3) } END { print v }' "$LOG" 2>/dev/null)"
+    # only the owner's answer: one recorded by Flarmony through the app or their chat, or one they said was theirs (3.0.146)
+    via="$(awk -v p="$p" -v q="$q" -v from="$at" '$3 ~ /^ASK-(ANSWERED|ANSWER-CONFIRMED|REOPENED|UNCLEAR)$/ && substr($2, 3) + 0 >= from && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
+        v = ""; for (i = 4; i <= NF; i++) if ($3 ~ /^ASK-ANSWER/ && $i ~ /^via=/) v = substr($i, 5) " " substr($2, 3) } END { print v }' "$LOG" 2>/dev/null)"
+    # the log could not take it then (3.0.146): their answer all the same
+    if [ -z "$via" ] && [ "$(kv_get "$(asks_seen_file "$p")" "$q.tracked" 2> /dev/null)" = 1 ]; then case "$(ask_kind "$p" "$q")" in replied\|*) via="app $(now)" ;; esac; fi
     ta="${via#* }"; via="${via%% *}"
     case "$via" in app|chat) ;; *) continue ;; esac
     ans="$(awk -v q="$q" '/^## Q[0-9]+ /{c=($2==q)} c && /^\*\*Answer:\*\*/{sub(/^\*\*Answer:\*\*[ \t]*/,""); print; exit}' "$(reports_dir "$p")/$ASK_FILE" 2>/dev/null)"
@@ -396,8 +404,13 @@ audit_tend() {  # dispatch, on the Mac: the week's picks, the owner's answers, t
   local a cur pid p t s rd at
   [ "$AUDIT_AI" = on ] || return 0
   halted && return 0; net_held && return 0   # nothing new starts (3.0.143); the picks stay queued
-  cur="$STATE/audit/current"; pid="$(kv_get "$cur" pid 2>/dev/null)"
-  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then return 0; fi
+  cur="$STATE/audit/current"
+  if run_is_own "$cur"; then
+    awake_over "$cur" "$AUDIT_MAX_MIN" || return 0
+    # one that hangs held up every project's audits (3.0.146): ended, and tried again as one that failed
+    stop_tree "$(kv_get "$cur" pid)" 5
+    log_ev AUDIT-FAILED "project=$(kv_get "$cur" project) task=$(kv_get "$cur" task) auditor=$(kv_get "$cur" auditor) reason=timeout"
+  fi
   if [ -f "$cur" ]; then   # one that ended without telling (stopped, the Mac slept through it): ended now
     p="$(kv_get "$cur" project)"; t="$(kv_get "$cur" task)"
     if [ -n "$t" ] && proj_get "$p" 1 > /dev/null 2>&1; then audit_ended "$p" "$t"; else rm -f "$cur"; fi
@@ -469,10 +482,8 @@ cmd_auditor() {  # auditor [show] | auditor models. Who audits is set per projec
 
 cmd_rate() {  # rate [--from-chat] <project> <task> good|ok|bad | rate picks | rate status: The owner's rating, always the final one
   local via=app p t r
-  case "${1:-picks}" in
-    picks) rate_picks; return 0 ;;
-    status) audit_status; return 0 ;;
-  esac
+  # alone they are lists; before a task they are a project of that name (3.0.146: its rating was "saved" and was not)
+  if [ $# -le 1 ]; then case "${1:-picks}" in picks) rate_picks; return 0 ;; status) audit_status; return 0 ;; esac; fi
   # a run never rates work, its own or another's (FL_P is set for the agent and all it starts)
   if [ -n "${FL_P:-}" ]; then
     log_ev GUARD-BLOCK "project=$(clean "$FL_P") task=$(clean "$(kv_get "$EXECS/$FL_P" task 2>/dev/null)") tool=cli why=rate-from-a-run"
@@ -485,7 +496,7 @@ cmd_rate() {  # rate [--from-chat] <project> <task> good|ok|bad | rate picks | r
   p="${1:-}"; t="${2:-}"; r="${3:-}"
   need_proj "$p"; [ -n "$t" ] || die "usage: flarmony rate [--from-chat] <project> <task> good|ok|bad"
   case "$r" in good|ok|bad) ;; *) die "rate: good, ok or bad" ;; esac
-  log_ev RATING "project=$p task=$(clean "$t") rating=$r by=owner via=$via"
+  log_ev RATING "project=$p task=$(clean "$t") rating=$r by=owner via=$via" || die "$(tl "not kaydedilemedi: $LOG yazılamıyor" "the rating could not be saved: $LOG cannot be written")"
   # an Audit question about it is settled by this (on the Mac at once; from a chat at the next dispatch)
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] && audit_answers_tend
   echo "RATED $p $t $r"

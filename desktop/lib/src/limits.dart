@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'clock.dart';
 import 'data.dart';
 import 'icons.dart';
+import 'items.dart';
 import 'look.dart';
 import 'model.dart';
 import 'model_owner.dart';
@@ -259,7 +260,7 @@ class LimitLegend extends StatelessWidget {
         parts.add(p != null ? L('$title ≈%${pctText(p)}', '$title ≈${pctText(p)}%') : '$title ${apiText(sh.usd)}');
       }
       if (parts.isEmpty) continue;
-      final label = name == '_mac' ? L("Mac'te diğer", 'Other on the Mac') : name;
+      final label = name == '_mac' ? L("Mac'te diğer", 'Other on the Mac') : shownName(name);
       out.add((name, model.quotaColor(name), '$label  ${parts.join(' · ')}'));
     }
     final other = <String>[];

@@ -9,8 +9,7 @@ cmd_lessons() {  # lessons add <project> <text> | lessons [list] [n]
     add)
       p="${2:-}"; need_proj "$p"; shift 2
       [ -n "$*" ] || die "usage: flarmony lessons add <project> <text>"
-      mkdir -p "$STATE"
-      printf '%s|%s|%s\n' "$(now)" "$p" "$(text_nfc "$*" | tr '|\r\n' '/  ' | cut_text 400)" >> "$f"
+      { mkdir -p "$STATE" && printf '%s|%s|%s\n' "$(now)" "$p" "$(text_nfc "$*" | tr '|\r\n' '/  ' | cut_text 400)" >> "$f"; } 2> /dev/null || die "the lesson could not be saved: $f cannot be written"
       log_ev LESSON "project=$p"
       echo "ADDED" ;;
     list)
@@ -22,26 +21,28 @@ cmd_lessons() {  # lessons add <project> <text> | lessons [list] [n]
 
 # ---- the daily digest (a scheduled task sends it to the owner's phone)
 
-cmd_revert() {  # revert <project> <task>: ask the reviewer (INBOX message) to undo a task by its commits
-  local p="${1:-}" t="${2:-}" a b dir line
+cmd_revert() {  # revert <project> <task> [<from>..<to>]: ask the reviewer (INBOX message) to undo a task by its commits
+  # the range is the one the owner was shown and said yes to (3.0.146: of a task that ended twice, the last one went)
+  local p="${1:-}" t="${2:-}" r="${3:-}" a b dir line
   need_proj "$p"; [ -n "$t" ] || die "usage: flarmony revert <project> <task>"
   not_from_a_run revert "only $OWNER_NAME asks for a revert"
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "only $OWNER_NAME asks for a revert (not from a mounted view)"
-  line="$(task_records 0 | awk -F'|' -v p="$p" -v t="$t" '$2 == p && $3 == t' | tail -n 1)"
-  [ -n "$line" ] || die "no finished task $t of $p in events.log"
+  line="$(task_records 0 | awk -F'|' -v p="$p" -v t="$t" -v r="$r" '$2 == p && $3 == t && (r == "" || $7 ".." $8 == r)' | tail -n 1)"
+  [ -n "$line" ] || die "no finished task $t of $p in events.log${r:+ with the commits $r}"
   a="$(printf '%s' "$line" | cut -d'|' -f7)"; b="$(printf '%s' "$line" | cut -d'|' -f8)"
   dir="$(proj_path "$p")"
   if [ "$a" = - ] || [ "$b" = - ] || [ "$a" = "$b" ]; then
     die "task $t has no commits of its own recorded (its start and end were the same commit, or the project is no git repo)"
   fi
-  log_ev REVERT-ASKED "project=$p task=$t from=$a to=$b"
   cmd_msg add "$p" "Revert task $t. Its commits are $a..$b (git -C $dir log --oneline $a..$b). Queue one task that reverts exactly these commits with git revert (no history rewrite, no force push), runs the build and the tests, and reports what else depended on them. If something later builds on them, ask me in ${ASK_FILE%.md} before reverting."
+  log_ev REVERT-ASKED "project=$p task=$t from=$a to=$b"   # once it is in the reviewer's inbox (3.0.146)
 }
 
 cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, Claude's limits — in ASK_LANG, for a push
   local hours=12 n from q h un="" lo fs sf t a ql="" li kn mi od=0
-  [ "${1:-}" = --hours ] && { is_num "${2:-}" || die "bad --hours"; hours="$2"; }
+  [ "${1:-}" = --hours ] && { is_num "${2:-}" && [ "$((10#$2))" -gt 0 ] || die "bad --hours"; hours="$((10#$2))"; }
   n="$(now)"; from=$(( n - hours * 3600 ))
+  local old=/dev/null; [ "$hours" -lt $(( LOG_KEEP_DAYS * 24 )) ] || [ ! -r "$LOG.old" ] || old="$LOG.old"   # further back than the log (3.0.146)
   local trk=0 wt; ask_tr && trk=1; wt="$(tl "gündür bekliyor" "days waiting")"   # the owner's language (3.0.69)
   echo "$(tl "Flarmony özeti — son $hours saat" "Flarmony digest — last $hours hours") ($(fmt_local "$n"))"
   [ -f "$LOG" ] && awk -v from="$from" -v trk="$trk" '
@@ -53,6 +54,7 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
     $3 == "GATE-FAIL" { gf = gf (gf == "" ? "" : ", ") p " " k }
     $3 == "RUN-OVERDUE" { ov++ }
     # the nightly push and its CI run (3.0.60): the last word per project
+    $3 == "CI-PUSHED" { C[p] = (trk ? "push edildi, CI çalışıyor" : "pushed, CI is running") }   # not the last commit again (3.0.146)
     $3 == "CI-PASS" { C[p] = (trk ? "geçti" : "passed") }
     $3 == "CI-FAIL" { C[p] = (trk ? "kırmızı, reviewer düzeltme yazıyor" : "red, the reviewer writes a fix") }
     $3 == "CI-NORUN" { C[p] = (trk ? "çalışmadı (workflow yok ya da takıldı)" : "did not run (no workflow, or it got stuck)") }
@@ -69,7 +71,7 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
       if (ov) { fm = (trk ? "Süresini aşıp durdurulan çalışma: %d\n" : "Runs stopped for running over: %d\n"); printf fm, ov }
       c = ""; for (p in C) c = c (c == "" ? "" : ", ") p " " C[p]
       if (c != "") { fm = (trk ? "CI (gece): %s\n" : "CI (night): %s\n"); printf fm, c }
-    }' "$LOG"
+    }' "$old" "$LOG"
   # a project whose folder this view cannot see (a mounted view without it, 3.0.32: "no question waits for you"
   # while a project had 14 open): said, never counted as none
   # its questions file too: a folder seen without it is read from events.log as well (3.0.48: brief and stats
@@ -79,7 +81,10 @@ cmd_digest() {  # digest [--hours N]: what happened, what waits for the owner, C
       if [ ! -d "$(proj_path "$p")" ] || { asks_unseen "$p" && [ -n "$(asks_log_open "$p")" ]; }; then un="$un${un:+, }$p"; fi
     done
   fi
-  q="$(for p in $(proj_names); do asks_full "$p"; done | awk -F'|' '$6 == "open"')"
+  q="$(for p in $(proj_names); do asks_full "$p"; done)"
+  # a questions file that is there and cannot be read is said, never "none" (3.0.146)
+  un="$un$(printf '%s\n' "$q" | awk -F'|' -v u="$un" '$1 == "E" { printf "%s%s", (u != "" || c++ ? ", " : ""), $2 }')"
+  q="$(printf '%s\n' "$q" | awk -F'|' '$6 == "open"')"
   # when Flarmony first saw each question: "<project> <Qn> <epoch>" triples (3.0.41)
   fs="$(for p in $(proj_names); do sf="$(asks_seen_file "$p")"; [ -f "$sf" ] && awk -F= -v p="$p" '$1 ~ /^Q[0-9]+$/ { printf "%s %s %s ", p, $1, $2 }' "$sf"; done)"
   h="$(printf '%s\n' "$q" | awk -F'|' '$16 != "" && $16 != "-"')"

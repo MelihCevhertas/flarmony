@@ -30,7 +30,9 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   echo "Flarmony $VERSION on $(plat_os): $ROOT"
   mkdir -p "$STATE" || die "cannot make $STATE"; echo "OK    state: $STATE"
   init_link
-  [ -f "$PROJECTS" ] || { : > "$PROJECTS"; echo "OK    projects: a new, empty $PROJECTS"; }
+  if [ ! -f "$PROJECTS" ]; then
+    if { : >> "$PROJECTS"; } 2> /dev/null; then echo "OK    projects: a new, empty $PROJECTS"; else echo "ERROR cannot write $PROJECTS"; fi
+  fi
   lang_of_machine
   w="$(public_origin_tend)"; [ -n "$w" ] && echo "OK    repo: Flarmony's public repository moved; updates come from $w"
   n="$(proj_names | grep -c .)"; [ "$n" -gt 0 ] && echo "OK    projects: $n registered ($(proj_names | tr '\n' ' ' | sed 's/ $//'))"
@@ -60,8 +62,8 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
   if [ -n "$sched" ]; then
     if sched_installed && sched_current && sched_active; then echo "OK    dispatch job: $(sched_file) (already installed, running)"
     else
-      w="$( ( cmd_scheduler install ) 2>&1 | tail -n 1)"
-      if sched_installed && sched_active; then echo "OK    dispatch job: $(sched_file) (every ${DISPATCH_SEC}s)"
+      w="$( ( cmd_scheduler install ) 2>&1)"; rc=$?; w="$(printf '%s\n' "$w" | tail -n 1)"
+      if [ "$rc" = 0 ] && sched_installed && sched_current && sched_active; then echo "OK    dispatch job: $(sched_file) (every ${DISPATCH_SEC}s)"
       else echo "ERROR dispatch job not running: ${w:-flarmony scheduler install}"; fi
     fi
   else echo "SKIP  dispatch job (--no-scheduler, or neither claude nor codex found)"; fi
@@ -85,8 +87,8 @@ cmd_init() {  # init [--no-scheduler] [--no-agents] [--app]
     elif [ "$rc" = 2 ]; then echo "WARN  app not built: $w"
     elif [ "$rc" = 3 ]; then   # not to be had now: the dispatch brings it (app_tend), or the same command again
       w="$(sed -nE 's/^not (yet|now): //p' "$l" 2> /dev/null | tail -n 1)"
-      if [ -n "$sched" ] && sched_active; then
-        mkdir -p "$(app_dir)" && : > "$(app_dir)/wanted"; app=built
+      if [ -n "$sched" ] && sched_active && [ "$APP_UPDATE" = on ] && mkdir -p "$(app_dir)" 2> /dev/null && { : > "$(app_dir)/wanted"; } 2> /dev/null; then
+        app=built
         echo "WARN  app: ${w:-not to be had now}. Flarmony's background job tries again and opens it when it is here"
       else echo "WARN  app: ${w:-not to be had now}. Run the same command again in a few minutes"; fi
     else echo "ERROR app not built: $l"; fi
@@ -116,9 +118,10 @@ init_path() {  # `flarmony` on the PATH (W1, 5 Dec: after install.sh the README'
   f="$d/flarmony"
   if [ -e "$f" ] && ! grep -q '^# written by flarmony init' "$f" 2> /dev/null; then
     echo "WARN  $f is not Flarmony's launcher: left as it is" >&2
-  elif mkdir -p "$d" 2> /dev/null && printf '#!/bin/bash\n# written by flarmony init: runs the flarmony in %s\nexec /bin/bash "%s" "$@"\n' "$ROOT" "$SELF" > "$f" && chmod +x "$f"; then
+  # whole or not at all, and its path quoted (3.0.146: a full disk left an empty one in place of a working one)
+  elif mkdir -p "$d" 2> /dev/null && printf '#!/bin/bash\n# written by flarmony init: runs the flarmony in %s\nexec /bin/bash %q "$@"\n' "$ROOT" "$SELF" > "$f.$$" && chmod +x "$f.$$" && mv "$f.$$" "$f"; then
     echo "OK    command: $f" >&2
-  else echo "WARN  could not write $f: call $SELF by its path" >&2; fi
+  else rm -f "$f.$$"; echo "WARN  could not write $f: call $SELF by its path" >&2; fi
   echo "$d"
 }
 # shellcheck disable=SC2088  # the file is named for the owner to read, with its ~

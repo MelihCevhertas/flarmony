@@ -89,7 +89,7 @@ class _SetupGuideState extends State<SetupGuide> {
                   width: 220,
                   child: PopUp<String>(
                     value: model.projects.any((p) => p.name == project) ? project : model.projects.first.name,
-                    items: [for (final p in model.projects) (p.name, p.name)],
+                    items: [for (final p in model.projects) (p.name, shownName(p.name))],
                     onChanged: (v) {
                       setState(() {
                         project = v;
@@ -117,12 +117,12 @@ class _SetupGuideState extends State<SetupGuide> {
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: setUp!
-                      ? Text(L('$project kurulu ✓', '$project is set up ✓'), style: TextStyle(color: Look.green(context)))
+                      ? Text(L('${shownName(project)} kurulu ✓', '${shownName(project)} is set up ✓'), style: TextStyle(color: Look.green(context)))
                       : runsHere
-                          ? Text(L("$project kuruluyor: reviewer'ın ilk turu bekleniyor.", "$project is being set up: waiting for the reviewer's first run."),
+                          ? Text(L("${shownName(project)} kuruluyor: reviewer'ın ilk turu bekleniyor.", "${shownName(project)} is being set up: waiting for the reviewer's first run."),
                               style: TextStyle(color: Look.secondary(context)))
                           : MacButton(
-                              L('$project projesini kur', 'Set $project up'),
+                              L('${shownName(project)} projesini kur', 'Set ${shownName(project)} up'),
                               key: const Key('guide-setup'),
                               help: L("Eskiden elle eklenmiş, kurulmamış bir proje için: arka planda, reviewer bu Mac'te ve hemen başlar.",
                                   'For a project added by hand before and not set up: in the background, its reviewer on this Mac, started at once.'),

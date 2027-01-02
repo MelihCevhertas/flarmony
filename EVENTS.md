@@ -21,7 +21,7 @@
 | WAIT-START, WAITING, WAIT-PARKED, WAIT-ABANDONED, WAIT-SLOT | project task step … holder until | a wait started, goes on, was parked, was given up (`until`: the last moment it waited), waits for a slot (every wait is recorded) |
 | STALE-TAKEN, TAKEOVER-ABORT | project task … from | a stale lock was taken over / a takeover was given up |
 | OVERDUE | project task | the lock passed its `--max` |
-| RESIDENT-ADD, RESIDENT-EXTEND, RESIDENT-RM, RESIDENT-OVERDUE, RESIDENT-STOP | project what until | something left running in the background (an emulator…) |
+| RESIDENT-ADD, RESIDENT-EXTEND, RESIDENT-RM, RESIDENT-OVERDUE, RESIDENT-STOP | project what until rc | something left running in the background (an emulator…); `RESIDENT-STOP rc=N`: its stop command failed, its record stays and it is tried again every 10 minutes (3.0.146) |
 
 ## Tasks and headless runs
 | Event | Keys | Meaning |
@@ -30,7 +30,7 @@
 | TASK-START, TASK-DONE | project task prio session; status took from to said | a task started / ended, with its commit range from..to; `status` from the report's `Status:` line; `said`: the executor's own `--status` |
 | TASK-REQUEUED | project task reason took | a task stopped without doing anything; its prompt went back to the head of the queue; `reason=limit`: Claude's limit stopped it with no report, commit or change. No TASK-DONE; not counted against the daily cap |
 | RUN-START | project run model session guard sandbox agent | a headless run started (`model=`: the one the owner chose for the project, else the prompt's `Model:` line; `guard=on`: the guard hook is on; `sandbox=on`: its Bash commands run in Claude Code's OS sandbox; `agent=codex`: Codex ran it; `scope=profile|off`: under Codex's write profile, or the old sandbox with `CODEX_WRITE_SCOPE=off`; `agent=agy guard=on`: the Antigravity CLI ran it, the guard in its hook) |
-| RUN-END, RUN-INCOMPLETE, RUN-OVERDUE, RUN-LOST, RUN-STOP, RUN-FAILED, RUN-BACKOFF | project run rc reason why … | ended (`why`: on a nonzero exit, the reason from its log, such as `sandbox-unavailable` or `not-logged-in`); its task is unfinished; over its time; its process was lost (the machine restarted); stopped; could not start (`reason=guard-unsupported|guard-setup`: no run starts without the guard; `own-settings`: the project's own --settings would leave the guard out; `state-not-written`, `prompt-not-rendered`: the run's record or prompt could not be written). `RUN-STOP how=killed`: told a minute before, it went on; failed several times in a row |
+| RUN-END, RUN-INCOMPLETE, RUN-OVERDUE, RUN-LOST, RUN-STOP, RUN-FAILED, RUN-BACKOFF | project run rc reason why what … | (`RUN-STOP what=reviewer`: "stop everything" ended a reviewer turn on this machine too, 3.0.146) ended (`why`: on a nonzero exit, the reason from its log, such as `sandbox-unavailable` or `not-logged-in`); its task is unfinished; over its time; its process was lost (the machine restarted); stopped; could not start (`reason=guard-unsupported|guard-setup`: no run starts without the guard; `own-settings`: the project's own --settings would leave the guard out; `state-not-written`, `prompt-not-rendered`: the run's record or prompt could not be written). `RUN-STOP how=killed`: told a minute before, it went on; failed several times in a row |
 | SLEPT | for | the machine slept between two dispatches (seconds); not counted in the runs' time. Also kept in `<state>/sleeps` (when it woke, how long): the "reviewer silent" alert does not count sleep |
 | PROMPT-PROMOTED, QUEUE-HELD, QUEUE-CAP | project file / after status reason q / today cap | a queued prompt moved up / was held / the daily cap; `reason=secret q=Q<n>`: a commit holds something like a key, held until the owner answers (only their answer releases it; a question deleted unanswered is asked again, `was=Q<old>`) |
 | QUEUE-WAIT | project file reason on | no prompt can start: the first one waits for the tasks in its `# depends:` line (`on=`) to report done or be accepted by a reviewer |
@@ -80,7 +80,7 @@
 | MSG-REPLIED | project id | the reviewer wrote its reply with `msg reply`; the reply is in the file |
 | SECTION-UPDATED | project version commit | Flarmony updated its own section of the project's CLAUDE.md and committed CLAUDE.md alone (`commit=-` when it is not tracked) |
 | SECTION-SKIP | project reason | the section was not updated: `uncommitted` (CLAUDE.md has uncommitted changes), `not-found` (no section, or two); the reviewer's rules task stays |
-| SECTION-FAILED | project reason | the commit was refused (a hook, an identity); CLAUDE.md is as it was |
+| SECTION-FAILED | project reason | the commit was refused (a hook, an identity), or its copy or the new text could not be written (`backup`, `write`; 3.0.146); CLAUDE.md is as it was |
 | MSG-REPLY-MISSING | project id action | a reviewer run ended without the reply to a message it took in: `action=retry` the message is `read` again and the reviewer starts once more, `gave-up` not in the second run either, the message is `noreply` |
 
 ## The reviewer
@@ -131,7 +131,7 @@
 | LANGUAGE-SET | lang projects | the language of the questions, replies and summaries changed (`flarmony language`; the app's language changes it too) |
 | FOLDER-REFUSED, FOLDER-OPEN | project path | macOS keeps the job the scheduler starts out of the project's folder (Documents, Desktop, Downloads, iCloud, another disk): it starts nothing there, and the app, while it is open, does it instead (`dispatch --app`); it can open it again |
 | QUOTA-OK, QUOTA-FAILED | reason | the limit reading (`QUOTA=on`) |
-| MODE, PROJECT-ADD, PROJECT-RM, PROJECT-ARGS, PROJECT-SET | project mode from prio cap hours dryrun agent second appraise | a project's settings (`appraise=`: Codex's appraisal every N days, or off) |
+| MODE, PROJECT-ADD, PROJECT-RM, PROJECT-ARGS, PROJECT-SET | project mode from prio cap hours dryrun agent second title appraise | a project's settings (`appraise=`: Codex's appraisal every N days, or off) |
 | PROJECT-SETUP | project mode runner sandbox claude_md git executor reviewer | a new project sets itself up: in the background, its reviewer on this machine starts at once, its first run sets the project up and asks the owner; Flarmony writes CLAUDE.md when there is none (`claude_md=written`, otherwise `kept`) |
 | PROJECT-NEW | project | a project that did not exist yet: Flarmony made its folder, started git, then added it |
 | LOG-ROTATED | was kept_days order | events.log was shrunk, old lines are in events.log.old; lines written during the rotation are kept; `order=appended`: the writers did not let go, the kept days were appended after their lines, nothing deleted |

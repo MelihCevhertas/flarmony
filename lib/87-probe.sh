@@ -36,7 +36,7 @@ cmd_sandbox_probe() {  # sandbox-probe request | status | _run <id>
       [ -f "$d/current" ] && die "a probe is already going ($(kv_get "$d/current" id))"
       [ -f "$d/request" ] && die "a probe is already waiting ($(kv_get "$d/request" id))"
       id="$(date -u +%Y%m%dT%H%M%SZ)-$(new_token)"
-      mkdir -p "$d" && printf 'id=%s\nrequested=%s\n' "$id" "$(now)" > "$d/request.tmp" && mv "$d/request.tmp" "$d/request"
+      { mkdir -p "$d" && printf 'id=%s\nrequested=%s\n' "$id" "$(now)" > "$d/request.tmp" && mv "$d/request.tmp" "$d/request"; } 2> /dev/null || die "cannot write $d/request"
       echo "REQUESTED $id (the next dispatch runs it on the Mac; flarmony sandbox-probe status)" ;;
     status)
       if [ -f "$d/request" ]; then echo "WAITING $(kv_get "$d/request" id)"
@@ -53,11 +53,12 @@ probe_tend() {  # dispatch: start a requested probe; stop one that runs too long
   pid="$(kv_get "$d/current" pid 2>/dev/null)"
   [ "$pid" = starting ] && [ "$(age "$d/current")" -gt 60 ] && { probe_end "$(kv_get "$d/current" id)" lost; return 0; }
   if is_num "$pid"; then
-    if ! kill -0 "$pid" 2>/dev/null; then probe_end "$(kv_get "$d/current" id)" lost
-    elif [ "$(age "$d/current")" -gt $(( PROBE_MAX_MIN * 60 )) ]; then kill_tree "$pid"; probe_end "$(kv_get "$d/current" id)" timeout; fi
+    if ! run_is_own "$d/current"; then probe_end "$(kv_get "$d/current" id)" lost
+    elif awake_over "$d/current" "$PROBE_MAX_MIN"; then stop_tree "$pid" 5; probe_end "$(kv_get "$d/current" id)" timeout; fi
     return 0
   fi
   [ -f "$d/request" ] || return 0
+  halted && return 0   # after "stop everything" it waits too (3.0.146)
   [ "$(plat_os)" = macos ] || [ -n "${FLARMONY_PROBE_ANYOS:-}" ] || { rm -f "$d/request"; log_ev SANDBOX-PROBE "id=- result=no-run reason=not-macos"; return 0; }
   id="$(kv_get "$d/request" id)"; rm -f "$d/request"
   case "$id" in ""|*[!A-Za-z0-9_-]*) return 0 ;; esac
@@ -65,7 +66,7 @@ probe_tend() {  # dispatch: start a requested probe; stop one that runs too long
   log_ev SANDBOX-PROBE-START "id=$id"
   # shellcheck disable=SC2016  # the inner script expands its own variables
   FL_SELF="$SELF" FL_ID="$id" nohup /bin/bash -c '"$FL_SELF" sandbox-probe _run "$FL_ID"' > "$d/$id.log" 2>&1 < /dev/null &
-  [ -f "$d/current" ] && kv_set "$d/current" pid "$!"
+  pid="$!"; [ -f "$d/current" ] && kv_set "$d/current" pid "$pid" pst "$(pid_started "$pid")"
 }
 
 probe_run() {  # probe_run <id>: the throwaway project, Flarmony's settings for it, one session, the file's verdict
@@ -150,7 +151,7 @@ probe_clean() {  # the throwaway project, its settings and folders go; only one 
   local d v
   d="$(probe_dir)"
   v="$(proj_path "$PROBE_NAME" 2>/dev/null)" || v=""
-  if [ -n "$v" ] && under "$v" "$d"; then cmd_project rm "$PROBE_NAME" > /dev/null 2>&1; fi
+  if [ -n "$v" ] && under "$v" "$d"; then ( cmd_project rm "$PROBE_NAME" ) > /dev/null 2>&1; fi   # its "die" is not the dispatch's (3.0.146)
   proj_get "$PROBE_NAME" 1 > /dev/null 2>&1 && return 0   # a project of the owner's with that name: never touched
   rm -f "$STATE/projset/$PROBE_NAME" "$STATE/guard/$PROBE_NAME.probe.json" "$STATE/mode/$PROBE_NAME"
   find "$d" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} + 2>/dev/null

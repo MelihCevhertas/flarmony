@@ -1,5 +1,7 @@
 // Genel bakış as the Mac app draws it (Overview.swift, OverviewProjects.swift, Tasks.swift's MessagesSheet;
 // PLAN-FLUTTER D1b), through the window.
+import 'dart:async';
+
 import 'package:flarmony_desktop/src/app.dart';
 import 'package:flarmony_desktop/src/cli.dart';
 import 'package:flarmony_desktop/src/clock.dart';
@@ -161,6 +163,7 @@ void main() {
     await tester.tap(find.byKey(const Key('stop-yes')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'stop').single, ['stop', 'gamma']);
+    expect(find.textContaining('the run is being stopped'), findsOneWidget, reason: 'told to stop, not ended yet (3.0.146)');
   });
 
   uiTest('a failing project: open the log, try again', (tester) async {
@@ -207,6 +210,25 @@ void main() {
     await tester.tap(find.byKey(const Key('messages-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('messages')), findsNothing);
+  });
+
+  uiTest('what is written while a message is being sent is the next one (3.0.146)', (tester) async {
+    final cli = FakeCli(snap(brief: ['fire|gamma|1|0||0|local']));
+    cli.answers['msg'] = const CliResult(0, 'ADDED|M1\nFIRED|local\n');
+    final sent = Completer<void>();
+    cli.waits['msg'] = sent.future;
+    await open(tester, cli);
+    await tapShown(tester, find.byKey(const Key('write-gamma')));
+    await tester.enterText(find.byKey(const Key('reviewer-message')), 'the first one');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reviewer-send')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('reviewer-message')), 'the next one');
+    await tester.pump();
+    sent.complete();
+    await tester.pumpAndSettle();
+    expect(cli.calls.where((c) => c.first == 'msg').single, ['msg', 'add', 'gamma', 'the first one']);
+    expect(tester.widget<TextField>(find.byKey(const Key('reviewer-message'))).controller!.text, 'the next one');
   });
 
   uiTest("Reviewer'a yaz with a reviewer on this machine: it starts at once, no trigger to remove (3.0.125)", (tester) async {

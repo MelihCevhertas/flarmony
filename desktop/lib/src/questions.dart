@@ -146,7 +146,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
             _chip(context, '*', L('Hepsi', 'All'), list.fold(0, (s, p) => s + p.open), null),
-            for (final p in list) _chip(context, p.name, p.name, p.open, model.quotaColor(p.name)),
+            for (final p in list) _chip(context, p.name, shownName(p.name), p.open, model.quotaColor(p.name)),
           ]),
         ],
       ]),
@@ -242,7 +242,7 @@ class _QuestionsPageState extends State<QuestionsPage> {
             // Spacer would share that room with it)
             Expanded(
               child: Row(children: [
-                Flexible(child: Text(p.name, style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w700, color: Look.text(context)))),
+                Flexible(child: Text(shownName(p.name), style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w700, color: Look.text(context)))),
                 const SizedBox(width: 8),
                 Text(L('${p.open} soru', '${p.open} questions'), style: TextStyle(fontSize: Fonts.body, color: Look.secondary(context))),
               ]),
@@ -311,7 +311,7 @@ class HeldAskRow extends StatelessWidget {
     final h = ask.heldUntil;
     final when = h == null ? '' : L(" · ${clockText(h)}'de gelecek", ' · comes at ${clockText(h)}');
     return Column(key: Key('held-${ask.id}'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text('${ask.project} · ${ask.qid}$when', style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
+      Text('${shownName(ask.project)} · ${ask.qid}$when', style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
       const SizedBox(height: 4),
       AskCard(model: model, ask: ask, focused: focused),
     ]);
@@ -377,7 +377,7 @@ class _AskCardState extends State<AskCard> {
           Dot(m.quotaColor(a.project), size: 8),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('${a.project} · ${a.qid} · ${a.date}${a.task.isEmpty || a.task == '-' ? '' : ' · ${a.task}'}',
+            child: Text('${shownName(a.project)} · ${a.qid} · ${a.date}${a.task.isEmpty || a.task == '-' ? '' : ' · ${a.task}'}',
                 style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
           ),
           if (replied) ...[
@@ -469,13 +469,15 @@ class _AskCardState extends State<AskCard> {
 
   Future<void> _send() async {
     final m = widget.model, a = widget.ask;
+    final sent = text.text;
     setState(() => sending = true);
-    final ok = await m.answer(a.project, a.qid, text.text, was: a.state);
-    if (ok) m.drafts.remove(a.id); // its card may be gone by now
+    final ok = await m.answer(a.project, a.qid, sent, was: a.state, over: a.state == 'replied' ? a.answer : '');
+    // its card may be gone by now; what was written since stays (3.0.146)
+    if (ok && m.drafts[a.id] == sent) m.drafts.remove(a.id);
     if (!mounted) return;
     setState(() {
       sending = false;
-      if (ok) text.text = '';
+      if (ok && text.text == sent) text.text = '';
     });
   }
 }

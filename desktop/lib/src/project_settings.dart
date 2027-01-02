@@ -43,6 +43,7 @@ class ProjectSettingsPage extends StatelessWidget {
       ],
       right: [
         Panel(L('Kayıt', 'Record'), children: [
+          ProjectTitleRow(key: ValueKey('title-row-${p.name}'), model: model, project: p),
           LabeledRow(labelWidget: titled(context, L('Öncelik', 'Priority'), info: prioInfo), value: prio),
           LabeledRow(label: L('Klasör', 'Folder'), value: p.path),
           LabeledRow(label: L('Rapor klasörü', 'Reports folder'), value: p.reports),
@@ -123,6 +124,64 @@ class ProjectSettingsPage extends StatelessWidget {
   }
 }
 
+/// The name the app shows for the project, as its owner writes it (3.0.145); empty: its id, which files and commands keep.
+class ProjectTitleRow extends StatefulWidget {
+  const ProjectTitleRow({super.key, required this.model, required this.project});
+
+  final Model model;
+  final ProjectItem project;
+
+  @override
+  State<ProjectTitleRow> createState() => _ProjectTitleRowState();
+}
+
+class _ProjectTitleRowState extends State<ProjectTitleRow> {
+  static String shownBy(ProjectItem p) => p.title.isEmpty ? p.name : p.title;
+
+  late final TextEditingController text = TextEditingController(text: shownBy(widget.project));
+
+  @override
+  void didUpdateWidget(ProjectTitleRow old) {
+    super.didUpdateWidget(old);
+    final was = shownBy(old.project), now = shownBy(widget.project);
+    if (was != now && text.text.trim() == was) text.text = now; // changed elsewhere, and nothing else typed here
+  }
+
+  @override
+  void dispose() {
+    text.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final t = text.text.trim(), id = widget.project.name;
+    if (t.isEmpty) text.text = id;
+    widget.model.setTitle(id, t == id ? '' : t);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.project.name;
+    final typed = text.text.trim();
+    final changed = (typed.isEmpty ? id : typed) != shownBy(widget.project);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Row(children: [
+        Text(L('Görünen ad', 'Shown name'), style: TextStyle(fontSize: Fonts.body, color: Look.text(context))),
+        const SizedBox(width: 12),
+        Expanded(
+          child: MacField(key: Key('title-$id'), controller: text, hint: id, onChanged: (_) => setState(() {}), onSubmitted: (_) => changed ? _save() : null),
+        ),
+        const SizedBox(width: 8),
+        MacButton(L('Kaydet', 'Save'), key: Key('title-save-$id'), onPressed: changed ? _save : null),
+      ]),
+      if (shownBy(widget.project) != id) ...[
+        const SizedBox(height: 4),
+        _caption(context, L('Klasörde ve komutlarda adı: $id', 'Its name in folders and commands: $id')),
+      ],
+    ]);
+  }
+}
+
 /// A project's AI tools on its Settings tab (3.0.99): who does its tasks, where and on what its reviewer runs, who gives
 /// a second opinion on its risky tasks. Its auditor is in the audit panel below (ProjectAuditorRows).
 class ProjectRoleRows extends StatelessWidget {
@@ -156,7 +215,7 @@ class ProjectRoleRows extends StatelessWidget {
         context: context,
         builder: (c) => AlertDialog(
           title: Text(
-              role == 'executor' ? L('$project görevlerini $label yapsın mı?', "Let $label do $project's tasks?") : L("$project reviewer'ını $label yapsın mı?", 'Let $label review $project?'),
+              role == 'executor' ? L('${shownName(project)} görevlerini $label yapsın mı?', "Let $label do ${shownName(project)}'s tasks?") : L("${shownName(project)} reviewer'ını $label yapsın mı?", 'Let $label review ${shownName(project)}?'),
               style: const TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600)),
           content: Text(
               L("Flarmony $label aracının adımlarını önceden kontrol edemez: korunan dosyalar (migration'lar, dışa aktarılmış veriler gibi) bir adımdan önce durdurulmaz. Onu bu projeye ve Flarmony'nin durum klasörüne yalnız kendi sandbox'ı sınırlar. Bu projenin klasöründe production verisi varsa seçme.",

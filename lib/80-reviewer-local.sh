@@ -53,7 +53,8 @@ project_autosetup() {  # a project just added (3.0.42): the skill, headless, its
   kv_set "$(projset_file "$p")" runner local
   # in the OS sandbox from the start, as the four active projects (3.0.43: a new project without it had only the
   # guard's reading of commands between it and the other projects)
-  cmd_project_set "$p" sandbox on > /dev/null 2>&1 || true
+  # (not where its tasks go to the Antigravity CLI, which has none: 3.0.146, every task was refused)
+  [ "${EXECUTOR_DEFAULT:-claude}" = agy ] || cmd_project_set "$p" sandbox on > /dev/null 2>&1 || true
   # its git steps, by Flarmony itself: no run's sandbox lets a reviewer do them everywhere (3.0.144)
   local gr; gr="$(project_git_ready "$p")"
   # its motors (3.0.85): the owner's defaults for a new project (3.0.99: no switch of their own); no auditor until the owner picks one
@@ -99,9 +100,20 @@ EOF_RLP
 reviewer_local_file() { printf '%s/reviewer/%s.local' "$STATE" "$1"; }
 
 reviewer_local_runs() {  # reviewer_local_runs <project>: its local reviewer runs now
-  local f pid
-  f="$(reviewer_local_file "$1")"; pid="$(kv_get "$f" pid 2>/dev/null)"
-  is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running 2>/dev/null)" = 1 ]
+  local f; f="$(reviewer_local_file "$1")"
+  [ "$(kv_get "$f" running 2>/dev/null)" = 1 ] && run_is_own "$f"   # (its process, not one that got its number since: 3.0.146)
+}
+reviewer_local_stop() {  # reviewer_local_stop <project> [again]: end its turn with all it started (a halt, a turn that went on too
+  # long); again: what it left waits for its next turn, which starts as soon as it may (3.0.146)
+  local p="$1" f pid st e r
+  f="$(reviewer_local_file "$p")"; reviewer_local_runs "$p" || return 0
+  pid="$(kv_get "$f" pid)"; st="$(kv_get "$f" started 2>/dev/null)"; is_num "$st" || st=$(( $(now) - $(age "$f") ))
+  if [ "${2:-}" = again ]; then kv_set "$f" running 0 asap 1; else kv_set "$f" running 0; fi
+  stop_tree "$pid" 5
+  log_ev RUN-STOP "project=$p pid=$pid what=reviewer"
+  e="$(kv_get "$STATE/reviewer/$p" ended 2> /dev/null)"; r="$(kv_get "$STATE/reviewer/$p" started 2> /dev/null)"
+  if [ -z "$e" ] && is_num "$r" && [ "$r" -ge "$st" ]; then kv_set "$STATE/reviewer/$p" ended "$(now)"; fi
+  reviewer_local_total "$p" "$st"
 }
 in_agent_shell() { [ -n "${CODEX_SANDBOX:-}${CLAUDECODE:-}" ]; }   # a command Codex or Claude Code runs for a chat: what it starts would be inside its sandbox, or refused as a session in a session
 reviewer_local_now() {  # reviewer_local_now <project> (3.0.125): start its local reviewer now (asap is set); 0 when this
@@ -167,13 +179,13 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
     [ "$(reviewer_runner "$p")" = local ] || continue
     bg_refused "$p" && continue
     f="$(reviewer_local_file "$p")"; pid="$(kv_get "$f" pid 2>/dev/null)"
-    if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then
+    if reviewer_local_runs "$p"; then
       # timed from its start, never from the file's time: an "asap 1" written meanwhile (a task finished) reset that
       # and a hung reviewer ran on (3.0.47)
       st="$(kv_get "$f" started 2>/dev/null)"; is_num "$st" || st=$(( n - $(age "$f") ))
-      if [ $(( n - st )) -gt $(( REVIEWER_LOCAL_MAX_MIN * 60 )) ]; then
-        kill_tree "$pid"; kv_set "$f" running 0; log_ev REVIEWER-LOCAL-TIMEOUT "project=$p after=${REVIEWER_LOCAL_MAX_MIN}m"
-        reviewer_local_total "$p" "$st"
+      asleep_since_v v "$st" "$n"   # the time the machine slept is no work of it (3.0.146)
+      if [ $(( n - st - v )) -gt $(( REVIEWER_LOCAL_MAX_MIN * 60 )) ]; then
+        reviewer_local_stop "$p"; log_ev REVIEWER-LOCAL-TIMEOUT "project=$p after=${REVIEWER_LOCAL_MAX_MIN}m"
       fi
       continue
     fi
@@ -226,11 +238,10 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
     # one that holds the lock looks again whether it runs
     rl="$STATE/reviewer/$p.starting"; git_who "$(proj_path "$p")"
     mkdir_excl "$rl" || { lock_reclaim "$rl"; mkdir_excl "$rl"; } || continue
-    pid="$(kv_get "$f" pid 2>/dev/null)"
-    if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ "$(kv_get "$f" running)" = 1 ]; then rm -rf "$rl"; continue; fi
+    if reviewer_local_runs "$p" || halted; then rm -rf "$rl"; continue; fi   # (a stop came while it was made ready)
     if [ "$(reviewer_motor "$p")" = codex ]; then reviewer_codex_start "$p" "$f" "$slot" "$n" "$late"; rm -rf "$rl"; continue; fi
     reviewer_local_prompt "$p" > "$(runs_dir "$p")/reviewer.prompt"
-    args="--permission-mode auto --permission-prompts none"; sid=""
+    args="--permission-mode auto --permission-prompts none"; sid=""; gs=""
     # the same model as the cloud tasks had (3.0.13, the owner: "if the limit spend stays the same"), so the spend stays the same
     [ -n "$REVIEWER_LOCAL_MODEL" ] && args="$args --model $REVIEWER_LOCAL_MODEL"
     claude_has_sid "$cb" && sid="$(gen_uuid)" && [ -n "$sid" ] && args="$args --session-id $sid"
@@ -239,16 +250,16 @@ reviewer_local_tend() {  # reviewer_local_tend [project]: dispatch (every projec
       if ! claude_has_settings "$cb"; then log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-unsupported"; rm -rf "$rl"; continue; fi
       gs="$(guard_settings "$p" "" reviewer)" || gs=""
       [ -n "$gs" ] && [ -f "$gs" ] || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=guard-setup"; rm -rf "$rl"; continue; }
-      args="$args --settings $gs"
     fi
     log="$(runs_dir "$p")/reviewer-$(date -u +%Y%m%dT%H%M%SZ).log"
     # shellcheck disable=SC2016  # the inner script expands its own variables
-    FL_BIN="$cb" FL_ARGS="$args" FL_DIR="$(proj_path "$p")" FL_PR="$(runs_dir "$p")/reviewer.prompt" FL_SELF="$SELF" FL_P="$p" \
+    FL_BIN="$cb" FL_ARGS="$args" FL_GS="$gs" FL_DIR="$(proj_path "$p")" FL_PR="$(runs_dir "$p")/reviewer.prompt" FL_SELF="$SELF" FL_P="$p" \
       nohup /bin/bash -c 'cd "$FL_DIR" || exit 66
         # shellcheck disable=SC2086
-        "$FL_BIN" -p "$(cat "$FL_PR")" $FL_ARGS < /dev/null; rc=$?
+        "$FL_BIN" -p "$(cat "$FL_PR")" $FL_ARGS ${FL_GS:+--settings "$FL_GS"} < /dev/null; rc=$?
         "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
-    printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=%s\nlog=%s\nasap=\n' "$!" "$slot" "$n" "$sid" "$log" > "$f"
+    pid="$!"
+    printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=%s\nlog=%s\nasap=\npst=%s\n' "$pid" "$slot" "$n" "$sid" "$log" "$(pid_started "$pid")" > "$f" || { stop_tree "$pid" 5; log_ev REVIEWER-LOCAL-FAILED "project=$p reason=state-not-written"; rm -rf "$rl"; continue; }
     rm -rf "$rl"
     log_ev REVIEWER-LOCAL-START "project=$p${sid:+ session=$sid}${late:+ late=1}"
   done
@@ -273,13 +284,14 @@ reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <sl
     log_ev REVIEWER-LOCAL-FAILED "project=$p reason=write-scope-${wm#legacy } motor=codex"; return 0
   fi
   { codex_reviewer_note; reviewer_local_prompt "$p"; } > "$(runs_dir "$p")/reviewer.prompt"
-  if [ "${wm%% *}" = profile ]; then cargs="$(runs_dir "$p")/reviewer.cargs"; codex_write_args "$p" > "$cargs"; fi
+  if [ "${wm%% *}" = profile ]; then cargs="$(runs_dir "$p")/reviewer.cargs"; { codex_write_args "$p" > "$cargs" && [ "$(grep -c . "$cargs")" -ge 3 ]; } 2> /dev/null || { log_ev REVIEWER-LOCAL-FAILED "project=$p reason=profile-not-written motor=codex"; return 0; }; fi   # never without it (3.0.146)
   log="$(runs_dir "$p")/reviewer-$(date -u +%Y%m%dT%H%M%SZ).log"
   # shellcheck disable=SC2016  # the inner script expands its own variables
   FL_BIN="$cx" FL_DIR="$(proj_path "$p")" FL_PR="$(runs_dir "$p")/reviewer.prompt" FL_SELF="$SELF" FL_P="$p" \
     FL_CARGS="$cargs" FL_STATE="$STATE" \
     nohup /bin/bash -c 'cd "$FL_DIR" || exit 66
       if [ -n "$FL_CARGS" ]; then
+        [ -s "$FL_CARGS" ] || exit 66
         set -- -c "approval_policy=\"never\""
         while IFS= read -r a; do [ -n "$a" ] && set -- "$@" -c "$a"; done < "$FL_CARGS"
       else
@@ -288,7 +300,8 @@ reviewer_codex_start() {  # reviewer_codex_start <project> <its .local file> <sl
       set -- --skip-git-repo-check "$@"   # a project without git too (3.0.144)
       "$FL_BIN" exec --cd "$FL_DIR" "$@" "$(cat "$FL_PR")" < /dev/null; rc=$?
       "$FL_SELF" _reviewer-local-ended "$FL_P" "$rc"' > "$log" 2>&1 < /dev/null &
-  printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=\nlog=%s\nasap=\nmotor=codex\n' "$!" "$slot" "$n" "$log" > "$f"
+  cx="$!"
+  printf 'pid=%s\nrunning=1\nslot=%s\nstarted=%s\nsid=\nlog=%s\nasap=\nmotor=codex\npst=%s\n' "$cx" "$slot" "$n" "$log" "$(pid_started "$cx")" > "$f" || { stop_tree "$cx" 5; log_ev REVIEWER-LOCAL-FAILED "project=$p reason=state-not-written motor=codex"; return 0; }
   log_ev REVIEWER-LOCAL-START "project=$p motor=codex scope=$([ "${wm%% *}" = profile ] && echo profile || echo off)${late:+ late=1}"
 }
 
@@ -323,8 +336,10 @@ cmd_reviewer_runner() {  # reviewer runner <project> [local|cloud] [--minute M]
   if [ -z "$v" ]; then echo "$(reviewer_runner "$p") minute=$(reviewer_minute "$p")"; return 0; fi
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "the reviewer's runner is set on the Mac"
   case "$v" in local|cloud) ;; *) die "reviewer runner <project> local|cloud [--minute M]" ;; esac
-  mkdir -p "$STATE/projset"; kv_must "$(projset_file "$p")" runner "$v"
-  if [ -n "$m" ]; then { is_num "$m" && [ "$m" -lt 60 ]; } || die "--minute: 0-59"; kv_must "$(projset_file "$p")" runner_minute "$m"; fi
+  # both looked at first, and both in one write (3.0.146: a minute of 60 was refused after the runner had changed; "08" was 0)
+  if [ "${3:-}" = --minute ]; then { is_num "$m" && m=$((10#$m)) && [ "$m" -lt 60 ]; } || die "--minute: 0-59"; fi
+  mkdir -p "$STATE/projset"
+  if [ -n "$m" ]; then kv_must "$(projset_file "$p")" runner "$v" runner_minute "$m"; else kv_must "$(projset_file "$p")" runner "$v"; fi
   log_ev REVIEWER-RUNNER "project=$p runner=$v"
   echo "REVIEWER $p runs $( [ "$v" = local ] && echo "on $(plat_machine) at :$(printf '%02d' "$(reviewer_minute "$p")") of every reviewer hour (pause its scheduled task)" || echo "as a scheduled task in Claude's cloud")"
 }

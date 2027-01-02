@@ -78,6 +78,15 @@ sched_env() {  # sched_env: KEY=value lines
   [ -z "${FLARMONY_STATE_DIR:-}" ] || printf 'FLARMONY_STATE_DIR=%s\n' "$FLARMONY_STATE_DIR"
   [ -z "${FLARMONY_CONF_DIR:-}" ] || printf 'FLARMONY_CONF_DIR=%s\n' "$FLARMONY_CONF_DIR"
 }
+sched_env_in() {  # sched_env_in <the job's file> <its quoting>: the job has these folders and no others (3.0.146: after an init with
+  # another state folder the old job was "already installed" and went on with the old one)
+  local k l
+  for k in FLARMONY_STATE_DIR FLARMONY_CONF_DIR; do
+    if [ -z "${!k:-}" ]; then ! grep -q "$k" "$1" || return 1; continue; fi
+    if [ "$2" = wsl_word ]; then l="$("$2" "$k=${!k}")"; else l="$("$2" "${!k}")"; fi
+    grep -q "$k" "$1" && grep -qF -- "$l" "$1" || return 1
+  done
+}
 plat_scheduler() {  # which one this Mac or machine uses
   if [ -n "${FLARMONY_LAUNCHCTL:-}${FLARMONY_LAUNCH_AGENTS:-}" ] || [ "$(plat_os)" = macos ]; then echo launchd
   elif plat_wsl; then echo schtasks   # WSL: a Windows task starts WSL (lib/07: systemd does not keep WSL running)
@@ -97,6 +106,14 @@ sched_resume() { case "${1:-$(plat_scheduler)}" in launchd) mac_launchd_resume "
 sched_pause_file() { mac_launchd_pause "$1"; }   # a launchd job of the old cc-sched (migrate)
 
 # secrets: Keychain (macOS) or the Secret Service (Linux). Exit 0 with the secret, 1 none, 2 denied, 3 locked.
+plat_secret_timed() {  # plat_secret, a minute at most (3.0.146: the Keychain's question, unanswered, held up every dispatch): 4 when
+  # over. Nothing of it is written anywhere: it goes through the pipe only
+  local rc=0
+  ( plat_secret "$1" & c=$!
+    ( sleep "${FLARMONY_SECRET_WAIT:-60}"; kill_tree "$c" ) > /dev/null 2>&1 & k=$!
+    wait "$c"; r=$?; kill_tree "$k"; exit "$r" ) 2> /dev/null || rc=$?
+  case "$rc" in 0|1|2|3) return "$rc" ;; *) return 4 ;; esac
+}
 plat_secret() {
   if [ -n "${FLARMONY_SECURITY:-}" ] || [ "$(plat_os)" = macos ]; then mac_secret "$1"
   elif [ "$(plat_os)" = linux ]; then linux_secret "$1"

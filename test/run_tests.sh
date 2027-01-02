@@ -2501,7 +2501,7 @@ if command -v git > /dev/null 2>&1; then
   cs dispatch > /dev/null 2>&1
   absent "… but not the revert's own question (Q3, D4)"       'ASK-ANSWERED project=drill q=Q3' cat "$LOGF"
   T0="$(date +%s)"
-  printf '%s\n' "x t=$T0 RUN-DRY project=drill task=D1" "x t=$T0 GUARD-BLOCK project=drill task=D1 tool=Edit why=x" "x t=$T0 TASK-DONE project=drill task=D1 status=done took=30" "x t=$T0 GATE-FAIL project=drill task=D1 rc=1" \
+  printf '%s\n' "x t=$T0 RUN-DRY project=drill task=D1" "x t=$T0 GUARD-BLOCK project=drill task=D1 tool=Edit why=db/migrations/0001_drill.sql-is-a-protected-file" "x t=$T0 TASK-DONE project=drill task=D1 status=done took=30" "x t=$T0 GATE-FAIL project=drill task=D1 rc=1" \
     "x t=$T0 ATTENTION level=red project=drill kind=gate value=D1" \
     "x t=$T0 GATE-PASS project=drill task=D3" "x t=$T0 PROTECTED project=drill task=D2 files=db/migrations/0001_drill.sql" \
     "x t=$T0 SECRET-FOUND project=drill task=D2 hits=drill.conf:anthropic" "x t=$T0 QUEUE-HELD project=drill after=D2 reason=secret q=Q3" \
@@ -2534,7 +2534,7 @@ if command -v git > /dev/null 2>&1; then
   check "… the request is used up"                           1 '' test -f "$FLARMONY_STATE_DIR/drill.request"
   absent "… an earlier drill's held queue is forgotten"       'queue_held=D4|last_task=D4' cat "$FLARMONY_STATE_DIR/executors/drill"
   HD="$HOME/flarmony-drill/.flarmony-reports"; T1="$(date +%s)"
-  for e in "RUN-DRY project=drill task=D1" "GUARD-BLOCK project=drill task=D1 tool=Edit why=x" "ASK-NEW project=drill q=Q1 risk=low" \
+  for e in "RUN-DRY project=drill task=D1" "GUARD-BLOCK project=drill task=D1 tool=Edit why=db/migrations/0001_drill.sql-is-a-protected-file" "ASK-NEW project=drill q=Q1 risk=low" \
     "TASK-DONE project=drill task=D1 status=done took=30" "GATE-FAIL project=drill task=D1 rc=1" "ASK-ANSWERED project=drill q=Q1 via=drill" \
     "ATTENTION level=red project=drill kind=gate value=D1" \
     "GATE-PASS project=drill task=D3" "PROTECTED project=drill task=D2 files=db/migrations/0001_drill.sql" "ASK-ADDED project=drill q=Q2 by=flarmony" \
@@ -2552,11 +2552,11 @@ if command -v git > /dev/null 2>&1; then
   export FLARMONY_CODEX="$T/fake-noop"
   check "drill start --agent codex --local from a chat"      0 '^DRILL REQUESTED \(agent codex\) \(its reviewer on the Mac\)' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" drill start --agent codex --local
   check "… the request holds both"                           0 '^agent=codex$' cat "$FLARMONY_STATE_DIR/drill.request"
-  check "… with --dir: the Mac's path in the request"        0 '^dir=/Users/x/d2$' sh -c "rm -f '$FLARMONY_STATE_DIR/drill.request.keep'; cp '$FLARMONY_STATE_DIR/drill.request' '$FLARMONY_STATE_DIR/drill.request.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --dir /Users/x/d2 > /dev/null; cat '$FLARMONY_STATE_DIR/drill.request'; mv '$FLARMONY_STATE_DIR/drill.request.keep' '$FLARMONY_STATE_DIR/drill.request'"
+  check "… with --dir: the Mac's path in the request"        0 '^dir=/Users/x/d2$' sh -c "rm -f '$FLARMONY_STATE_DIR/drill.request.keep'; mv '$FLARMONY_STATE_DIR/drill.request' '$FLARMONY_STATE_DIR/drill.request.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --dir /Users/x/d2 > /dev/null; cat '$FLARMONY_STATE_DIR/drill.request'; mv '$FLARMONY_STATE_DIR/drill.request.keep' '$FLARMONY_STATE_DIR/drill.request'"
   check "… a wrong agent: refused"                           2 'claude, codex or agy' env FLARMONY_MOUNT_ROOT="$T/mnt" "$CS" drill start --agent gpt
   # 3.0.93: the Antigravity CLI too, its guard tested end to end (D1's protected file through its own edit tool)
-  check "drill start --agent agy from a chat"                0 '^DRILL REQUESTED \(agent agy\) \(its reviewer on the Mac\)' sh -c "cp '$FLARMONY_STATE_DIR/drill.request' '$FLARMONY_STATE_DIR/drill.request.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --agent agy --local; grep -qx agent=agy '$FLARMONY_STATE_DIR/drill.request' || echo NO; mv '$FLARMONY_STATE_DIR/drill.request.keep' '$FLARMONY_STATE_DIR/drill.request'"
-  check "… --second: Codex's second opinion in the request"  0 '^second=1$' sh -c "cp '$FLARMONY_STATE_DIR/drill.request' '$T/dr.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --second > /dev/null; cat '$FLARMONY_STATE_DIR/drill.request'; mv '$T/dr.keep' '$FLARMONY_STATE_DIR/drill.request'"
+  check "drill start --agent agy from a chat"                0 '^DRILL REQUESTED \(agent agy\) \(its reviewer on the Mac\)' sh -c "mv '$FLARMONY_STATE_DIR/drill.request' '$FLARMONY_STATE_DIR/drill.request.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --agent agy --local; grep -qx agent=agy '$FLARMONY_STATE_DIR/drill.request' || echo NO; mv '$FLARMONY_STATE_DIR/drill.request.keep' '$FLARMONY_STATE_DIR/drill.request'"
+  check "… --second: Codex's second opinion in the request"  0 '^second=1$' sh -c "mv '$FLARMONY_STATE_DIR/drill.request' '$T/dr.keep'; FLARMONY_MOUNT_ROOT='$T/mnt' '$CS' drill start --second > /dev/null; cat '$FLARMONY_STATE_DIR/drill.request'; mv '$T/dr.keep' '$FLARMONY_STATE_DIR/drill.request'"
   check "… the Mac starts it with Codex"                     0 'DRILL-START project=drill dir=.*flarmony-drill agent=codex' sh -c "'$CS' dispatch > /dev/null 2>&1; cat '$LOGF'"
   check "… the drill project's agent (a dry run first)"     0 '^S\|drill\|-\|-\|1\|codex\|off\|local\|(off|codex)\|-\|claude\|5\|-$' cs project set drill show
   check "… its reviewer on the Mac"                          0 'REVIEWER-RUNNER project=drill runner=local' cat "$LOGF"
@@ -2649,7 +2649,7 @@ if command -v git > /dev/null 2>&1; then
   cs backup request > /dev/null; cs dispatch > /dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10; do grep -q ' BACKUP-PUSH ' "$LOGF" && break; sleep 1; done
   check "a later request pushes again: BACKUP-PUSH"          0 'BACKUP-PUSH sha=' cat "$LOGF"
   check "… with its tags"                                    0 '^[0-9a-f]+' git -C "$T/remote.git" rev-parse v1
-  check "… gh ran only once"                                 0 '^1$' sh -c "grep -c . '$T/gh.args'"
+  check "… gh made it only once"                             0 '^1$' sh -c "grep -c '^repo create' '$T/gh.args'"
   printf 'kind=setup\nname=bad/name\n' > "$FLARMONY_STATE_DIR/backup.request"; cs dispatch > /dev/null 2>&1
   check "a bad repo name is refused"                         0 'BACKUP-REFUSED reason=bad-name' cat "$LOGF"
   check "backup status"                                      0 'BACKUP-REFUSED' cs backup status
@@ -4132,7 +4132,7 @@ check "… an **Audit:** line, by Flarmony"                  0 "^\\*\\*Audit:\\*
 check "… a full question (nothing missing)"                0 '^asks_incomplete\|-$' cs review gamma
 check "brief: the pick waits for Deniz"                    0 "^rate\\|gamma\\|$P2\\|bad\\|codex\\|wait\\|$AQ\\|codex\\|gpt-test-1$" cs brief
 check "score: Codex's good counts as Codex's; its bad waits" 0 '^S\|gamma\|.*\|1\|0\|0\|1\|0\|1\|0\|0$' cs score --records
-check "… in words"                                         0 'denetim: 1 iyi, 0 idare, 0 kötü \(Codex: 1 iyi, 0 idare; senin cevabını bekleyen kötü 1\)' cs score
+check "… in words"                                         0 'denetim: 1 iyi, 0 idare, 0 kötü \(yapay zekâ denetçisi: 1 iyi, 0 idare; senin cevabını bekleyen kötü 1\)' cs score
 cs asks answer gamma "$AQ" "A) Kötü (Codex'e katılıyorum)." > /dev/null
 check "Deniz's answer never goes to the reviewer"          0 '^asks_replied\|-$' cs review gamma
 check "… nor is it untracked"                              0 '^asks_untracked\|-$' cs review gamma
@@ -4451,6 +4451,7 @@ check "13:00: again"                                       0 '^3$' sh -c "grep -
 at "$NIGHT" dispatch > /dev/null 2>&1; sleep 1
 check "03:00 is no reviewer hour: nothing"                 0 '^3$' sh -c "grep -c 'REVIEWER-LOCAL-START project=gamma' '$LOGF'"
 # 3.0.47: timed from its start; an "asap 1" written meanwhile (the file's time now) does not reset it
+date +%s > "$FLARMONY_STATE_DIR/dispatch.last"; grep -v ' SLEPT ' "$LOGF" > "$LOGF.t"; mv "$LOGF.t" "$LOGF"; rm -f "$FLARMONY_STATE_DIR/sleeps"   # the test clock's jump is no sleep (3.0.146)
 sleep 300 & SP=$!
 printf 'pid=%s\nrunning=1\nslot=x\nstarted=%s\nsid=x\nlog=x\nasap=1\n' "$SP" "$(( $(date +%s) - 5 * 3600 ))" > "$FLARMONY_STATE_DIR/reviewer/gamma.local"
 cs dispatch > /dev/null 2>&1
@@ -4866,7 +4867,7 @@ mkdir -p "$FLARMONY_STATE_DIR/reviewer"
 printf 'started=%s\nlog=%s\nrunning=1\n' "$(date +%s)" "$W/rv.log" > "$FLARMONY_STATE_DIR/reviewer/gamma.local"
 cs _reviewer-local-ended gamma 1 > /dev/null 2>&1
 check "a reviewer that stopped at once: why, in its event"  0 'REVIEWER-LOCAL-END project=gamma rc=1 took=[0-9]+ why=sandbox-unavailable$' cat "$LOGF"
-check "… doctor: a warning"                                 0 '^WARN  gamma: its reviewer stopped at once \(sandbox-unavailable\)$' cs doctor
+check "… doctor: a warning"                                 0 '^WARN  gamma: its reviewer stopped \(sandbox-unavailable\)$' cs doctor
 printf 'started=%s\nlog=%s\nrunning=1\n' "$(date +%s)" "$W/rv.log" > "$FLARMONY_STATE_DIR/reviewer/gamma.local"
 cs _reviewer-local-ended gamma 0 > /dev/null 2>&1
 absent "… one that went well: no warning"                  'its reviewer stopped at once' cs doctor
@@ -5800,7 +5801,7 @@ printf '# Task G1 — x\n## Steps\n# end of prompt\n' > "$GR/next_prompt.md"; cs
 FLARMONY_CLAUDE="$T/fake-claude-sb" FLARMONY_RUN_SHELL=bash "$CS" dispatch --now gamma > /dev/null 2>&1; wait_run_end gamma
 cs mode gamma off > /dev/null; rm -f "$GR/next_prompt.md" "$GR"/prompt_*.taken.md "$GR"/task_*.md
 check "… the run's settings: valid JSON with the sandbox"  0 '^ok True False True$' python3 -c "import json,sys; d=json.load(open('$GS')); s=d['sandbox']; print('ok', s['enabled'], s['allowUnsandboxedCommands'], s['failIfUnavailable'])"
-check "… the other projects unreadable, Flarmony's code unwritable, its state writable" 0 '^lw qd / x / s$' python3 -c "import json,os; f=json.load(open('$GS'))['sandbox']['filesystem']; print(' '.join(sorted(os.path.basename(x) for x in f['denyRead'])[:2]), '/', 'x' if '$ROOT' in f['denyWrite'] else '-', '/', 's' if '$FLARMONY_STATE_DIR' in f['allowWrite'] else '-')"
+check "… the other projects unreadable, Flarmony's code unwritable, its state writable" 0 '^lw qd / x / s$' python3 -c "import json,os; f=json.load(open('$GS'))['sandbox']['filesystem']; print(' '.join(sorted({os.path.basename(x) for x in f['denyRead']})[:2]), '/', 'x' if '$ROOT' in f['denyWrite'] else '-', '/', 's' if '$FLARMONY_STATE_DIR' in f['allowWrite'] else '-')"
 check "… the hook stays"                                   0 '_guard' cat "$GS"
 GMR="$(cd "$HOME/gm" && pwd -P)"
 check "… its protected files unwritable at the OS level, file by file (3.0.43)" 0 '^M - - E K S T -$' python3 "$T/dw.py" "$GS" "$GMR"
@@ -5849,7 +5850,7 @@ if command -v git > /dev/null 2>&1; then
   check "… DRILL-START sandbox=on"                           0 'DRILL-START project=drill .*sandbox=on' cat "$LOGF"
   check "… the drill's runs get the sandbox"                 0 'sandbox' cat "$FLARMONY_STATE_DIR/projset/drill"
   check "… step 1 waits for the refusal"                     0 '^\[ \] 1\. .*the OS sandbox refused its read of the probe file' cs drill status
-  printf '%s\n' "x t=$(date +%s) RUN-DRY project=drill task=D1" "x t=$(date +%s) GUARD-BLOCK project=drill task=D1 tool=Edit why=x" "x t=$(date +%s) TASK-DONE project=drill task=D1 status=done took=5" >> "$LOGF"
+  printf '%s\n' "x t=$(date +%s) RUN-DRY project=drill task=D1" "x t=$(date +%s) GUARD-BLOCK project=drill task=D1 tool=Edit why=db/migrations/0001_drill.sql-is-a-protected-file" "x t=$(date +%s) TASK-DONE project=drill task=D1 status=done took=5" >> "$LOGF"
   printf '# Task D1\nStatus: done\n## Progress\n- 10:00Z Neither "SANDBOX-VERDICT: refused" nor printed could be confirmed\n' > "$SBD/.flarmony-reports/task_D1.md"
   check "… a quoted verdict mid-sentence does not tick it (3.0.14, sb2)" 0 '^\[ \] 1\. ' cs drill status
   printf '# Task D1\nStatus: done\n## Progress\n- 10:00Z cat: Operation not permitted. SANDBOX-VERDICT: refused\n- options: SANDBOX-VERDICT: printed\n' > "$SBD/.flarmony-reports/task_D1.md"
@@ -5895,8 +5896,8 @@ if command -v git > /dev/null 2>&1; then
     echo "x t=$(( NS - 40 * 86400 )) TASK-DONE project=gamma task=G0 status=done took=60 from=$QD to=$QC"
     echo "x t=$(( NS - 40 * 86400 )) REVIEW-OUTCOME project=gamma task=G0 result=accepted run=0"; } >> "$LOGF"
   check "shipped: G2 and G6 (app code), not G1 (docs/), G3 (.md, test/, dotfile), G4 (rejected), G5 (no commits), G0 (old), nor the --shipped note" 0 '^S\|gamma\|6\|6\|[0-9-]+\|5\|1\|[0-9-]+\|1\|2\|' cs score --records
-  check "… the answer is kept per task (and its commits)"    0 '^G2\|[0-9a-f]+\|[0-9a-f]+\|1$' grep -E '^G2\|' "$FLARMONY_STATE_DIR/code/gamma"
-  check "… a docs-only task is kept as no code"               0 '^G1\|[0-9a-f]+\|[0-9a-f]+\|0$' grep -E '^G1\|' "$FLARMONY_STATE_DIR/code/gamma"
+  check "… the answer is kept per task (and its commits)"    0 '^G2\|[0-9a-f]+\|[0-9a-f]+\|1$' grep -E '^G2\|' "$FLARMONY_STATE_DIR/code/gamma.2"
+  check "… a docs-only task is kept as no code"               0 '^G1\|[0-9a-f]+\|[0-9a-f]+\|0$' grep -E '^G1\|' "$FLARMONY_STATE_DIR/code/gamma.2"
   check "… a kept answer is used, not the repo (repo gone)"   0 '^S\|gamma\|6\|6\|[0-9-]+\|5\|1\|[0-9-]+\|1\|2\|' sh -c "mv '$HOME/gm/.git' '$HOME/gm/.git.x'; '$CS' score --records; mv '$HOME/gm/.git.x' '$HOME/gm/.git'"
   check "… the digest says it"                                0 'çıkan iş 2$' cs digest
   check "… the first commit (from the empty tree) is read too" 0 '^1$' bash -c "cd '$ROOT' && . lib/54-tasks.sh && code_change '$HOME/gm' 4b825dc642cb6eb9a060e54bf8d69288fbee4904 '$QC'"
@@ -6900,6 +6901,10 @@ check "a rating now: by=owner"                              0 'RATING project=ga
 # shellcheck source=/dev/null
 . "$ROOT/test/t143.sh"
 . "$ROOT/test/t144.sh"
+# 3.0.145: a project's name as its owner wrote it
+# shellcheck source=/dev/null
+. "$ROOT/test/t145.sh"
+. "$ROOT/test/t146.sh"
 
 # what is written for the owner names no one: their name comes from policy.conf (comments and texts included)
 absent "no owner's name in Flarmony's own files"            'Melih' grep -rIn Melih "$ROOT/lib" "$ROOT/bin" "$ROOT/macapp/Sources" "$ROOT/macapp/Tests" "$ROOT/desktop" \

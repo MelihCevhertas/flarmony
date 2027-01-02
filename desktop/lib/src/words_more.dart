@@ -72,6 +72,8 @@ String quotaErrorText(String e) => switch (e) {
           'The short-lived token that reads the limits is old. As long as you are logged in, Claude Code renews it by itself on its next run.'),
       'keychain-denied' => L('Anahtar Zinciri izni reddedildi. Terminal\'de ~/flarmony/bin/flarmony quota --refresh çalıştır, "Her Zaman İzin Ver"i seç.',
           'Keychain access was denied. Run ~/flarmony/bin/flarmony quota --refresh in Terminal and choose "Always Allow".'),
+      'keychain-waits' => L("Mac'in Anahtar Zinciri sorusu cevapsız kaldı; bir saat sonra yeniden sorulur. Sorunca “Her Zaman İzin Ver”i seç.",
+          "The Mac's Keychain question was not answered; it is asked again in an hour. Choose “Always Allow” when it comes."),
       'keychain-locked' => L('Anahtar Zinciri kilitli (Mac kilitli); 10 dakika sonra yeniden denenir.', 'The Keychain is locked (the Mac is locked); tried again in 10 minutes.'),
       'http-401' || 'http-403' => L('Giriş reddedildi ($e); Claude Code bir sonraki çalışmasında yeniler.', 'The login was refused ($e); Claude Code renews it on its next run.'),
       'http-429' => L('Çok sık okundu (429); 15 dakika sonra yeniden denenir.', 'Read too often (429); tried again in 15 minutes.'),
@@ -308,8 +310,8 @@ Work in progress is added when it ends. The auditor's short looks are not counte
 extension LockWords on Snapshot {
   String get lockSummary {
     if (!lock.held) return L('Ağır kilit boş', 'Heavy lock free');
-    var t = L('Ağır kilit: ${lock.project} ${lock.task} · ${lock.step} · ${fmtDur(lock.age)}',
-        'Heavy lock: ${lock.project} ${lock.task} · ${lock.step} · ${fmtDur(lock.age)}');
+    var t = L('Ağır kilit: ${shownName(lock.project)} ${lock.task} · ${lock.step} · ${fmtDur(lock.age)}',
+        'Heavy lock: ${shownName(lock.project)} ${lock.task} · ${lock.step} · ${fmtDur(lock.age)}');
     if (lock.flags.isNotEmpty) t += ' · ${lock.flags.join(', ')}';
     return t;
   }

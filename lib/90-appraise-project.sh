@@ -25,7 +25,7 @@ pappraise_dir() { printf '%s/appraise/%s' "$STATE" "$1"; }
 
 proj_appraise_every() {  # proj_appraise_every <project>: its interval in days, or nothing (off)
   local e; kv_get_v e "$STATE/projset/$1" appraise
-  case " $APPRAISE_EVERY " in *" $e "*) [ -n "$e" ] && echo "$e" ;; esac
+  case " $APPRAISE_EVERY " in *" $e "*) is_num "$e" && echo "$e" ;; esac   # one number (3.0.146: "7 14" ended the dispatch)
   return 0
 }
 
@@ -39,10 +39,10 @@ pappraise_request() {  # pappraise_request <project> <model> [schedule]: the nex
   local p="$1" m="$2" via="${3:-}" dp id
   dp="$(pappraise_dir "$p")"
   [ ! -f "$dp/request" ] || die "appraise: one of $p is already waiting ($(kv_get "$dp/request" id))"
+  [ ! -f "$dp/request.taken" ] || die "appraise: one of $p is being made ready ($(kv_get "$dp/request.taken" id))"
   [ "$(kv_get "$(appraise_dir)/current" project 2>/dev/null)" != "$p" ] || die "appraise: Codex is appraising $p now ($(kv_get "$(appraise_dir)/current" id))"
   id="$(date -u +%Y%m%dT%H%M%SZ)-$(new_token)"
-  mkdir -p "$dp"
-  printf 'id=%s\nmodel=%s\nvia=%s\n' "$id" "$m" "$via" > "$dp/request.tmp" && mv "$dp/request.tmp" "$dp/request"
+  { mkdir -p "$dp" && printf 'id=%s\nmodel=%s\nvia=%s\n' "$id" "$m" "$via" > "$dp/request.tmp" && mv "$dp/request.tmp" "$dp/request"; } 2> /dev/null || die "cannot write $dp/request"
   printf '%s\n' "$id" > "$dp/last"
   log_ev APPRAISE-REQUESTED "id=$id project=$p$( [ -z "$via" ] || printf ' via=%s' "$via")"
   echo "REQUESTED $id ($p: the next dispatch gives it to Codex when no other appraisal runs; flarmony appraise status --project $p)"
@@ -73,12 +73,11 @@ pappraise_record() {  # pappraise_record <project> <id> <score> <high> <reason>:
   local f; f="$(pappraise_dir "$1")/state"
   mkdir -p "${f%/*}"
   if [ -n "$3" ]; then
-    kv_set "$f" done_id "$2"; kv_set "$f" done_score "$3"; kv_set "$f" done_high "$4"; kv_set "$f" done_t "$(now)"
-    kv_set "$f" end_result "done"; kv_set "$f" end_reason ""
+    # one write (3.0.146: a new report beside the last one's score)
+    kv_set "$f" done_id "$2" done_score "$3" done_high "$4" done_t "$(now)" end_result "done" end_reason "" end_id "$2" end_t "$(now)"
   else
-    kv_set "$f" end_result failed; kv_set "$f" end_reason "$(clean "${5:-unknown}")"
+    kv_set "$f" end_result failed end_reason "$(clean "${5:-unknown}")" end_id "$2" end_t "$(now)"
   fi
-  kv_set "$f" end_id "$2"; kv_set "$f" end_t "$(now)"
   return 0
 }
 
@@ -111,9 +110,10 @@ pappraise_start() {  # pappraise_start <project>: the dispatch gives its waiting
   pappraise_evidence "$p" 2>/dev/null | head -n 900 > "$tmp/EVIDENCE.md"
   lo="$(sed -n 's/^left out in all: \([0-9]*\)$/\1/p' "$tmp/LEFT_OUT.txt" 2>/dev/null)"
   md="$(proj_appraise_model "$p" "$m")"
+  if halted; then rm -rf "$tmp"; mv "$dp/request.taken" "$dp/request"; return 0; fi   # stopped while it was made ready (3.0.146)
   mkdir -p "$dp"; rm -f "$dp/$id.md"
   pid="$(appraise_launch "$cb" "$tmp" "$dp/$id.md" "$md" "$id" "$(pappraise_prompt)" "$rs" "$p")"
-  printf 'pid=%s\nid=%s\ndir=%s\nsha=%s\nproject=%s\nmodel=%s\nvia=%s\n' "$pid" "$id" "$tmp" "$sha" "$p" "$m" "$via" > "$d/current"
+  printf 'pid=%s\nid=%s\ndir=%s\nsha=%s\nproject=%s\nmodel=%s\nvia=%s\npst=%s\n' "$pid" "$id" "$tmp" "$sha" "$p" "$m" "$via" "$(pid_started "$pid")" > "$d/current"
   printf '%s\n' "$id" > "$dp/last"
   kv_set "$dp/state" try_t "$(now)" || :
   log_ev APPRAISE-START "id=$id project=$p sha=${sha:--} model=$(clean "${md:--}") left_out=${lo:-0} sandbox=$(printf '%s' "$rs" | tr ' ' ':')"
@@ -151,7 +151,7 @@ pappraise_sort() {  # stdin: `git ls-tree -r -l HEAD`; stdout: K<tab>path (into 
         else if (b ~ /^\.env(\..*)?$/ && b !~ /\.(example|sample|template|dist)$/) r = "secret"
         else if (b ~ /\.(pem|key|p12|pfx|jks|keystore|p8|mobileprovision|ppk|der|crt|cer|gpg|kdbx|asc)$/ || b ~ /^id_(rsa|dsa|ecdsa|ed25519)/) r = "secret"
         else if (b ~ /^(google-services\.json|googleservice-info\.plist|key\.properties|local\.properties|\.npmrc|\.netrc|\.pypirc|\.htpasswd)$/ || b ~ /\.tfvars$/ || b ~ /service[-_]?account.*\.json$/) r = "secret"
-        else if (!code(b) && b ~ /(secret|credential|passw)/) r = "secret"
+        else if (!code(b) && b ~ /(secret|credential|passw|(^|[_.-])tokens?([_.-]|$))/) r = "secret"
         else if (b ~ /\.(csv|tsv|xls|xlsx|parquet|sqlite|sqlite3|db|dump|bak|backup|mdb|accdb)$/) r = "data"
         else if (b ~ /\.sql$/ && size > 262144) r = "data"
         else if (size > max) r = "over-1mb"
@@ -162,17 +162,17 @@ pappraise_sort() {  # stdin: `git ls-tree -r -l HEAD`; stdout: K<tab>path (into 
 
 pappraise_copy() {  # pappraise_copy <project> <folder>: <folder>/project (its last commit, left-outs aside) and
   # <folder>/LEFT_OUT.txt; 2: not a git repository with a commit, 3: git could not list or archive it
-  local p="$1" t="$2" path gc ff n=0 rc=0 k f
+  local p="$1" t="$2" path gc ff n=0 rc=0 k f hd
   path="$(proj_path "$p")"
-  git -C "$path" rev-parse -q --verify HEAD > /dev/null 2>&1 || return 2
+  hd="$(git -C "$path" rev-parse -q --verify "HEAD^{commit}" 2>/dev/null)" || return 2   # one commit from here on (3.0.146)
   # the project's filters (git-lfs and the like) never run: the blobs as committed, nothing fetched or executed
   gc="-c core.quotePath=false"
   for ff in $(git -C "$path" config --get-regexp '^filter\.' 2>/dev/null | sed -n 's/^filter\.\(.*\)\.[A-Za-z]* .*/\1/p' | sort -u | grep -E '^[A-Za-z0-9._-]+$'); do
     gc="$gc -c filter.$ff.smudge= -c filter.$ff.process= -c filter.$ff.required=false"
   done
   # shellcheck disable=SC2086  # the -c options, split on purpose
-  git $gc -C "$path" ls-tree -r -l HEAD > "$t/.tree" 2>/dev/null || { rm -f "$t/.tree"; return 3; }
-  pappraise_sort < "$t/.tree" > "$t/.sorted"
+  git $gc -C "$path" ls-tree -r -l "$hd" > "$t/.tree" 2>/dev/null || { rm -f "$t/.tree"; return 3; }
+  pappraise_sort < "$t/.tree" > "$t/.sorted" || return 3
   mkdir -p "$t/project"
   set --
   while IFS=$'\t' read -r k f; do
@@ -180,14 +180,16 @@ pappraise_copy() {  # pappraise_copy <project> <folder>: <folder>/project (its l
     set -- "$@" "$f"; n=$(( n + 1 ))
     if [ "$n" -ge 300 ]; then
       # shellcheck disable=SC2086
-      git $gc --literal-pathspecs -C "$path" archive HEAD -- "$@" 2>/dev/null | tar -x -C "$t/project" 2>/dev/null || rc=3
+      git $gc --literal-pathspecs -C "$path" archive "$hd" -- "$@" 2>/dev/null | tar -x -C "$t/project" 2>/dev/null || rc=3
       set --; n=0
     fi
   done < "$t/.sorted"
   if [ "$#" -gt 0 ]; then
     # shellcheck disable=SC2086
-    git $gc --literal-pathspecs -C "$path" archive HEAD -- "$@" 2>/dev/null | tar -x -C "$t/project" 2>/dev/null || rc=3
+    git $gc --literal-pathspecs -C "$path" archive "$hd" -- "$@" 2>/dev/null | tar -x -C "$t/project" 2>/dev/null || rc=3
   fi
+  # what a .gitattributes line (export-ignore) kept out of the archive is said too (3.0.146)
+  while IFS=$'\t' read -r k f; do if [ "$k" = K ] && [ ! -e "$t/project/$f" ]; then printf 'export-ignore\t%s\n' "$f"; else printf '%s\t%s\n' "$k" "$f"; fi; done < "$t/.sorted" > "$t/.sorted2" && mv "$t/.sorted2" "$t/.sorted"
   find "$t/project" -type l -exec rm -f {} + 2>/dev/null   # no link reaches outside the copy, whatever the archive held
   { printf '# Files of the repository that are not in ./project\n\n'
     printf 'Flarmony left these out of your copy before you read it. Do not deduct for their absence and do not guess\n'
@@ -214,7 +216,7 @@ pappraise_evidence() {  # pappraise_evidence <project>: what Flarmony recorded a
   printf 'Code run, a report) and its reviewer (an AI that writes the prompts and accepts or turns back each finished\n'
   printf 'task). Every number below comes from Flarmony'"'"'s event log on the owner'"'"'s Mac. Task ids are the reviewer'"'"'s.\n'
   printf '\n## Tasks\n\nThe score card (Flarmony'"'"'s own counts; returned: turned back by the reviewer or reverted at the owner'"'"'s request):\n\n'
-  ( ASK_LANG=English; cmd_score --days 30; cmd_score --days 7 ) 2>/dev/null | grep -F "$p (last "
+  ( ASK_LANG=English; cmd_score --days 30; cmd_score --days 7 ) 2>/dev/null | awk -v p="$p (last " 'index($0, p) == 1'   # its own line, not "web-api" for "api" (3.0.146)
   printf '\nEach task that ended in the last 30 days (its last end): task | ended | status | the reviewer'"'"'s last word | its test gate | times turned back | revert asked\n\n'
   awk -v p="$p" -v f="$f30" '
     function val(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
@@ -274,7 +276,7 @@ pappraise_evidence() {  # pappraise_evidence <project>: what Flarmony recorded a
     $3 == "RATING" && val("project") == p && substr($2, 3) + 0 >= f { k = val("task"); by = val("by"); if (by == "" || by == "melih") by = "owner"
       if (!(k in T)) O[++m] = k
       if (by == "owner") { T[k] = $1; R[k] = val("rating"); B[k] = by; OW[k] = 1 } else if (!(k in OW)) { T[k] = $1; R[k] = val("rating"); B[k] = by } }
-    END { for (i = 1; i <= m; i++) printf "%s | %s | %s | %s\n", O[i], substr(T[O[i]], 1, 10), R[O[i]], B[O[i]]; if (!m) print "(no rated task)" }' "$LOG" 2>/dev/null
+    END { for (i = 1; i <= m; i++) printf "%s | %s | %s | %s\n", O[i], substr(T[O[i]], 1, 10), R[O[i]], B[O[i]]; if (!m) print "(no rated task)" }' "$([ -r "$LOG.old" ] && echo "$LOG.old" || echo /dev/null)" "$LOG" 2>/dev/null
   printf '\n## Decisions\n\n'
   rd="$(reports_dir "$p")"; df="$rd/$DECISIONS_FILE"
   if [ -f "$df" ]; then
@@ -311,7 +313,7 @@ pappraise_brief() {  # brief: pa|project|every (days|off)|now (idle|waiting|runn
   for p in $(proj_names); do
     [ "$p" = drill ] && continue
     e="$(proj_appraise_every "$p")"; st=idle; m="$(proj_appraise_model "$p" | tr '|' '/')"
-    [ -f "$d/$p/request" ] && st=waiting; [ "$cp" = "$p" ] && st=running
+    { [ -f "$d/$p/request" ] || [ -f "$d/$p/request.taken" ]; } && st=waiting; [ "$cp" = "$p" ] && st=running
     if [ ! -f "$d/$p/state" ]; then printf 'pa|%s|%s|%s|%s|-|-|-|-|-|-\n' "$p" "${e:-off}" "$st" "${m:--}"; continue; fi
     awk -F= -v p="$p" -v e="${e:-off}" -v st="$st" -v m="$m" -v dir="$d/$p" '
       { V[$1] = substr($0, length($1) + 2) }

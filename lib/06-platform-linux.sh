@@ -9,7 +9,7 @@ linux_service_path() { printf '%s/flarmony-dispatch.service' "$(linux_unit_dir)"
 linux_systemctl() { "${FLARMONY_SYSTEMCTL:-systemctl}" --user "$@"; }
 # KillMode=process: the runs a dispatch starts outlive it (launchd's AbandonProcessGroup)
 linux_timer_current() {
-  grep -q '^KillMode=process$' "$(linux_service_path)" 2>/dev/null && grep -q "^OnUnitActiveSec=${DISPATCH_SEC}s$" "$(linux_timer_path)" 2>/dev/null || return 1
+  grep -q '^KillMode=process$' "$(linux_service_path)" 2>/dev/null && grep -q "^OnUnitActiveSec=${DISPATCH_SEC}s$" "$(linux_timer_path)" 2>/dev/null && sched_env_in "$(linux_service_path)" unit_esc || return 1
   sched_same "$(sed -n 's/^ExecStart=\/bin\/bash \(.*\) dispatch$/\1/p' "$(linux_service_path)" | sed 's/^"\(.*\)"$/\1/; s/%%/%/g')"
 }
 unit_esc() { printf '%s' "$1" | sed 's/%/%%/g'; }   # % starts a specifier in a unit

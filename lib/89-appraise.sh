@@ -28,9 +28,9 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
   local d pid id cp nx
   d="$(appraise_dir)"
   pid="$(kv_get "$d/current" pid 2>/dev/null)"; id="$(kv_get "$d/current" id 2>/dev/null)"; cp="$(kv_get "$d/current" project 2>/dev/null)"
-  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
-    if [ "$(age "$d/current")" -gt $(( APPRAISE_MAX_MIN * 60 )) ]; then
-      kill_tree "$pid"; log_ev APPRAISE-TIMEOUT "id=$id$(appraise_pf "$cp") after=${APPRAISE_MAX_MIN}m"
+  if run_is_own "$d/current"; then
+    if awake_over "$d/current" "$APPRAISE_MAX_MIN"; then
+      stop_tree "$pid" 5; log_ev APPRAISE-TIMEOUT "id=$id$(appraise_pf "$cp") after=${APPRAISE_MAX_MIN}m"
       appraise_ended "$id" timeout "$cp"
     fi
     return 0
@@ -64,11 +64,14 @@ appraise_tend() {  # dispatch, on the Mac: start the next appraisal asked for (t
 appraise_taken_tend() {  # a request is taken as <request>.taken while its run is made ready (a minute: the copy, what the
   # machine prints) and gone after it. One that is still there was left by a dispatch that died in between (the machine
   # went to sleep, a power cut): it is asked for again, once (3.0.140: it was lost without a word)
-  local d f q n
+  local d f q n id
   d="$(appraise_dir)"
   for f in "$STATE/appraise.request.taken" "$d"/*/request.taken; do
     [ -f "$f" ] || continue
     q="${f%.taken}"; n="$(kv_get "$f" again)"
+    # it began, or has its answer already (3.0.146: that answer was deleted and the reading done twice)
+    id="$(kv_get "$f" id)"
+    if [ -n "$id" ] && { [ "$(kv_get "$d/current" id 2> /dev/null)" = "$id" ] || [ -s "$d/$id.md" ] || { [ "${f%/*}" != "$STATE" ] && [ -s "${f%/*}/$id.md" ]; }; }; then rm -f "$f"; continue; fi
     if [ -n "$n" ] || [ -f "$q" ]; then log_ev APPRAISE-FAILED "id=$(clean "$(kv_get "$f" id)") reason=interrupted"; rm -f "$f"; continue; fi
     kv_set "$f" again 1; mv "$f" "$q"
   done
@@ -160,7 +163,7 @@ cmd_appraise() {  # appraise request --project P [--model M] | appraise status|s
     request)
       while [ $# -gt 0 ]; do
         case "$1" in
-          --model) m="${2:-}"; shift 2 ;;
+          --model) m="${2:-}"; shift 2 || die "--model needs a value" ;;
           --project) p="${2:-}"; [ -n "$p" ] || die "appraise: --project <project>"; shift 2 ;;
           *) die "usage: flarmony appraise request --project <project> [--model <model>]" ;;
         esac

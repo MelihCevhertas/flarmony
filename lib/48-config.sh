@@ -15,7 +15,10 @@ config_known() {  # NAME=default for every setting bin/flarmony defines
 
 config_errors() {  # config_errors [policy.conf] [projects.conf]
   local pf="${1:-$CONF_DIR/policy.conf}" jf="${2:-$PROJECTS}"
-  if [ -f "$pf" ]; then
+  # there and not a file that can be read: said, not passed over (3.0.146)
+  if [ -e "$pf" ] && { [ -d "$pf" ] || [ ! -r "$pf" ]; }; then echo "ERROR policy.conf is there but cannot be read ($pf): no new task starts until it can"; fi
+  if [ -e "$jf" ] && { [ -d "$jf" ] || [ ! -r "$jf" ]; }; then echo "ERROR projects.conf is there but cannot be read ($jf)"; fi
+  if [ -f "$pf" ] && [ -r "$pf" ]; then
     CK="$(config_known)" awk "$UCUT_AWK"'
       BEGIN { n = split(ENVIRON["CK"], K, "\n")
         for (i = 1; i <= n; i++) { k = K[i]; sub(/=.*/, "", k); d = substr(K[i], length(k) + 2); gsub(/"/, "", d)
@@ -44,7 +47,7 @@ config_errors() {  # config_errors [policy.conf] [projects.conf]
       k == "AUDIT_PCT" && (v + 0 < 1 || v + 0 > 100) { printf "ERROR policy.conf:%d AUDIT_PCT must be 1 to 100 (percent)\n", FNR }
     ' "$pf"
   fi
-  if [ -f "$jf" ]; then
+  if [ -f "$jf" ] && [ -r "$jf" ]; then
     awk -F'|' '
       { line = $0; sub(/^[ \t]+/, "", line) }
       line == "" || line ~ /^#/ { next }

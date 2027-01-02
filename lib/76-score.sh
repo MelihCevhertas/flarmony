@@ -14,8 +14,10 @@
 # "shipped" (3.0.15, the owner's S5): the tasks the reviewer accepted whose commits change product code (code_tasks);
 # until 3.0.14 the reviewer's --shipped lines and the repo's tags, which no project made (every week 0).
 score_records() {  # score_records [days]
-  local days="${1:-7}" n from p codes code
+  local days="${1:-7}" n from p codes code rc=0 old=/dev/null lf="$LOG"
   n="$(now)"; from=$(( n - days * 86400 ))
+  [ -e "$LOG" ] || lf=/dev/null   # a new install; one that is there and cannot be read is an error, not "nothing done" (3.0.146)
+  [ "$days" -ge "$LOG_KEEP_DAYS" ] && [ -r "$LOG.old" ] && old="$LOG.old"   # further back than the log keeps (3.0.146)
   codes="$(code_tasks "$from")"
   for p in $(proj_names); do
     [ "$p" = drill ] && continue   # a drill is Flarmony testing itself, not work (3.0.9: it was counted while it ran)
@@ -60,26 +62,28 @@ score_records() {  # score_records [days]
         for (id in RA) if (!(id in RM) && RAT[id] >= from) { if (RA[id] == "good") { rg++; ag++ } else if (RA[id] == "ok") { ro++; ao++ } else if (RA[id] == "bad") aw++ }
         printf "S|%s|%d|%d|%s|%d|%d|%s|%d|%d|%s|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d\n", p, done, tot,
           (tot30 ? sprintf("%d", ok30 * 100 / tot30) : "-"), acc, rej, (acc + rej ? sprintf("%d", acc * 100 / (acc + rej)) : "-"),
-          back, shipped, (med < 0 ? "-" : sprintf("%.1f", med)), asks, held, bydef, runs, empty, rg, ro, rb, ag, ao, aw, b7, c7 }' "$LOG" 2>/dev/null
+          back, shipped, (med < 0 ? "-" : sprintf("%.1f", med)), asks, held, bydef, runs, empty, rg, ro, rb, ag, ao, aw, b7, c7 }' "$old" "$lf" 2>/dev/null || rc=1
   done
+  return "$rc"
 }
 
 cmd_score() {  # score [--records] [--days N]: the score card (S| records, or in words)
   local rec=0 days=7
   while [ $# -gt 0 ]; do
-    case "$1" in --records) rec=1; shift ;; --days) days="${2:-7}"; shift 2 ;; *) shift ;; esac
+    case "$1" in --records) rec=1; shift ;; --days)
+      is_num "${2:-}" && [ "$((10#$2))" -gt 0 ] || die "score: --days <a number of days>"   # 3.0.146: without one it never ended
+      days="$((10#$2))"; shift 2 ;; *) shift ;; esac
   done
-  is_num "$days" || days=7
-  if [ "$rec" = 1 ]; then score_records "$days"; return 0; fi
+  if [ "$rec" = 1 ]; then score_records "$days"; return; fi
   local trk=0; ask_tr && trk=1   # in the owner's language (3.0.69)
   score_records "$days" | awk -F'|' -v d="$days" -v trk="$trk" '
     trk { printf "%s (son %d gün): %d/%d görev bitti, başarı (30 gün) %s%%; kabul %d, geri dönen %d; çıkan iş %d; sıradan bitişe %s saat; soru %d (%d bekletildi, %d varsayılanla); reviewer %d tur (%d boş)%s%s%s\n",
         $2, d, $3, $4, $5, $6, $9, $10, $11, $12, $13, $14, $15, $16, ($17 + $18 + $19 ? sprintf("; denetim: %d iyi, %d idare, %d kötü", $17, $18, $19) : ""),
-        ($20 + $21 + $22 ? sprintf(" (Codex: %d iyi, %d idare; senin cevabını bekleyen kötü %d)", $20, $21, $22) : ""),
+        ($20 + $21 + $22 ? sprintf(" (yapay zekâ denetçisi: %d iyi, %d idare; senin cevabını bekleyen kötü %d)", $20, $21, $22) : ""),
         ($24 ? sprintf("; 7 gün içinde geri dönen %d/%d (7-30 gün önce biten)", $23, $24) : ""); next }
     { printf "%s (last %d days): %d/%d tasks done, success (30 days) %s%%; accepted %d, returned %d; shipped %d; queue to done %s h; questions %d (%d held, %d by default); reviewer %d runs (%d empty)%s%s%s\n",
         $2, d, $3, $4, $5, $6, $9, $10, $11, $12, $13, $14, $15, $16, ($17 + $18 + $19 ? sprintf("; audit: %d good, %d ok, %d bad", $17, $18, $19) : ""),
-        ($20 + $21 + $22 ? sprintf(" (Codex: %d good, %d ok; bad ones waiting for your answer %d)", $20, $21, $22) : ""),
+        ($20 + $21 + $22 ? sprintf(" (AI auditors: %d good, %d ok; bad ones waiting for your answer %d)", $20, $21, $22) : ""),
         ($24 ? sprintf("; returned within 7 days %d/%d (done 7-30 days ago)", $23, $24) : "") }'
 }
 

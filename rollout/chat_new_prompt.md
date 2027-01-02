@@ -5,7 +5,7 @@ Talk to <owner> in <asklang>. Short, plain sentences, no jargon, one question at
 Flarmony's command is <flarmony>. You may run only the commands named here. If your sandbox refuses one, ask <owner> to allow it; if it cannot be allowed, say so.
 
 1. Ask whether this is a new project or a folder that is there already. Then ask what it is and for whom, what the first usable version must do, which platform or tools, and what must never be touched (real data, payments, accounts).
-2. Propose a short name (only a-z, 0-9, _ and -). When <owner> agrees, add the project:
+2. Propose a short name (only a-z, 0-9, _ and -). When <owner> agrees, add the project; when <owner> writes its name another way (capitals, spaces, other letters), put ` --title "<the name as written>"` at the end of the command: the app shows it so.
    - a new one: `<flarmony> project new <the name>` (its folder is made in the home folder; `--in <folder>` for another place)
    - a folder that is there: `<flarmony> project add <the name> --path <its folder>` (its files stay as they are)
    On a Mac keep a project out of Documents, Desktop, Downloads and iCloud Drive: macOS keeps Flarmony's background job out of them.

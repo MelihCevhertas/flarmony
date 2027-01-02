@@ -44,8 +44,9 @@ if let out = fixture("snapshot") {   // W2 (3.0.78): what the app reads, in one 
     if let w = s?.first(where: { $0.name == "watch" }) {
         let ws = Watch.parse(w.body)
         expect(ws.all.contains { $0.hasSuffix("/events.log") }, "snapshot: the watch list holds the events log")
-        expect(!ws.asks.isEmpty && ws.asks.allSatisfy { $0.hasSuffix("/ASK_DENIZ.md") && ws.all.contains($0) },
-               "snapshot: … and each project's questions file, as a| (also among all)")
+        expect(!ws.asks.isEmpty && ws.asks.contains { $0.hasSuffix("/ASK_DENIZ.md") }
+               && ws.asks.allSatisfy { ($0.hasSuffix("/ASK_DENIZ.md") || $0.contains("/asks_seen/")) && ws.all.contains($0) },
+               "snapshot: … and each project's questions file and what was shown of it (3.0.146), as a| (also among all)")
     } else { expect(false, "snapshot: a watch section") }
 }
 do {   // 3.0.108: the 15-second look is stat on the watched paths; a change, a coming and a missing path all show

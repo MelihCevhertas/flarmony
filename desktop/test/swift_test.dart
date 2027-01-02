@@ -54,8 +54,9 @@ void main() {
         reason: 'the motors, Claude Code with its guard, Codex without');
     final ws = Watch.parse(s.firstWhere((x) => x.name == 'watch').body);
     expect(ws.all.any((p) => p.endsWith('/events.log')), isTrue, reason: 'the watch list holds the events log');
-    expect(ws.asks.isNotEmpty && ws.asks.every((p) => p.endsWith('/ASK_DENIZ.md') && ws.all.contains(p)), isTrue,
-        reason: "… and each project's questions file, as a| (also among all)");
+    expect(ws.asks.isNotEmpty && ws.asks.any((p) => p.endsWith('/ASK_DENIZ.md')) &&
+            ws.asks.every((p) => (p.endsWith('/ASK_DENIZ.md') || p.contains('/asks_seen/')) && ws.all.contains(p)), isTrue,
+        reason: "… and each project's questions file and what was shown of it (3.0.146), as a| (also among all)");
     // 3.0.115: where the core is, for the app's links
     final head = records(s.first.body);
     expect(head.map((f) => at(f, 0)), containsAll(['root', 'conf', 'home']));

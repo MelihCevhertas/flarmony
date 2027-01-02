@@ -11,7 +11,7 @@ xml_unesc() { sed 's/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'; }
 mac_launchd_current() {
   local f; f="$(mac_plist_path)"
   grep -q '<key>AbandonProcessGroup</key>' "$f" 2>/dev/null || return 1
-  grep -q "<integer>$DISPATCH_SEC</integer>" "$f" || return 1
+  grep -q "<integer>$DISPATCH_SEC</integer>" "$f" && sched_env_in "$f" xml_esc || return 1
   sched_same "$(sed -n '/<key>ProgramArguments</,/<\/array>/s/.*<string>\(.*\)<\/string>.*/\1/p' "$f" | sed -n 2p | xml_unesc)"
 }
 

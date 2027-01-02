@@ -3,6 +3,37 @@
 Releases of the public repository. Each is a tag `v<version>`; `tools/update.sh` installs the newest. Flarmony was
 developed privately before its first public release; its earlier history is not part of this repository.
 
+## 3.0.146 — 2 January 2027
+Plan: the hunt for defects, parts 4 to 15 of 30: 325 findings read against the code, 256 fixed; the most serious ones of the app too.
+- Stop everything also stops reviewers on this machine, and resume brings back a Hold you had set. A run cannot stop, resume, set the
+  budget or ask for a revert. The app says a run "is being stopped" until it has ended.
+- Background work (tests, audits, readings, previews, app builds) is known by its process id and start time; only time the machine was
+  awake counts for its limit; a hung audit ends after two hours.
+- The test gate belongs to one attempt of a task: a second attempt no longer takes the first one's "passed". A test command that
+  cannot be read holds the queue. On Linux it runs in your login shell.
+- Protected files and secrets: names with spaces, renames, merges, files git calls binary and percent-encoded passwords are seen; a
+  commit that could not be scanned is not clean.
+- The nightly push: an answer given for another address does not count; a GitHub that does not answer is asked again.
+- The guard: rewriting your answers away, quoted `git -C`, several pushes in one command, `--mirror`, `--delete`, symlinks, `cp -t`,
+  `xargs docker`, bracket patterns and what follows a string of several lines are caught; `app` next to `app-web`, `command -v killall` and `./README.md` are not blocked by
+  mistake. Only `GUARD=off` turns it off, and a rule that cannot be read is named.
+- Audits: a conditional answer is not a rating; a rating that could not be written is not called saved; one that waits over a week stays
+  in the queue.
+- Settings that cannot be read hold the queue and say so. "No limit" lifts a shared daily cap. Hours like 9-9, which hold no hour, are
+  refused. Each tool keeps its own model.
+- Revert asks for exactly the commits you confirmed. A backup never goes to a public repository. macOS's Keychain question is waited for a
+  minute at most.
+- The app: changing an answer never replaces one you gave in a chat meanwhile (`asks answer --over`); what you write while a message is
+  being sent stays; a lesson that could not be saved stays in its box; a project that works in a Terminal session is not removed.
+
+## 3.0.145 — 2 January 2027
+Plan: a project's name as its owner wrote it.
+- The app shows a project by the name you typed: "Top Çizimi", not `top_cizimi`. The folder, the commands and the log go by the short
+  one (macOS takes "Test" and "test" for one file).
+- It can be changed for a project that is there: its Settings, "Shown name", or `flarmony project set <project> title "<name>"`
+  (`-`: the short name again). `project add` and `project new` take `--title`; it is the last field of `project list`.
+- A folder picked for an existing project puts its own name in the name field.
+
 ## 3.0.144 — 1 January 2027
 Plan: the first install on a Mac with Codex alone, by someone new to Flarmony: what stood in the way.
 - Codex can commit. Codex keeps a project's `.git` closed unless a profile opens it, and Flarmony's did not: no task on Codex could

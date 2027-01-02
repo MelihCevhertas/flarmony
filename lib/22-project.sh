@@ -5,6 +5,7 @@ cmd_budget() {
   case "${1:-}" in
     "") budget_mode ;;
     normal|tight|stop)
+      not_from_a_run budget "whether new tasks start is $OWNER_NAME's choice"
       local old; old="$(budget_mode)"
       mkdir -p "$STATE"
       # beside it, then in its place (3.0.141: a full disk left an empty file, and that read as "normal")
@@ -244,29 +245,31 @@ session_of() {  # session_of <project>: "running <pid>" when the project's Claud
 }
 
 cmd_project() {
-  local sub="${1:-}" name="${2:-}" path="" prio=2 reports="$REPORTS" emu=- sim=- ports=- note=- p v dir errs bak ap
+  local sub="${1:-}" name="${2:-}" path="" prio=2 reports="$REPORTS" emu=- sim=- ports=- note=- title="" p v dir errs bak ap
   case "$sub" in
     set) shift; cmd_project_set ${1+"$@"}; return $? ;;
     list)
       for p in $(proj_names); do
-        printf 'P|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$p" "$(proj_prio "$p")" "$(proj_path "$p")" "$(rep_name "$p")" \
-          "$(proj_get "$p" 5)" "$(proj_get "$p" 6)" "$(proj_get "$p" 7)" "$(proj_get "$p" 8)" "$(session_of "$p")"
+        kv_get_v v "$STATE/projset/$p" title   # the name the app shows (3.0.145): a field more where there is one
+        printf 'P|%s|%s|%s|%s|%s|%s|%s|%s|%s%s\n' "$p" "$(proj_prio "$p")" "$(proj_path "$p")" "$(rep_name "$p")" \
+          "$(proj_get "$p" 5)" "$(proj_get "$p" 6)" "$(proj_get "$p" 7)" "$(proj_get "$p" 8)" "$(session_of "$p")" "${v:+|$v}"
       done
       return 0 ;;
     add)
-      [ -n "$name" ] || die "usage: flarmony project add <name> --path DIR [--prio N] [--reports DIR] [--emulator AVD] [--simulator NAME] [--ports LIST] [--note TEXT]"
+      [ -n "$name" ] || die "usage: flarmony project add <name> --path DIR [--prio N] [--reports DIR] [--emulator AVD] [--simulator NAME] [--ports LIST] [--note TEXT] [--title "NAME AS WRITTEN"]"
       shift 2
       while [ $# -gt 0 ]; do
         [ $# -ge 2 ] || die "project add: $1 needs a value"
         case "$1" in
           --path) path="${2:-}" ;; --prio) prio="${2:-}" ;; --reports) reports="${2:-}" ;;
-          --emulator) emu="${2:-}" ;; --simulator) sim="${2:-}" ;; --ports) ports="${2:-}" ;; --note) note="${2:-}" ;;
+          --emulator) emu="${2:-}" ;; --simulator) sim="${2:-}" ;; --ports) ports="${2:-}" ;; --note) note="${2:-}" ;; --title) title="${2:-}" ;;
           *) die "project add: unknown option $1" ;;
         esac
         shift 2
       done
       case "$name" in -*|*[!a-z0-9_-]*) die "project name '$name': use a-z 0-9 _ - (not - first)" ;; esac
       proj_get "$name" 1 >/dev/null && die "project '$name' is already registered"
+      project_title_v title "$name" "$title"
       [ -n "$path" ] && path="$(plat_path_in "$path")"   # ~, and a Windows path on WSL (3.0.112)
       [ -n "$path" ] && [ -d "$path" ] || die "--path: '$path' is not a folder"
       # one project's folder never inside or around another's (3.0.47: both registration paths)
@@ -280,6 +283,8 @@ cmd_project() {
       # the reports folder is one of the project's own (3.0.141: ../other/.flarmony-reports was another project's)
       case "/$reports/" in */../*|*/./*|*[!A-Za-z0-9._/\ -]*) die "--reports: '$reports' is not a plain folder name in the project (letters, digits, . _ - and /)" ;; esac
       case "$reports" in /*) die "--reports: '$reports' must be inside the project" ;; esac
+      # the list's fields lose the spaces at their ends (3.0.146: "My App " set up "My App" beside it)
+      case "$path" in *[[:space:]]) die "--path: the folder's name ends with a space: give it another name first" ;; esac
       case "$ports" in ""|-) ;; *) ports_ok "$ports" || die "--ports: numbers and ranges like 56320-56390,8080 (1 to 65535)" ;; esac
       [ -n "$emu" ] || emu=-; [ -n "$sim" ] || sim=-; [ -n "$ports" ] || ports=-; [ -n "$note" ] || note=-
       # shellcheck disable=SC2088
@@ -303,6 +308,9 @@ cmd_project() {
       projects_put "$bak" "$name is not added"
       dir="$(project_files "$name")"
       log_ev PROJECT-ADD "project=$name prio=$prio"
+      # (a project of this id that was taken out may have left another name there)
+      kv_get_v v "$STATE/projset/$name" title
+      if [ "$v" != "$title" ]; then mkdir -p "$STATE/projset"; kv_set "$STATE/projset/$name" title "$title" || echo "WARN the name to show is not kept: flarmony project set $name title \"$title\""; fi
       echo "ADDED $name"
       echo "files=$dir"
       # on WSL a folder on the Windows disk works, slowly (3.0.112: the Windows app's folder picker can pick one)
@@ -320,7 +328,11 @@ cmd_project() {
       if [ -d "$LOCK" ] && [ "$(field project "$(lock_line)")" = "$name" ] && ! lock_stale; then
         die "$(tl "$name şu an ağır bir adımda ($(field step "$(lock_line)")): bitince kaldır" "$name is in a heavy step now ($(field step "$(lock_line)")): remove it when that is over")"
       fi
-      [ "$(kv_get "$EXECS/$name" state 2>/dev/null)" = working ] && echo "WARN $name is working on $(kv_get "$EXECS/$name" task)"
+      if [ "$(kv_get "$EXECS/$name" state 2>/dev/null)" = working ]; then
+        # a Terminal session's task too, while that session is open (3.0.146)
+        [ "$(session_of "$name")" = none ] || die "$(tl "$name Terminal oturumunda $(kv_get "$EXECS/$name" task) görevini yapıyor: bitince ya da oturumu kapatınca kaldır" "$name works on $(kv_get "$EXECS/$name" task) in its Terminal session: remove it when that is done or the session is closed")"
+        echo "WARN $name is working on $(kv_get "$EXECS/$name" task)"
+      fi
       projects_lock
       if ! awk -F'|' -v n="$name" '{ k = $1; gsub(/^[ \t]+|[ \t]+$/, "", k) } k != n' "$PROJECTS" > "$PROJECTS.tmp.$$"; then
         rm -f "$PROJECTS.tmp.$$"; projects_unlock; die "could not write $PROJECTS: $name is not removed"

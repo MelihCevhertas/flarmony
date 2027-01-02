@@ -245,7 +245,7 @@ class AskNoticeView extends StatelessWidget {
   final Model model;
 
   String title(AskNotice n) {
-    if (n.qid.isNotEmpty) return L('Acil soru · ${n.project} ${n.qid}', 'Urgent question · ${n.project} ${n.qid}');
+    if (n.qid.isNotEmpty) return L('Acil soru · ${shownName(n.project)} ${n.qid}', 'Urgent question · ${shownName(n.project)} ${n.qid}');
     if (n.urgent) return L('${n.count} yeni acil soru', '${n.count} new urgent questions');
     final c = model.openAskCount;
     return c == 1 ? L('1 açık soru seni bekliyor', '1 open question is waiting for you') : L('$c açık soru seni bekliyor', '$c open questions are waiting for you');
@@ -475,7 +475,7 @@ class SidebarProjectRow extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(project.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(shownName(project.name), maxLines: 1, overflow: TextOverflow.ellipsis),
                     Text(st.title,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context))),
                   ]),

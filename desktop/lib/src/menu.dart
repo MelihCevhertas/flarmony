@@ -38,7 +38,7 @@ List<MenuLine> menuLines(Model m) {
       for (final item in att.take(5)) MenuLine('• ${item.short}'),
     ],
     const MenuLine.separator(),
-    for (final p in m.projects) MenuLine(menuProjectLine(p.name, s.state(p.name))),
+    for (final p in m.projects) MenuLine(menuProjectLine(shownName(p.name), s.state(p.name))),
     if (m.quota.main.hasNumbers) ...[const MenuLine.separator(), MenuLine(quotaMenuText(m.quota))],
     const MenuLine.separator(),
     MenuLine(L("Flarmony'yi aç", 'Open Flarmony'), key: 'show'),

@@ -70,7 +70,7 @@ motor_path_record() {  # keep the folders of the interpreters the motors here ne
     case ":/usr/bin:/bin:/usr/sbin:/sbin:$l:" in *":$d:"*) ;; *) l="$l${l:+:}$d" ;; esac
   done
   mkdir -p "$STATE/guard"
-  if [ -n "$l" ]; then printf '%s\n' "$l" > "$STATE/guard/path.extra"; else rm -f "$STATE/guard/path.extra"; fi
+  if [ -n "$l" ]; then printf '%s\n' "$l" | put_whole "$STATE/guard/path.extra" || return 1; else rm -f "$STATE/guard/path.extra"; fi
   printf '%s' "$l"
 }
 motor_interp_missing() {  # motor_interp_missing <motor>: the interpreter its script needs that the dispatch job may not
@@ -155,7 +155,8 @@ claude_version() {  # this machine's Claude Code (2.1.326), or nothing; asked on
     key="$(printf '%s %s' "$cb" "$(mtime "$cb")" | tr '=' '_')"
     if [ "$(kv_get "$f" key 2>/dev/null)" != "$key" ]; then
       v="$("$cb" --version < /dev/null 2>/dev/null | head -n 1 | sed -n 's/^\([0-9][0-9.]*\).*/\1/p')"
-      mkdir -p "$STATE"; kv_set "$f" version "$v"; kv_set "$f" key "$key"
+      mkdir -p "$STATE"
+      if [ -n "$v" ]; then kv_set "$f" version "$v" key "$key"; else echo ""; return 0; fi   # it did not say: asked again (3.0.146)
     fi
   fi
   kv_get "$f" version 2>/dev/null
@@ -189,7 +190,10 @@ motors_in_use() {  # the motors the projects' executors and reviewers need on th
   # yet, what a new one starts on: EXECUTOR_DEFAULT and REVIEWER_DEFAULT (3.0.112: Claude Code always, so a Codex-only
   # Windows install read "ERROR claude not found" from its first doctor)
   local p l=""
-  for p in $(proj_names); do l="$l $(role_motor "$p" executor) $(role_motor "$p" reviewer)"; done
+  for p in $(proj_names); do
+    l="$l $(role_motor "$p" executor)"
+    [ "$(reviewer_runner "$p")" != local ] || l="$l $(role_motor "$p" reviewer)"   # one in Claude's cloud needs nothing here (3.0.146)
+  done
   [ -n "$l" ] || l="${EXECUTOR_DEFAULT:-claude} ${REVIEWER_DEFAULT:-claude}"
   # shellcheck disable=SC2086  # one word a motor
   printf '%s\n' $l | sort -u
@@ -280,6 +284,7 @@ cmd_motors() {  # motors [--records]: each motor here (command, login, guard, wh
 # that denies every call, as its probe proved for the version here (a deny holds while every permission is granted).
 # Codex keeps its own read-only runs (audit_run_codex, the second opinion in the project with git).
 TEXT_MAX_BYTES=400000   # agy takes its prompt as an argument: well under the 1 MB a macOS command line may carry
+case "$(plat_os)" in macos) ;; *) TEXT_MAX_BYTES=120000 ;; esac   # Linux and WSL take at most 128 KB in one argument (3.0.146)
 motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out file> <model> <KEY> <command> [args…]
   # starts it in the background and prints its pid, or why not (and fails). When it ends <out file> holds its answer, or
   # "<KEY>: failed (<motor> exit N)" and its last words, and `flarmony <command> [args…]` is called. The folder is the run's own (empty
@@ -296,7 +301,7 @@ motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out fil
           set -- -p --tools "" --strict-mcp-config --disable-slash-commands --output-format text
           [ -n "$FL_MODEL" ] && set -- "$@" --model "$FL_MODEL"
           "$FL_BIN" "$@" < "$FL_PF" > "$FL_OUT.tmp" 2> /dev/null; rc=$?
-          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else { printf "%s: failed (claude exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
+          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT" || { sleep 2; cp "$FL_OUT.tmp" "$FL_OUT" || exit 74; }; else { printf "%s: failed (claude exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
           "$FL_SELF" "${end[@]}"' _ "$@" > /dev/null 2>&1 < /dev/null &
       echo "$!" ;;
     agy)
@@ -313,8 +318,9 @@ motor_text_start() {  # motor_text_start <motor> <folder> <prompt file> <out fil
       FL_BIN="$b" FL_DIR="$d" FL_PF="$pf" FL_OUT="$out" FL_KEY="$key" FL_SELF="$SELF" \
         nohup /bin/bash -c 'end=("$@"); cd "$FL_DIR/ws" || exit 66
           "$FL_BIN" -p "$(cat "$FL_PF")" --dangerously-skip-permissions --disable-slash-commands --print-timeout 900s < /dev/null > "$FL_OUT.tmp" 2> /dev/null; rc=$?
-          if grep -qi "authentication required\|not logged in\|please sign in\|login required" "$FL_OUT.tmp" 2> /dev/null; then rc=77; fi
-          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else { printf "%s: failed (agy exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
+          # an answer (it starts with its key) may speak of a login of its own (3.0.146)
+          if ! grep -q "^[*#_ ]*$FL_KEY" "$FL_OUT.tmp" 2> /dev/null && grep -qi "authentication required\|not logged in\|please sign in\|login required" "$FL_OUT.tmp" 2> /dev/null; then rc=77; fi
+          if [ "$rc" = 0 ] && [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT" || { sleep 2; cp "$FL_OUT.tmp" "$FL_OUT" || exit 74; }; else { printf "%s: failed (agy exit %s)\n" "$FL_KEY" "$rc"; tail -n 5 "$FL_OUT.tmp" 2> /dev/null; } > "$FL_OUT"; rm -f "$FL_OUT.tmp"; fi
           "$FL_SELF" "${end[@]}"' _ "$@" > /dev/null 2>&1 < /dev/null &
       echo "$!" ;;
     *) echo "$m-has-no-text-adapter"; return 1 ;;

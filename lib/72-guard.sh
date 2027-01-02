@@ -70,7 +70,9 @@ outside_ok() {  # outside_ok <project> <absolute path>: in one of its allowed ou
   rest="$(projset_get "$1" outside)"; [ -n "$rest" ] || return 1; rest="$rest:"
   while [ -n "$rest" ]; do
     d="${rest%%:*}"; rest="${rest#*:}"
-    [ -n "$d" ] && under "$2" "$(outside_abs "$d")" && return 0
+    [ -n "$d" ] || continue
+    d="$(outside_abs "$d")"; under "$2" "$d" && return 0
+    [ -L "$d" ] && under "$2" "$(real_path "$d")" && return 0   # granted by its link (3.0.146)
   done
   return 1
 }
@@ -81,7 +83,7 @@ guard_settings() {  # guard_settings <project> [prompt] [name]: write the settin
   local p="$1" f q w sb=""
   f="$STATE/guard/$p${3:+.$3}.json"; mkdir -p "$STATE/guard"
   # the hook command in JSON: \ and " escaped; the paths themselves are single-quoted for the shell
-  q="$(printf "/bin/bash '%s' _guard '%s'" "$SELF" "$p" | sed 's/\\/\\\\/g; s/"/\\"/g')"; w="$(printf '%s' "$q" | sed 's/ _guard / _asks-written /')"
+  q="$(printf "/bin/bash '%s' _guard '%s'" "$(printf '%s' "$SELF" | sed "s/'/'\\\\''/g")" "$p" | sed 's/\\/\\\\/g; s/"/\\"/g')"; w="$(printf '%s' "$q" | sed 's/ _guard / _asks-written /')"
   sandbox_on "$p" && sb="$(guard_sandbox "$p" "${2:-}")"   # PostToolUse (3.0.56): a question is recorded as it is written
   printf '{\n  "hooks": {\n    "PreToolUse": [\n      {\n        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Glob|Grep",\n        "hooks": [ { "type": "command", "command": "%s", "timeout": 15 } ]\n      }\n    ],\n    "PostToolUse": [\n      {\n        "matcher": "Edit|Write|MultiEdit|Bash",\n        "hooks": [ { "type": "command", "command": "%s", "timeout": 20 } ]\n      }\n    ]\n  }%s\n}\n' "$q" "$w" "$sb" > "$f.tmp" \
     && mv "$f.tmp" "$f" && printf '%s' "$f"
@@ -144,7 +146,7 @@ inside_real() {  # inside_real <path> <root>: the path as it really is, when a l
 }
 
 guard_decide() {  # guard_decide <project> <tool> <path or command> <cwd>: prints the reason when the call is blocked
-  local p="$1" tool="$2" arg="$3" cwd="$4" root a o op rel pat line re un tmp why cw k oq plain words others ga ok wre ire scode sfiles txt txtc scr ab ak x rest sbx expd relf pats of ad inner abf askf cmd0
+  local p="$1" tool="$2" arg="$3" cwd="$4" root a o op rel pat line re un tmp why cw k oq plain words others ga ok wre ire scode sfiles txt txtc scr ab ak x rest sbx expd relf pats of ad inner abf askf cmd0 rc cwn cws
   root="$(proj_path "$p")"
   case "$tool" in
     Read|Glob|Grep)
@@ -230,9 +232,10 @@ $inner"
       others="$(other_dirs "$p")"
       while IFS='|' read -r o op; do
         [ -n "$op" ] || continue
-        case "$txt" in *"$op"*|*"~/${op#"$HOME"/}"*|*"\$HOME/${op#"$HOME"/}"*)
-          echo "the command names the folder of another project ($o): executors never touch other projects"; return 0 ;;
-        esac
+        # shellcheck disable=SC2088
+        if names_dir "$txt" "$op" || names_dir "$txt" "~/${op#"$HOME"/}" || names_dir "$txt" "\$HOME/${op#"$HOME"/}"; then
+          echo "the command names the folder of another project ($o): executors never touch other projects"; return 0
+        fi
       done <<EOF_OTHERS0
 $others
 EOF_OTHERS0
@@ -242,7 +245,7 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
       # the words of the command in order (3.0.8): W <write target> (after >, >>, tee, sed -i, cp/mv/install's last
       # word, dd of=, truncate), C <dir> (cd, which moves the following relative paths), P <path-like word> (any word
       # with a / or starting with ~ or .., the value of NAME=... or --opt=... too), T <a comment's word, 3.0.97>, unquoted
-      words="$(printf '%s\n' "$arg" | expand_defaults | awk -v cwd="${cwd:-$root}" -v root="$root" -v tmpd="$(printf '%s' "${TMPDIR:-/tmp}" | sed 's#/*$##')" '
+      words="$(printf '%s\n' "$arg" | expand_defaults | awk -v cwd="${cwd:-$root}" -v root="$root" -v tmpd="$(printf '%s' "${TMPDIR:-/tmp}" | sed 's#/*$##')" "$GUARD_STR_AWK"'
           function pathy(t) { return (t ~ /\// || t ~ /^~/ || t ~ /^\.\.?$/ || t ~ /^\$\{?HOME\}?$/) }   # $HOME alone (3.0.10)
           # a word as the shell would see it (3.0.11): no quotes or backslashes (b""e, m\igrations, .\./be), the
           # variables set earlier in the command put in (D=db/migrations; … $D/x)
@@ -272,7 +275,7 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
           # as a write to /fonts/fallback): its words are paths at most, never written, cd-ed or run; what its $( ) would
           # run is read. Quotes, $( ) and heredocs are followed across lines (QS, hb): a # in a string is no comment.
           function qtrack(t,   z, ch, n, q, w) { n = length(t)
-            for (z = 1; z <= n; z++) { ch = substr(t, z, 1); q = (nq > 0) ? QS[nq] : ""
+            for (z = 1; z <= n; z++) { ch = substr(t, z, 1); q = (nq > 0) ? QS[nq] : ""; if (D0 && !QE && nq < D0) QE = z
               if (q == "\047") { if (ch == "\047") nq--; continue }
               if (q == "$\047") { if (ch == "\\") z++; else if (ch == "\047") nq--; continue }
               if (ch == "\\") { z++; continue }
@@ -283,10 +286,11 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
               if (ch == ")" && q == "(") { nq--; continue }
               if (ch == "`") { QS[++nq] = "`"; continue }
               if (ch == "#" && (z == 1 || substr(t, z - 1, 1) ~ /[ \t;&|()<>]/)) return z
-              if (nq == 0 && hb == "" && substr(t, z, 2) == "<<" && substr(t, z + 2, 1) != "<") { w = substr(t, z + 2); z++
+              if ((nq == 0 || q == "(") && hb == "" && substr(t, z, 2) == "<<" && substr(t, z + 2, 1) != "<") { w = substr(t, z + 2); z++
                 if (match(w, /^-?[ \t]*[\047"\\]?[A-Za-z_][A-Za-z0-9_]*/)) { w = substr(w, 1, RLENGTH); sub(/^-?[ \t]*[\047"\\]?/, "", w); hb = w } } }
+            if (D0 && !QE && nq < D0) QE = n + 1
             return 0 }
-          { cpos = 0; cin = 0   # cin: a line of a heredoc, where $( ) and ` ` run even after a # (in a comment of a script: never)
+          { HB0 = hb; D0 = (hb == "") ? str_in() : 0; QE = 0; cpos = 0; cin = 0   # cin: a line of a heredoc, where $( ) and ` ` run even after a # (in a comment of a script: never)
             if (hb != "") { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t]+$/, "", t); if (t == hb) hb = ""; else if ($0 ~ /^[ \t]*#/) { cpos = index($0, "#"); cin = 1 } }
             else if ((nq == 0 || QS[nq] == "(" || QS[nq] == "`") && $0 ~ /^[ \t]*#/) cpos = index($0, "#")
             else cpos = qtrack($0) }
@@ -319,7 +323,7 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
             while (match(s, /\$\([^()]*\)/)) { x = substr(s, RSTART + 2, RLENGTH - 3); ex = ex "\n" x; s = substr(s, 1, RSTART - 1) subst(x) substr(s, RSTART + RLENGTH) }
             while (match(s, /`[^`]*`/)) { ex = ex "\n" substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, 1, RSTART - 1) "$SUBST" substr(s, RSTART + RLENGTH) }
             if (cpos) { z = index(s, "\n"); cx = substr(s, z + 1); gsub(/[;|&<>]/, " ", cx); s = substr(s, 1, z) CMK substr(cx, 2) }   # its words: T
-            s = (hu != "") ? substr(ex, 2) : s ex
+            s = ((hu != "") ? substr(ex, 2) : s ex) str_after($0, cpos ? cpos : length($0) + 1)
             # what is inside quotes is one word (3.0.16: grep -n "4 / 10" read "/" as a folder): its spaces and
             # ; | & ( ) < > are kept out of the splitting below; a line ends any quote (a stray apostrophe in a
             # heredoc text must not hide the lines after it)
@@ -337,9 +341,11 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
             s = o
             ns = split(s, seg, /&&|\|\||;|\||\n/)
             for (k = 1; k <= ns; k++) {
-              sg = seg[k]; gsub(/[0-9]*>>?|</, " & ", sg)   # x>../beta/a, cat <../beta/.env (3.0.9)
+              sg = seg[k]; gsub(/[0-9]*[<>]&[0-9-]+/, " ", sg); gsub(/>&/, ">", sg)   # 2>&1 writes no file (3.0.146)
+              gsub(/[0-9]*>>?|</, " & ", sg)   # x>../beta/a, cat <../beta/.env (3.0.9)
+              pz = sg; np = gsub(/\(/, "", pz); for (i = 1; i <= np; i++) out("S", "-")   # a subshell: its cd ends with it (3.0.146)
               n = split(sg, w, /[ \t()]+/); c = ""; f = 1; while (f <= n && w[f] == "") f++
-              dd = 0
+              dd = td = 0
               for (i = 1; i <= n; i++) w[i] = un(w[i])
               for (i = f; i <= n; i++) {
                 t = w[i]; if (t == "") continue
@@ -366,7 +372,7 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
                 if (c == "git" && sg ~ /(^|[ \t])restore([ \t]|$)/ && (t == "-s" || t == "--source")) { i++; continue }
                 if (i > f && t !~ /^-/ && (c ~ /^(rm|unlink|shred|rmdir|mv|touch|mkdir)$/ || (c == "git" && sg ~ /(^|[ \t])(rm|mv|restore)([ \t]|$)/ && sg !~ /--cached/ && t !~ /^(rm|mv|restore)$/))) { out("W", sh(t)); continue }
                 # where curl, wget and cp -t write (3.0.20: curl -o ~/Documents/x)
-                if ((c == "curl" && (t == "-o" || t == "--output")) || (c == "wget" && (t == "-O" || t == "--output-document")) || (c == "cp" && (t == "-t" || t == "--target-directory"))) { if (i < n) { out("W", sh(w[i + 1])); i++ }; continue }
+                if ((c == "curl" && (t == "-o" || t == "--output")) || (c == "wget" && (t == "-O" || t == "--output-document")) || (c ~ /^(cp|install|ln)$/ && (t == "-t" || t == "--target-directory") && (td = 1))) { if (i < n) { out("W", sh(w[i + 1])); i++ }; continue }
                 if (c == "curl" && t ~ /^--output=/) { out("W", sh(substr(t, 10))); continue }
                 # R: a folder a search command walks (find /, grep -r x /: 3.0.10), P: any other path; what echo and
                 # printf print is text, not a path they touch (echo $HOME, 3.0.11)
@@ -388,8 +394,9 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
               }
               # cp, mv, install, rsync, ln: the last word is the target; sed -i: the last word is the file
               last = w[n]; while (n > 0 && last == "") last = w[--n]
-              if (c ~ /^(cp|mv|install|rsync|ln)$/) out("W", sh(last))
+              if (c ~ /^(cp|mv|install|rsync|ln)$/ && !td) out("W", sh(last))   # (cp -t dir a b: b is read, 3.0.146)
               if (c == "sed" && seg[k] ~ /(^|[ \t])(-i|--in-place)/) out("W", sh(last))
+              pz = sg; np = gsub(/\)/, "", pz); for (i = 1; i <= np; i++) out("E", "-")
             }
             hd = hd0; if (hu == "") hu = hu0 }')"
       # a script that names ASK_<OWNER>.md can write into it unseen (3.0.10): questions go in with the Edit tool.
@@ -435,7 +442,7 @@ $expd")"; [ -z "$why" ] || { echo "$why"; return 0; }
       if [ -z "$sbx" ]; then ok="$(script_other_project "$p" "$txtc" "${cwd:-$root}" "$root" "$( { printf '%s\n' "$arg" | grep -Eq "$ire" || [ -n "$scode" ]; } && echo 1)" "$arg")"; [ -z "$ok" ] || { echo "$ok"; return 0; }; fi
       # a script that writes files and names a protected file, Flarmony's own files or a folder in the home folder outside
       # the project (3.0.16, 3.0.20); its code read as code since 3.0.92 (73-guard-text: script_names_why)
-      if [ -n "$scr" ]; then why="$(script_names_why "$p" "$arg" "$sfiles" "${cwd:-$root}" "$root" "$sbx")"; [ -z "$why" ] || { echo "$why"; return 0; }; fi
+      if [ -n "$scr" ]; then why="$(script_names_why "$p" "$(root_short "$arg" "$root")" "$sfiles" "${cwd:-$root}" "$root" "$sbx")"; [ -z "$why" ] || { echo "$why"; return 0; }; fi
       # awk's print > "file" and sqlite3's database are written too (3.0.21)
       if printf '%s\n' "$arg" | grep -Eq '(^|[^A-Za-z0-9_-])(awk|gawk|nawk)([[:space:]]|$)'; then
         words="$words
@@ -458,11 +465,12 @@ $( { printf '%s\n' "$arg"
        a="$(norm_path "$x" "${cwd:-$root}")"; [ -f "$a" ] && cat "$a"
      done; } | sed -n -E 's#^(\+\+\+|---) (a/|b/)?([^[:space:]]+).*#\3#p' | grep -v '^/dev/null$' | sed "s#^#W ${root%/}/#" )"
       fi
-      cw="${cwd:-$root}"
+      cw="${cwd:-$root}"; cwn=0
       words="$words
 $(glob_targets "$words" "$cw")"
       while IFS= read -r line; do
         k="${line%% *}"; o="${line#* }"
+        case "$k" in S) cwn=$(( cwn + 1 )); cws[cwn]="$cw"; continue ;; E) if [ "$cwn" -gt 0 ]; then cw="${cws[cwn]}"; cwn=$(( cwn - 1 )); fi; continue ;; esac
         o="${o#\"}"; o="${o%\"}"; o="${o#\'}"; o="${o%\'}"
         # shellcheck disable=SC2016  # the words $HOME and ${HOME} as the model wrote them, not expanded
         case "$o" in '$HOME'*) o="$HOME${o#\$HOME}" ;; '${HOME}'*) o="$HOME${o#\$\{HOME\}}" ;; esac
@@ -591,10 +599,12 @@ EOF_GUARD
         while IFS= read -r line || [ -n "$line" ]; do
           case "$line" in ""|"#"*) continue ;; esac
           re="${line%% ## unless *}"; un=""; [ "$re" != "$line" ] && un="${line#* ## unless }"
-          if printf '%s\n%s\n%s\n' "$arg" "$plain" "$expd" | grep -Eq -- "$re" && { [ -z "$un" ] || ! printf '%s\n' "$arg" | grep -Eq -- "$un"; }; then
-            echo "the command matches a rule in rollout/${f#*/rollout/} ($re): never run it here; put it under Ask $OWNER_NAME in the report"
-            return 0
-          fi
+          deny_hit "$arg" "$plain" "$expd" "$re" "$un"; rc=$?
+          case "$rc" in
+            0) echo "the command matches a rule in rollout/${f#*/rollout/} ($re): never run it here; put it under Ask $OWNER_NAME in the report"; return 0 ;;
+            1) ;;
+            *) echo "a rule in rollout/${f#*/rollout/} is no regular expression ($re), so nothing can be checked against it: tell $OWNER_NAME"; return 0 ;;   # (3.0.146: it was left out without a word)
+          esac
         done < "$f"
       done ;;
   esac
@@ -623,8 +633,11 @@ ask_written() {  # ask_written <old text file> <new text file>: what the new tex
 cmd_guard() {  # _guard <project>: the hook (stdin: Claude Code's PreToolUse JSON)
   local p="${1:-}" j tool arg cwd why task pat w rpa rn
   proj_get "$p" 1 > /dev/null 2>&1 || exit 0   # not a project (any more): nothing to guard
-  j="$(mktemp "${TMPDIR:-/tmp}/flarmony-guard.XXXXXX")" || exit 0
-  cat > "$j"
+  # a call that cannot be read is not let through unseen (3.0.146: no temporary file, a full disk)
+  if ! { j="$(mktemp "${TMPDIR:-/tmp}/flarmony-guard.XXXXXX")" && cat > "$j" && [ -s "$j" ]; } 2> /dev/null; then
+    [ -z "$j" ] || rm -f "$j"; log_ev GUARD-BLOCK "project=$p task=- tool=- why=the-call-could-not-be-read"
+    echo "Flarmony guard: blocked. The call could not be read (no temporary file, or the disk is full): nothing is run unchecked." >&2; exit 2
+  fi
   if ! tool="$(guard_field "$j" .tool_name)"; then
     rm -f "$j"; log_ev GUARD-NOPARSER "project=$p"; exit 0   # neither jq nor python3: health shows it
   fi
@@ -636,6 +649,11 @@ cmd_guard() {  # _guard <project>: the hook (stdin: Claude Code's PreToolUse JSO
   esac
   cwd="$(guard_field "$j" .cwd)"
   why="$(guard_decide "$p" "$tool" "$arg" "$cwd")"
+  # a link in the project to a file of it: that file is what is read or written (3.0.146: a link to .env was written through)
+  if [ -z "$why" ] && [ "$tool" != Bash ] && [ -n "$arg" ]; then
+    w="$(proj_path "$p")"; rpa="$(norm_path "$arg" "${cwd:-$w}")"; rn="$(real_path "$rpa")"; pat="$(real_path "$w")"
+    if [ "$rn" != "$rpa" ] && under "$rn" "$pat" && [ "$w${rn#"$pat"}" != "$rpa" ]; then why="$(guard_decide "$p" "$tool" "$w${rn#"$pat"}" "$cwd")"; fi
+  fi
   # Glob's pattern can be a path of its own (3.0.5): "/Users/x/other/**/*.dart" reads there whatever path says
   if [ -z "$why" ] && [ "$tool" = Glob ]; then
     pat="$(guard_field "$j" .tool_input.pattern)"
@@ -651,13 +669,18 @@ cmd_guard() {  # _guard <project>: the hook (stdin: Claude Code's PreToolUse JSO
     rpa=""; [ -n "$arg" ] && rpa="$(inside_real "$(norm_path "$arg" "${cwd:-$(proj_path "$p")}")" "$(proj_path "$p")")"
     # in any letters on a disk that ignores case (3.0.39: an Edit of ask_<owner>.md wrote an answer unchecked)
     rn="$(fold_case "${rpa##*/}")"; [ "$rn" = "$(fold_case "$ASK_FILE")" ] && rn="$ASK_FILE"
+    # the questions' own file, not a test's copy of one (3.0.146)
+    pat="${rpa%/*}"; case "$(fold_case "${pat##*/}")" in .flarmony-reports|.cc-reports|.flarmony) ;; *) [ "$pat" = "$(reports_dir "$p")" ] || rn="" ;; esac
     case "$tool:$rn" in
       "Edit:$ASK_FILE"|"MultiEdit:$ASK_FILE"|"Write:$ASK_FILE")
         guard_texts "$j" new > "$j.new" 2>/dev/null
         { guard_texts "$j" old; [ "$tool" = Write ] && cat "$rpa" 2>/dev/null; } > "$j.old"
         w="$(ask_written "$j.old" "$j.new")"
         # the whole file before and after, for an edit in pieces (3.0.41)
-        if [ -z "$w" ] && [ -f "$rpa" ] && guard_simulate "$j" "$rpa" > "$j.after"; then w="$(ask_written "$rpa" "$j.after")"; fi
+        if [ -z "$w" ] && [ -f "$rpa" ] && guard_simulate "$j" "$rpa" > "$j.after"; then
+          w="$(ask_written "$rpa" "$j.after")"
+          if [ -z "$w" ]; then w="$(ask_erased "$rpa" "$j.after")"; [ -z "$w" ] || why="the edit takes out or changes $w in $ASK_FILE, which waits to be worked through: read the file again and edit only your own part"; w=""; fi
+        fi
         rm -f "$j.after"
         [ -z "$w" ] || why="the edit writes $w into $ASK_FILE: only $OWNER_NAME answers these questions (the Flarmony app or a chat)"
         rm -f "$j.new" "$j.old" ;;

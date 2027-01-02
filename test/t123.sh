@@ -67,7 +67,7 @@ MC() { env FLARMONY_PLATFORM=macos FLARMONY_LAUNCHCTL=true FLARMONY_PKILL=true F
   FLARMONY_APP_RUNS=false FLARMONY_APP_OPEN=true "$CS" "$@"; }   # never the owner's app
 wait23() { local i=0; while [ "$i" -lt 80 ]; do [ -f "$FLARMONY_STATE_DIR/app/current" ] || return 0; sleep 0.25; i=$((i + 1)); done; return 1; }
 MC dispatch > /dev/null 2>&1; wait23
-check "dispatch: not on the release yet"                    0 "APP-UPDATE-FAILED id=[0-9TZ]+-[0-9a-f]+ rc=3 reason=not-on-the-release-yet version=$V23$" cat "$LOGF"
+check "dispatch: not on the release yet"                    0 "APP-UPDATE-FAILED id=[0-9TZ]+-[0-9a-f]+ rc=3 reason=not-on-the-release-yet version=$V23 sha=[0-9a-f]+$" cat "$LOGF"
 check "… status: waiting, again in 30 minutes"              0 "^APP waiting: 3\\.0\\.119, the live release is $V23 .*its app could not be had from the GitHub Release yet; tried again every 30 minutes$" MC app status
 MC dispatch > /dev/null 2>&1; wait23
 ok "… not again at the next dispatch"                       '[ "$(grep -c . "$F23/b.calls")" = 1 ]' "$F23/b.calls"

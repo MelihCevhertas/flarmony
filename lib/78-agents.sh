@@ -96,8 +96,8 @@ codex_readscope_probe() {  # codex_readscope_probe <bin> <version>: does this Co
   # git under it, with no config of the owner's (the second opinion reads its commits so, 3.0.56): said apart
   g=no; o="$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 codex_rsx "$cb" "$d/ws" git --version)"; printf '%s\n' "$o" | grep -q '^git version' && g=ok
   rm -rf "$d"; rm -f "$c"
-  kv_set "$STATE/codex_readscope" version "$v"; kv_set "$STATE/codex_readscope" result "$([ -z "$why" ] && echo ok || echo no)"
-  kv_set "$STATE/codex_readscope" why "${why:--}"; kv_set "$STATE/codex_readscope" at "$(now)"; kv_set "$STATE/codex_readscope" git "$g"
+  # one write (3.0.146: cut off half way, a new version had the last one's "ok")
+  kv_set "$STATE/codex_readscope" version "$v" result "$([ -z "$why" ] && echo ok || echo no)" why "${why:--}" at "$(now)" git "$g"
   if [ -z "$why" ]; then log_ev CODEX-READSCOPE "result=ok version=$(clean "$v") git=$g"
   else log_ev CODEX-READSCOPE "result=no version=$(clean "$v") why=$why"; fi
 }
@@ -126,7 +126,11 @@ codex_write_profile() {  # codex_write_profile <state> <code> <settings> [other 
   done <<EOF_CWG
 ${CWP_GIT:-}
 EOF_CWG
-  for o in "$@"; do [ -n "$o" ] && t="$t, $(codex_tq "$o")=\"deny\""; done
+  local seen="|"   # a folder two projects share is one key (3.0.146: twice, and the whole table was refused)
+  for o in "$@"; do
+    [ -n "$o" ] || continue; case "$seen" in *"|$o|"*) continue ;; esac
+    seen="$seen$o|"; t="$t, $(codex_tq "$o")=\"deny\""
+  done
   printf '%s}' "$t"
 }
 codex_git_dirs() {  # codex_git_dirs <folder> [a folder that must stay closed…]: where its git writes: its own git folder, and the
@@ -206,8 +210,7 @@ codex_writescope_probe() {  # codex_writescope_probe <bin> <version>: does this 
   [ -n "$why" ] || g="$(codex_git_probe "$cb" "$d")"   # said apart: without it a run starts as before, and cannot commit
   rm -rf "$d"
   mkdir -p "$STATE"
-  kv_set "$STATE/codex_writescope" version "$v" git "${g:-no}"; kv_set "$STATE/codex_writescope" result "$([ -z "$why" ] && echo ok || echo no)"
-  kv_set "$STATE/codex_writescope" why "${why:--}"; kv_set "$STATE/codex_writescope" at "$(now)"
+  kv_set "$STATE/codex_writescope" version "$v" git "${g:-no}" result "$([ -z "$why" ] && echo ok || echo no)" why "${why:--}" at "$(now)"
   if [ -z "$why" ]; then log_ev CODEX-WRITESCOPE "result=ok version=$(clean "$v") git=${g:-no}"
   else log_ev CODEX-WRITESCOPE "result=no version=$(clean "$v") why=$why"; fi
 }
@@ -297,14 +300,16 @@ second_prompt() {  # second_prompt <from> <to> <task> <its prompt file> [inline]
   fi
 }
 second_input() {  # second_input <project> <task> <from> <to>: what Claude Code and agy read (git with no config of the owner's)
-  local d f
+  local d f n r="$3..$4"
   d="$(proj_path "$1")"; f="$(reports_dir "$1")/prompt_$2.taken.md"
+  [ "$3" != "$EMPTY_TREE" ] || r="$4"   # the repository's first commits (3.0.146)
   printf '\n=== INPUT ===\n\n## The task prompt\n\n'
   if [ -f "$f" ]; then head -n 400 "$f"; else echo "(not found)"; fi
   printf '\n## Its commits\n\n'
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" log --stat --format='commit %h%n%s%n' "$3..$4" 2>&1 | head -n 300
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" log --stat --format='commit %h%n%s%n' "$r" 2>&1 | head -n 300
   printf '\n## The diff\n\n'
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" diff --no-ext-diff --no-textconv "$3" "$4" 2>&1 | head -n 3000
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$d" diff --no-ext-diff --no-textconv "$3" "$4" 2>&1 | awk '
+    NR <= 3000 { print } END { if (NR > 3000) printf "\n(THE DIFF IS CUT HERE: %d of its %d lines are above. Say so in your first bullet point; do not call the rest fine.)\n", 3000, NR }'
 }
 
 second_risky() {  # second_risky <project> <task>
@@ -318,8 +323,14 @@ second_risky() {  # second_risky <project> <task>
 
 second_tend() {  # dispatch: start one pending second opinion; a running one is left alone
   local p id r a b cur pid cb rd t rs w sm d
-  cur="$STATE/second.current"; pid="$(kv_get "$cur" pid 2>/dev/null)"
-  if is_num "$pid" && kill -0 "$pid" 2>/dev/null && [ ! -f "$(kv_get "$cur" out)" ]; then return 0; fi
+  cur="$STATE/second.current"
+  if run_is_own "$cur" && [ ! -f "$(kv_get "$cur" out)" ]; then
+    awake_over "$cur" "$AUDIT_MAX_MIN" || return 0
+    # one that hangs held every project's (3.0.146)
+    stop_tree "$(kv_get "$cur" pid)" 5; p="$(kv_get "$cur" project)"; id="$(kv_get "$cur" task)"
+    printf 'VERDICT: failed (timeout)\n' > "$(kv_get "$cur" out)"
+    log_ev SECOND-END "project=$p task=$id verdict=failed motor=$(kv_get "$cur" motor)"
+  fi
   d="$(kv_get "$cur" dir 2>/dev/null)"; case "$d" in */flarmony-second.*) rm -rf "$d" ;; esac
   rm -f "$cur"
   halted && return 0; net_held && return 0   # nothing new starts; the opinion stays wanted (3.0.143)
@@ -336,7 +347,9 @@ second_tend() {  # dispatch: start one pending second opinion; a running one is 
         function v(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
         v("project") != p { next }
         $3 == "PROJECT-SET" && v("second") != "" && v("second") != "off" { n = 0; split("", S) }
-        $3 == "SECOND-START" { S[v("task")] = 1 }
+        # begun and never ended (the machine went down): once more (3.0.146: it was never given)
+        $3 == "SECOND-START" { if (++C[v("task")] >= 2) S[v("task")] = 1 }
+        $3 == "SECOND-END" { S[v("task")] = 1 }
         $3 == "TASK-DONE" && v("status") == "done" { D[++n] = v("task") }
         END { for (i = n; i >= 1; i--) if (!(D[i] in S) && !(D[i] in seen)) { seen[D[i]] = 1; print D[i] } }' "$LOG" 2>/dev/null); do
       [ -f "$rd/second_$t.md" ] && continue
@@ -353,11 +366,12 @@ second_tend() {  # dispatch: start one pending second opinion; a running one is 
         rm -rf "$d"; printf 'VERDICT: failed (%s)\n' "${pid:-adapter}" > "$rd/second_$id.md"
         log_ev SECOND-FAILED "project=$p task=$id motor=$sm reason=$(clean "${pid:-adapter}")"; return 0
       fi
-      printf 'pid=%s\nproject=%s\ntask=%s\nout=%s\ndir=%s\nmotor=%s\n' "$pid" "$p" "$id" "$rd/second_$id.md" "$d" "$sm" > "$cur"
+      printf 'pid=%s\nproject=%s\ntask=%s\nout=%s\ndir=%s\nmotor=%s\npst=%s\n' "$pid" "$p" "$id" "$rd/second_$id.md" "$d" "$sm" "$(pid_started "$pid")" > "$cur"
       log_ev SECOND-START "project=$p task=$id motor=$sm"
       return 0
     fi
-    cb="$(codex_bin)" || { log_ev SECOND-FAILED "project=$p task=$id motor=codex reason=codex-not-found"; return 0; }
+    # no Codex here: said once an hour, and another project's tool gets its turn (3.0.146)
+    cb="$(codex_bin)" || { if [ ! -f "$STATE/second.nocodex" ] || [ "$(age "$STATE/second.nocodex")" -ge 3600 ]; then : > "$STATE/second.nocodex"; log_ev SECOND-FAILED "project=$p task=$id motor=codex reason=codex-not-found"; fi; continue; }
     # its project's folder only, git with no config of the owner's (3.0.56); refused rather than the whole disk
     rs="$(codex_read_mode)"
     if [ "${rs%% *}" = profile ] && [ "$(kv_get "$STATE/codex_readscope" git 2>/dev/null)" != ok ]; then rs="legacy no-git"; fi
@@ -375,7 +389,8 @@ second_tend() {  # dispatch: start one pending second opinion; a running one is 
         "$FL_BIN" "$@" --ephemeral -o "$FL_OUT.tmp" "$(cat "$FL_PR")" < /dev/null > /dev/null 2>&1; rc=$?
         if [ -s "$FL_OUT.tmp" ]; then mv "$FL_OUT.tmp" "$FL_OUT"; else printf "VERDICT: failed (codex exit %s)\n" "$rc" > "$FL_OUT"; fi
         "$FL_SELF" _second-ended "$FL_P" "$FL_ID"' > /dev/null 2>&1 < /dev/null &
-    printf 'pid=%s\nproject=%s\ntask=%s\nout=%s\nmotor=codex\n' "$!" "$p" "$id" "$rd/second_$id.md" > "$cur"
+    pid="$!"
+    printf 'pid=%s\nproject=%s\ntask=%s\nout=%s\nmotor=codex\npst=%s\n' "$pid" "$p" "$id" "$rd/second_$id.md" "$(pid_started "$pid")" > "$cur"
     log_ev SECOND-START "project=$p task=$id motor=codex"
     return 0
   done

@@ -206,10 +206,13 @@ held_after() {  # held_after <project>: "<task>|<status>|<ended>" of the last ta
   fi
   [ -n "$lt" ] || return 0
   rv="$(head -n 1 "$rd/REVIEWED" 2>/dev/null | tr -d ' \t\r')"
+  # its tests failed after it ended: looked at since then (3.0.146)
+  if [ "$ls" = gate-failed ]; then ka="$(kv_get "$f" gate_done_at 2> /dev/null)"; is_num "$ka" && is_num "$at" && [ "$ka" -gt "$at" ] && at="$ka"; fi
   # looked at since it ended: a second try under the same id is another end (3.0.143: the first one's look released it)
   if [ "$rv" = "$lt" ]; then ka="$(mtime "$rd/REVIEWED")"; { is_num "$ka" && is_num "$at" && [ "$ka" -lt "$at" ]; } || return 0; fi
   rs="$(task_status "$p" "$lt")"
   status_ok "$ls" && status_ok "$rs" && return 0
+  [ "$ls" != gate-failed ] || rs="$ls"   # not the report's "done" (3.0.146)
   # blocked, incomplete or no report
   printf '%s|%s|%s\n' "$lt" "$(clean "${rs:-$ls}")" "$at"
 }
@@ -245,6 +248,7 @@ EOF_PN
   [ "$(kv_get "$f" state 2>/dev/null)" = working ] && return 0
   run_active "$p" && return 0
   gate_pending "$p" && return 0   # the last task's tests run (or failed) first
+  [ -z "$(kv_get "$f" check_due 2> /dev/null)" ] || return 0   # its commits are not looked through yet (checks_tend, 3.0.146)
   secret_release "$p"; secret_held "$p" && return 0   # a secret in a commit: The owner answers first (QUEUE-HELD reason=secret)
   # blocked, incomplete or no report: the queue waits until the reviewer has looked at it
   hd="$(held_after "$p")"
@@ -471,7 +475,7 @@ cmd_review() {  # review <project>: what the (scheduled) reviewer should do now,
   elif [ "$b" = tight ] && [ "$(proj_prio "$p")" -gt 1 ]; then verdict="PAUSED reason=budget-tight"
   elif [ -n "$replied" ]; then verdict="ANSWERS q=$replied"
   elif [ -n "$msgs" ]; then verdict="MESSAGES m=$msgs"
-  elif [ "$gr" = fail ] && [ "$reviewed" != "$glt" ]; then verdict="GATE-FAILED task=$glt"
+  elif [ "$gr" = fail ] && gate_unseen "$p" "$glt"; then verdict="GATE-FAILED task=$glt"
   elif [ "${cif%%|*}" = fail ] && ! ci_reviewed "$p" "$(kv_get "$(ci_state "$p")" pushed)"; then verdict="CI-FAILED sha=$(printf '%s' "$cif" | cut -d'|' -f2)"
   elif [ -n "$unrev" ]; then verdict="REVIEW tasks=$unrev"
   elif [ "$pf" = writing ]; then verdict="WAIT reason=prompt-being-written"

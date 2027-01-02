@@ -11,7 +11,7 @@ set -u
 if [ -n "${FLARMONY_COVERAGE_DIR:-}" ] && [ "${BASH_VERSINFO[0]}${BASH_VERSINFO[1]}" -ge 41 ] 2>/dev/null; then
   exec 19>> "$FLARMONY_COVERAGE_DIR/trace.$$"; BASH_XTRACEFD=19; PS4='+${BASH_SOURCE:-}:${LINENO}: '; set -x
 fi
-VERSION=3.0.144
+VERSION=3.0.146
 # One locale whoever starts it: none, as the scheduler's own (launchd, cron, systemd) runs always had. A Turkish locale
 # writes 5,45 for 5.45 (the app then reads no number) and leaves "i" out of [a-z] (project folders were then not found by
 # their names). In a UTF-8 locale the Mac's awk, sed, tr and cut end at the first byte that is not UTF-8 (3.0.138: half a
@@ -132,6 +132,7 @@ CODEX_READ_FREE_WEEK=50  # … and this much of its weekly limit: the rest is th
 CODEX_AUDIT_FREE=20      # Codex rates a task (the audit) only while this much of both its limits is free; 0: never asked
 CODEX_LIMIT_SEC=900      # where a project works on Codex: how often Codex is asked what is left of its limits, for the app and the pilot; 0: never (3.0.144)
 AUDIT_TRIES=2            # audits the AI may try on one task before the owner rates it
+AUDIT_MAX_MIN=120        # an AI's audit that goes on longer hangs: it is ended and tried again (AUDIT_TRIES)
 AUDIT_OZET_WAIT_MIN=120  # a fresh pick waits this long for the reviewer's summary for the owner before the AI audits it
 APP_UPDATE=on            # the dispatch rebuilds the owner's Flarmony.app when a release changed it (3.0.35)
 MAC_APP=flutter          # macOS: what Flarmony.app is built from: flutter (desktop/, 3.0.122; the default since 3.0.123, from the GitHub Release) or swift (macapp/)
@@ -155,13 +156,16 @@ policy_load() {  # policy_load <file> [the settings taken from it]
     case " $keys " in *" $k "*) ;; *) continue ;; esac   # only the settings above, never PATH, HOME, STATE…
     case "$v" in
       \"*) v="${v#\"}"; v="${v%%\"*}" ;;
-      *) v="${v%%[[:space:]]*}" ;;
+      *) v="${v%%[[:space:]]*}"; v="${v%\"}" ;;   # a quote left at its end, as the check reads it (3.0.146)
     esac
+    # "08" is eight (3.0.146: bash took it for a number of base 8, and the app read nothing any more)
+    case "$v" in 0[0-9]*) case "$v" in *[!0-9]*) ;; *) v="$((10#$v))" ;; esac ;; esac
     printf -v "$k" '%s' "$v"
   done < "$1"
 }
 POLICY_KEYS="$(sed -n '/^# Policy defaults/,/^# ---- end of the policy defaults/s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "$ROOT/bin/flarmony" | tr '\n' ' ')"
 policy_load "$CONF_DIR/policy.conf"
+case "$GUARD" in off) ;; *) GUARD=on ;; esac   # only "off" turns it off, never a typing mistake (3.0.146)
 policy_load "$STATE/guard/owner.conf" "ASK_LANG DECISIONS_FILE QUOTA"   # what the owner chose in the app (3.0.144, lib/45)
 # there and unreadable: the owner's caps, hours and tools are not known, so no new task starts (3.0.141; tick, doctor)
 policy_unread() { [ -e "$CONF_DIR/policy.conf" ] && { [ ! -f "$CONF_DIR/policy.conf" ] || [ ! -r "$CONF_DIR/policy.conf" ]; }; }
@@ -196,7 +200,7 @@ cmd="${1:-help}"
 # A mounted view (cloud reviewer, bin/flarmony-mnt) may read and write files, but never start or hold anything.
 if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then
   case "$cmd" in
-    run|acquire|refresh|release|dispatch|stop|launchd|tick|task|_run-ended|_gate-ended|_ci-push|resident|project|mode|_session-start|_session-ended|_selftest-run|_preview-ended|_awake|scheduler|init|_audit-ended|_appraise-ended|_app-ended|_fapp-ended|_wsl-hold)
+    run|acquire|refresh|release|dispatch|stop|launchd|tick|task|_run-ended|_gate-ended|_resident-stopped|_ci-push|resident|project|mode|_session-start|_session-ended|_selftest-run|_preview-ended|_awake|scheduler|init|_audit-ended|_appraise-ended|_app-ended|_fapp-ended|_wsl-hold)
       die "'$cmd' is not allowed from a mounted view (use: brief, status, review, asks, progress, events, lock, report, usage, quota, timeline, tasks, digest, lessons, health, pilot, stats, drill status, selftest request|status)" ;;
     selftest) [ "${1:-}" = run ] && die "'selftest run' is not allowed from a mounted view (use: selftest request)" ;;
     sandbox-probe) [ "${1:-}" = _run ] && die "'sandbox-probe _run' is not allowed from a mounted view (use: sandbox-probe request)" ;;
@@ -223,6 +227,7 @@ case "$cmd" in
   dispatch) cmd_dispatch ${1+"$@"} ;;
   stop) cmd_stop ${1+"$@"} ;;
   _run-ended) cmd_run_ended ${1+"$@"} ;;
+  _resident-stopped) cmd_resident_stopped ${1+"$@"} ;;
   _gate-ended) cmd_gate_ended ${1+"$@"} ;;
   _ci-push) cmd_ci_push ${1+"$@"} ;;
   revert) cmd_revert ${1+"$@"} ;;

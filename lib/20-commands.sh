@@ -221,7 +221,7 @@ cmd_task() {
     case "$1" in
       --prio) is_num "${2:-}" || die "bad --prio"; prio="$2"; shift 2 ;;
       # "Done", "done — …" are done, everywhere the same word (3.0.141: "Done" went past the project's test gate)
-      --status) status="$(clean "${2:-}")"; said="$status"; status_ok "$status" && status="done"; shift 2 ;;
+      --status) status="$(clean "${2:-}")"; said="$status"; status_ok "$status" && status="done"; shift 2 || die "--status needs a value" ;;
       *) die "task: unknown option $1" ;;
     esac
   done
@@ -281,7 +281,7 @@ cmd_task() {
       fi
       # its own file first, one writer (this task's end), so the queue's hold stands if the next writes fail (3.0.47)
       mkdir -p "$STATE/tasks" && printf '%s %s %s\n' "$id" "$status" "$n" > "$STATE/tasks/$p.last.tmp.$$" && mv "$STATE/tasks/$p.last.tmp.$$" "$STATE/tasks/$p.last"
-      kv_set "$f" state idle task "" last_activity "$n" session "" last_task "$id" last_status "$status" last_done_at "$n" last_head "$h1" ||
+      kv_set "$f" state idle task "" last_activity "$n" session "" last_task "$id" last_status "$status" last_done_at "$n" last_head "$h1" check_due "$id $h0 $h1 $n" ||
         { echo "NOT-RECORDED: $f could not be written; run flarmony task done $p $id again" >&2; return 1; }
       # the commit the nightly push may send (3.0.60): with a gate, once it passes (gate_record); without, a task done
       [ -z "$(gate_cmd "$p")" ] && status_ok "$status" && ok_head_set "$p" "$h1"
@@ -290,6 +290,7 @@ cmd_task() {
       if [ -z "$sid$TOTAL_BY_RUN" ] && [ ! -f "$(runs_dir "$p")/current" ]; then total_add "$p" task "$s" "$n"; fi
       protected_check "$p" "$id" "$h0" "$h1"
       secret_check "$p" "$id" "$h0" "$h1"
+      kv_set "$f" check_due ""
       echo "DONE task=$id took=$(fmt_dur $(( n - s )))"
       if [ -d "$LOCK" ] && [ "$(field project "$(lock_line)")" = "$p" ]; then
         echo "WARN heavy lock still held by $p: $(lock_line) — release it"
@@ -427,8 +428,8 @@ cmd_resident() {
     [ $# -ge 2 ] || die "resident: $1 needs a value"
     case "$1" in
       --until) until_s="$(parse_dur "${2:-}")" || exit 2; shift 2 ;;
-      --note) note="${2:-}"; shift 2 ;;
-      --stop) stopcmd="${2:-}"; shift 2 ;;
+      --note) note="${2:-}"; shift 2 || die "--note needs a value" ;;
+      --stop) stopcmd="${2:-}"; shift 2 || die "--stop needs a value" ;;
       *) die "resident: unknown option $1" ;;
     esac
   done

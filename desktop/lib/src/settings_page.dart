@@ -103,7 +103,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Dot(m.quotaColor(p.name), size: 9),
               const SizedBox(width: 8),
-              Flexible(child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.text(context)))),
+              Flexible(child: Text(shownName(p.name), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.body, color: Look.text(context)))),
             ]),
           ),
           valueWidget: Seg<String>(

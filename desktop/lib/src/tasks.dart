@@ -511,7 +511,7 @@ class _DiffSheetState extends State<DiffSheet> {
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${widget.project} · ${widget.task}', style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context))),
+              Text('${shownName(widget.project)} · ${widget.task}', style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context))),
               const SizedBox(height: 2),
               Text(widget.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.callout, color: Look.secondary(context))),
             ]),

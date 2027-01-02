@@ -142,5 +142,24 @@ void main() {
     await tester.tap(find.byKey(const Key('lesson-add')));
     await tester.pumpAndSettle();
     expect(cli.calls.where((c) => c.first == 'lessons' && c[1] == 'add').single, ['lessons', 'add', 'gamma', 'run flutter clean first']);
+    String box() => tester.widget<TextField>(find.byKey(const Key('lesson-text'))).controller!.text;
+    expect(box(), '');
+    // one that could not be saved stays, and so does one being written while another page is open (3.0.146)
+    await tester.pump(const Duration(seconds: 6)); // the note of the saved one goes by itself
+    await tester.pumpAndSettle();
+    cli.answers['lessons add'] = const CliResult(2, 'flarmony: the lesson could not be written');
+    await tester.enterText(find.byKey(const Key('lesson-text')), 'never push on a Friday');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('lesson-add')));
+    await tester.pumpAndSettle();
+    expect(box(), 'never push on a Friday');
+    m.notify(''); // an error stays until it is closed
+    await tester.tap(find.byKey(const Key('page-2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('page-3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lessons across projects (9)'));
+    await tester.pumpAndSettle();
+    expect(box(), 'never push on a Friday');
   });
 }

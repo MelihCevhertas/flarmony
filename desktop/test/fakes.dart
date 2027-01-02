@@ -16,11 +16,16 @@ class FakeCli implements Cli {
   /// The answers by the command's first word (and "project new", "project add" by their second); else exit 0, empty.
   final Map<String, CliResult> answers = {};
 
+  /// A command (its first word) that ends only when the test says so.
+  final Map<String, Future<void>> waits = {};
+
   @override
   Future<CliResult> run(List<String> args, {String? input}) async {
     calls.add(args);
     inputs.add(input);
     if (args.first == 'snapshot') return CliResult(snapshotCode, snapshot);
+    final w = waits[args.first];
+    if (w != null) await w;
     if (args.length > 1 && answers.containsKey('${args[0]} ${args[1]}')) return answers['${args[0]} ${args[1]}']!;
     return answers[args.first] ?? const CliResult(0, '');
   }

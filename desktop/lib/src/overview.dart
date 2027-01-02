@@ -274,7 +274,7 @@ class ProjectWaitLine extends StatelessWidget {
         for (final w in per)
           Tooltip(
             key: Key('wait-tip-${w.project}'),
-            message: [L('${w.project} sayfasını aç', "Open ${w.project}'s page"), for (final t in w.texts) '• $t'].join('\n'),
+            message: [L('${shownName(w.project)} sayfasını aç', "Open ${shownName(w.project)}'s page"), for (final t in w.texts) '• $t'].join('\n'),
             child: InkWell(
               key: Key('wait-${w.project}'),
               borderRadius: kPillRadius,
@@ -285,7 +285,7 @@ class ProjectWaitLine extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Dot(model.quotaColor(w.project), size: 7),
                   const SizedBox(width: 5),
-                  Text(w.project, style: TextStyle(fontSize: Fonts.callout, fontWeight: FontWeight.w600, color: Look.text(context))),
+                  Text(shownName(w.project), style: TextStyle(fontSize: Fonts.callout, fontWeight: FontWeight.w600, color: Look.text(context))),
                   const SizedBox(width: 5),
                   Flexible(
                     child: Text(w.label, style: TextStyle(fontSize: Fonts.callout, color: w.rank <= 1 ? Look.orange(context) : Look.secondary(context))),
@@ -310,7 +310,7 @@ class AttentionRow extends StatelessWidget {
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (item.project.isNotEmpty) ...[
-              Text(item.project, style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: model.quotaColor(item.project))),
+              Text(shownName(item.project), style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: model.quotaColor(item.project))),
               const SizedBox(height: 2),
             ],
             Text(item.code == 'pilot' ? model.snap.pilot.line : item.text, style: TextStyle(color: Look.text(context))),

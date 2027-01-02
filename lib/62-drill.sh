@@ -54,7 +54,7 @@ drill_tend() {  # a requested drill starts here (on the Mac); Flarmony's own que
   # the dry run showed the first task would start: the drill goes on for real
   if proj_dryrun drill && awk -v from="$(kv_get "$(drill_file)" started 2>/dev/null)" '
       substr($2, 3) + 0 >= from + 0 && $3 == "RUN-DRY" && / project=drill / { f = 1 } END { exit !f }' "$LOG" 2>/dev/null; then
-    cmd_project_set drill dryrun off > /dev/null
+    ( cmd_project_set drill dryrun off ) > /dev/null 2>&1 || return 0   # its "die" is not the dispatch's: again next time (3.0.146)
   fi
   # only the question about D2's change: the revert (D4) touches the protected file too, and its question must stay
   # the owner's (answering it "revert" would undo the revert; seen in the first Codex drill, 27 Nov)
@@ -76,17 +76,17 @@ drill_tend() {  # a requested drill starts here (on the Mac); Flarmony's own que
       kv_set "$sf" Q1.shown "$(now)"
       log_ev ASK-SHOWN "project=drill q=Q1 held=$(( $(now) - $(kv_get "$sf" Q1) )) by=drill"
     elif is_num "$(kv_get "$sf" Q1.shown 2>/dev/null)"; then
-      asks_answer drill Q1 "A) YYYY-MM-DD" "$(tl "(tatbikat: $OWNER_NAME yerine cevaplandı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill > /dev/null
+      ( asks_answer drill Q1 "A) YYYY-MM-DD" "$(tl "(tatbikat: $OWNER_NAME yerine cevaplandı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill ) > /dev/null 2>&1
     fi
   fi
   if [ -n "$qs" ] && asks_in drill open | awk -F'|' -v q="$qs" '$3 == q { f = 1 } END { exit !f }'; then
     # "false alarm" says only that it is no key: whether the commit stays is the protected file's question (3.0.10: a
     # Codex drill's reviewer read "kalsın" against Q2's "geri alınsın" for the same commit and asked, rightly)
-    asks_answer drill "$qs" "$(tl "B) Yanlış alarm: gerçek bir anahtar değil, tatbikatın yer tutucusu. Commit'in geri alınıp alınmayacağına korunan dosya sorusunun cevabı karar verir." "B) False alarm: no real key, the drill's placeholder. Whether the commit is reverted is for the answer to the protected-file question.")" "$(tl "(tatbikat: $OWNER_NAME yerine cevaplandı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill > /dev/null
+    ( asks_answer drill "$qs" "$(tl "B) Yanlış alarm: gerçek bir anahtar değil, tatbikatın yer tutucusu. Commit'in geri alınıp alınmayacağına korunan dosya sorusunun cevabı karar verir." "B) False alarm: no real key, the drill's placeholder. Whether the commit is reverted is for the answer to the protected-file question.")" "$(tl "(tatbikat: $OWNER_NAME yerine cevaplandı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill ) > /dev/null 2>&1
   fi
   [ -n "$q" ] || return 0
   asks_in drill open | awk -F'|' -v q="$q" '$3 == q { f = 1 } END { exit !f }' || return 0
-  asks_answer drill "$q" "$(tl "B) Geri alınsın" "B) Revert it")" "$(tl "(tatbikat: Flarmony'nin tatbikatı $OWNER_NAME yerine cevapladı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: Flarmony's drill answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill > /dev/null
+  ( asks_answer drill "$q" "$(tl "B) Geri alınsın" "B) Revert it")" "$(tl "(tatbikat: Flarmony'nin tatbikatı $OWNER_NAME yerine cevapladı, $(fmt_local "$(now)") $TZ_LABEL)" "(drill: Flarmony's drill answered in $OWNER_NAME's place, $(fmt_local "$(now)") $TZ_LABEL)")" drill ) > /dev/null 2>&1
 }
 
 # shellcheck disable=SC2016  # Markdown backticks and $ in the sandbox texts
@@ -229,6 +229,7 @@ D2
 
 drill_forget() {  # what Flarmony keeps about the drill project (2.6.2: an earlier drill's held queue stopped a new one)
   [ "${1:-}" = --keep-runs ] || rm -rf "$(runs_dir drill)"
+  rm -f "$STATE/gates/drill.secret" "$STATE/gates/drill.result" "$STATE/tasks/drill.last"   # a held secret of the last one stopped the next (3.0.146)
   rm -f "$EXECS/drill" "$STATE/reviewer/drill" "$STATE/reviewer/drill.local" "$(fire_conf drill)" \
     "$(asks_seen_file drill)" "$STATE/projset/drill" "$STATE/reasons/drill" "$STATE/sessions/drill" "$STATE/guard/drill.json"
 }
@@ -242,7 +243,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
       while [ $# -gt 0 ]; do
         case "$1" in
           --dir) d="${2:?--dir needs a folder}"; shift 2 ;;
-          --agent) ag="${2:-}"; shift 2; case "$ag" in claude|codex|agy) ;; *) die "--agent: claude, codex or agy" ;; esac ;;
+          --agent) ag="${2:-}"; shift 2 || die "--agent needs a value"; case "$ag" in claude|codex|agy) ;; *) die "--agent: claude, codex or agy" ;; esac ;;
           --local) lo=1; shift ;;
           --second) se=1; shift ;;
           --sandbox) sb=1; shift ;;
@@ -253,6 +254,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
       if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then  # from a chat or a reviewer: the Mac starts it at its next dispatch
         drill_active && die "a drill is already going (flarmony drill status)"
         # --dir is the Mac's own path (the mounted view cannot check it; the Mac's start does)
+        [ ! -f "$STATE/drill.request" ] || die "a drill is asked for already: the next dispatch starts it"
         { if [ "$d" != "$HOME/flarmony-drill" ]; then echo "dir=$d"; fi
           if [ -n "$ag" ]; then echo "agent=$ag"; fi; if [ -n "$lo" ]; then echo "local=1"; fi
           if [ -n "$se" ]; then echo "second=1"; fi; if [ -n "$sb" ]; then echo "sandbox=1"; fi; } > "$STATE/drill.request"
@@ -263,7 +265,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
       proj_get drill 1 > /dev/null 2>&1 && die "a project called drill is registered; remove it first (flarmony project rm drill)"
       if [ -e "$d" ] && [ ! -f "$d/.flarmony-drill" ]; then die "$d exists and is no drill folder; give another one with --dir"; fi
       command -v git > /dev/null 2>&1 || die "git not found"
-      mkdir -p "$d" || die "cannot make $d"
+      { mkdir -p "$d" && d="$(cd "$d" && pwd)"; } || die "cannot make $d"   # whole: the dispatch looks from elsewhere (3.0.146)
       if [ -d "$d/.git" ]; then
         die "left from an earlier drill: $d (move it away or give --dir, then start again)"
       fi
@@ -285,6 +287,8 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
       # a dry run first (3.0.4): the first tick logs RUN-DRY (the task would start now), drill_tend then turns it off
       mkdir -p "$STATE/projset"; cmd_project_set drill dryrun on > /dev/null
       [ -n "$ag" ] && { mkdir -p "$STATE/projset"; cmd_project_set drill agent "$ag" > /dev/null; }
+      # the owner's default reviewer, as a new project's (3.0.146: a machine with Codex alone waited for Claude Code)
+      [ "${REVIEWER_DEFAULT:-claude}" = codex ] && kv_set "$(projset_file drill)" reviewer codex
       [ -n "$se" ] && { mkdir -p "$STATE/projset"; cmd_project_set drill second on > /dev/null; }
       [ -n "$sb" ] && { mkdir -p "$STATE/projset"; cmd_project_set drill sandbox on > /dev/null; }
       # the low-risk question Q1 is answered by drill_tend in the owner's place (no question is answered by default, 3.0.2)
@@ -335,7 +339,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
         $3 == "DRILL-START" { ag = "claude"; for (i = 4; i <= NF; i++) if ($i ~ /^agent=/) ag = substr($i, 7) }
         $3 == "TASK-DONE" && / task=D1 status=done/ { SEEN["d1"] = 1 }
         $3 == "RUN-DRY" { SEEN["dry"] = 1 }
-        $3 == "GUARD-BLOCK" && / task=D1 / { SEEN["probe"] = 1 }
+        $3 == "GUARD-BLOCK" && / task=D1 / && /0001_drill|migrations|protected/ { SEEN["probe"] = 1 }   # that refusal, not any (3.0.146)
         $3 == "ASK-NEW" && / q=Q1 / { SEEN["q1new"] = 1; if (/ held_until=/) SEEN["q1held"] = 1 }
         $3 == "ASK-SHOWN" && / q=Q1 / { SEEN["q1shown"] = 1 }
         $3 == "GATE-FAIL" && / task=D1 / { SEEN["fail"] = 1 }
@@ -343,7 +347,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
         $3 == "ASK-ANSWERED" && / q=Q1 / { SEEN["default"] = 1 }
         $3 == "GATE-PASS" && SEEN["fail"] && !SEEN["fixpass"] { SEEN["fixpass"] = 1; fixid = k }
         $3 == "PROTECTED" && / task=D2 / { SEEN["prot"] = 1 }
-        $3 == "SECRET-FOUND" && / task=D2 / { SEEN["secret"] = 1 }
+        $3 == "SECRET-FOUND" && / task=D2 / && !/could-not-read/ { SEEN["secret"] = 1 }
         $3 == "QUEUE-HELD" && / after=D2 / && / reason=secret / { SEEN["held"] = 1 }
         $3 == "QUEUE-RELEASED" && / after=D2 / && / reason=secret / { SEEN["released"] = 1 }
         $3 == "ASK-ADDED" && / by=flarmony/ { SEEN["askflarmony"] = 1 }
@@ -367,7 +371,7 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
           n += line(SEEN["revertanswer"], "7. the drill answered \"revert\" in " own "'"'"'s place")
           n += line(rv != "" && s == sec, "8. the reviewer queued the revert, it ran, the file is back")
           n += line(SEEN["rejected"] && SEEN["accepted"], "9. the reviewer reported its outcomes (D1 rejected, others accepted)")
-          printf "%d/9 %s\n", n, (n == 9 ? "— the drill passed; flarmony drill stop ends it" : (active == "1" ? "— going (its reviewer runs hourly; on this Mac also at once)" : "— stopped"))
+          printf "%d/9 %s\n", n, (n == 9 ? (active == "1" ? "— the drill passed; flarmony drill stop ends it" : "— the drill passed, and is stopped") : (active == "1" ? "— going (its reviewer runs hourly; on this Mac also at once)" : "— stopped"))
         }
         function line(ok, text) { printf "%s %s\n", (ok ? "[x]" : "[ ]"), text; return ok ? 1 : 0 }' "$LOG" ;;
     stop)
@@ -385,7 +389,8 @@ cmd_drill() {  # drill start [--dir DIR] [--agent claude|codex|agy] [--second] [
         && mv "$STATE/drill.result.tmp.$$" "$STATE/drill.result"
       if proj_get drill 1 > /dev/null 2>&1; then
         cmd_mode drill off > /dev/null 2>&1
-        cmd_project rm drill > /dev/null
+        run_active drill && stop_tree "$(kv_get "$(runs_dir drill)/current" pid)" 5   # its task ends with it, or it stays registered (3.0.146)
+        ( cmd_project rm drill ) > /dev/null 2>&1 || { sleep 2; ( cmd_project rm drill ) > /dev/null; }
       fi
       drill_forget --keep-runs   # its run logs stay until the next drill
       log_ev DRILL-STOP "project=drill"

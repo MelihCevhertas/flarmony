@@ -132,7 +132,7 @@ class _ProjectPageState extends State<ProjectPage> {
             Expanded(
               child: Row(children: [
                 Flexible(
-                  child: Text(name,
+                  child: Text(shownName(name),
                       maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.title2, fontWeight: FontWeight.w700, color: Look.text(context))),
                 ),
                 const SizedBox(width: 10),
@@ -425,7 +425,7 @@ class _ProjectPageState extends State<ProjectPage> {
           "The reviewer writes a task that reverts this task's commits (${t.from}..${t.to}) with git revert; history is not deleted. If later work depends on them, it asks you first."),
       yes: L("Reviewer'dan geri almasını iste", 'Ask the reviewer to revert it'),
     );
-    if (ok) await model.revert(name, t.task);
+    if (ok) await model.revert(name, t.task, from: t.from, to: t.to);
   }
 
   // ---- Sorular
@@ -438,7 +438,7 @@ class _ProjectPageState extends State<ProjectPage> {
     final replied = list.where((a) => a.state == 'replied').toList();
     final head = TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context));
     final parts = <Widget>[
-      if (open.isEmpty) Text(L('$name projesinde açık soru yok.', 'No open question in $name.'), style: TextStyle(color: Look.secondary(context))),
+      if (open.isEmpty) Text(L('${shownName(name)} projesinde açık soru yok.', 'No open question in ${shownName(name)}.'), style: TextStyle(color: Look.secondary(context))),
       for (final a in open) AskCard(key: ValueKey('ask-${a.id}'), model: model, ask: a),
       if (held.isNotEmpty) ...[
         Padding(
@@ -548,7 +548,7 @@ class _ProjectPageState extends State<ProjectPage> {
     final ok = await _ask(
       context,
       key: 'remove-confirm',
-      title: L("$name Flarmony'den kaldırılsın mı?", 'Remove $name from Flarmony?'),
+      title: L("${shownName(name)} Flarmony'den kaldırılsın mı?", 'Remove ${shownName(name)} from Flarmony?'),
       message: L("Yalnız Flarmony'nin proje listesinden çıkar; proje klasörüne ve kurulum dosyalarına dokunulmaz.",
           "It only leaves Flarmony's project list; the project folder and the setup files are not touched."),
       yes: L('Kaldır', 'Remove'),

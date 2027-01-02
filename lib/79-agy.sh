@@ -50,6 +50,7 @@ cmd_agy_probe() {  # _agy-probe [--again]: one line, "ok <version> hook=… deny
   elif [ "$hook" = no ] && [ "$deny" = yes ]; then why="no-tool-call (rc $rc)"
   elif [ "$hook" = no ]; then why="hook-not-run"
   elif [ "$deny" = no ]; then why="deny-ignored"
+  elif [ "$envp" = no ]; then why="hook-has-no-environment"   # the guard would not know its run (3.0.146)
   fi
   mkdir -p "$STATE/agy_probe.d"
   cp "$d/out.txt" "$STATE/agy_probe.d/out.txt" 2> /dev/null
@@ -58,7 +59,7 @@ cmd_agy_probe() {  # _agy-probe [--again]: one line, "ok <version> hook=… deny
   if [ -z "$why" ]; then t="ok $v hook=$hook deny=$deny env=$envp took=$(( $(now) - t0 ))s"; else t="no $why ($v; hook=$hook deny=$deny env=$envp)"; fi
   mkdir -p "$STATE"
   # kept for this version only when it says something about agy itself: not logged in, or no call made, asks again
-  case "$why" in not-logged-in|no-tool-call*) rm -f "$f" ;; *) kv_set "$f" version "$v"; kv_set "$f" at "$(now)"; kv_set "$f" line "$t" ;; esac
+  case "$why" in not-logged-in|no-tool-call*) rm -f "$f" ;; *) kv_set "$f" version "$v" at "$(now)" line "$t" ;; esac
   # its login as far as Flarmony can tell (agy has no command that says it, 3.0.91): out when it said so, in when it ran
   case "$why" in not-logged-in) agy_auth_set out ;; no-tool-call*) ;; *) agy_auth_set in ;; esac
   log_ev AGY-PROBE "version=$(clean "$v") hook=$hook deny=$deny env=$envp${why:+ why=$(clean "${why%% *}")}"
@@ -134,6 +135,12 @@ agy_state() {  # ready (found, its guard proven) | unproven (found, no passed pr
   # view and with MOTOR_CACHED=1 (the snapshot an app reads every few seconds) from what was kept: no agy is started
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ] || [ "${MOTOR_CACHED:-}" = 1 ]; then
     [ -f "$STATE/agy_bin" ] || [ -x "${FLARMONY_AGY:-/nonexistent}" ] || { echo none; return 0; }
+    # gone, or put in anew since its probe (3.0.146: after an update it was shown as proven while its runs were refused)
+    if [ -z "${FLARMONY_MOUNT_ROOT:-}" ]; then
+      local b; b="${FLARMONY_AGY:-$(head -n 1 "$STATE/agy_bin" 2> /dev/null)}"
+      [ -x "$b" ] || { echo none; return 0; }
+      [ "$(mtime "$b")" -le "$(kv_get "$STATE/agy_probe" at 2> /dev/null || echo 0)" ] 2> /dev/null || { echo unproven; return 0; }
+    fi
     case "$(kv_get "$STATE/agy_probe" line 2> /dev/null)" in "ok "*) echo ready ;; *) echo unproven ;; esac
     return 0
   fi
@@ -166,13 +173,10 @@ agy_ws() {  # agy_ws <project>: the folder its runs start in, with the guard's h
 agy_tree() {  # agy_tree <project>: a fingerprint of its folder as git sees it (HEAD, what changed and how, each file
   # not in git), or - outside git. Its reports folder is left out: Flarmony and the reviewer write there meanwhile.
   local d h x
-  d="$(proj_path "$1")"; x=":(exclude)$(rep_name "$1")"
+  d="$(proj_path "$1")"
   h="$(git -C "$d" rev-parse HEAD 2> /dev/null)" || { echo -; return 0; }
-  { echo "$h"
-    git -C "$d" status --porcelain -uall -- . "$x" 2> /dev/null
-    git -C "$d" diff HEAD -- . "$x" 2> /dev/null
-    git -C "$d" ls-files -o --exclude-standard -- . "$x" 2> /dev/null | while IFS= read -r f; do cksum "$d/$f" 2> /dev/null; done
-  } | cksum | tr -d ' \t'
+  x="$(task_tree "$d" "$(reports_dir "$1")")"; [ -n "$x" ] || { echo -; return 0; }   # as a limit's own check (3.0.146: a file with a Turkish name was not read)
+  printf '%s %s\n' "$h" "$x" | cksum | tr -d ' \t'
 }
 
 launch_agy() {  # launch_agy <project>: `agy -p` on the project's next prompt, in the background, the guard in its hook
@@ -320,7 +324,9 @@ EOF_AGY_VALS
   fi
   # a question written into ASK_<OWNER>.md: as it was before, so the call after it can see what it wrote (_agy-after)
   if [ -n "$ask" ] && [ -n "${FLARMONY_AGY_RUN:-}" ]; then
-    cp "$(reports_dir "$p")/$ASK_FILE" "$FLARMONY_AGY_RUN.ask" 2> /dev/null || : > "$FLARMONY_AGY_RUN.ask"
+    # an empty copy means there was none (3.0.146: a copy that failed looked the same, and the file was removed)
+    if [ -f "$(reports_dir "$p")/$ASK_FILE" ]; then cp "$(reports_dir "$p")/$ASK_FILE" "$FLARMONY_AGY_RUN.ask" 2> /dev/null || { rm -f "$FLARMONY_AGY_RUN.ask"; echo "$ASK_FILE could not be copied first"; return 0; }
+    else : > "$FLARMONY_AGY_RUN.ask"; fi
   fi
   return 0
 }
@@ -359,8 +365,9 @@ cmd_agy_after() {  # _agy-after <project>: agy's PostToolUse hook. A call that w
   if [ -n "$b" ] && [ -f "$b" ]; then
     f="$(reports_dir "$p")/$ASK_FILE"
     w="$(ask_written "$b" "$f" 2> /dev/null)"
+    if [ -z "$w" ] && [ -s "$b" ]; then w="$(ask_erased "$b" "$f" 2> /dev/null)"; fi   # nor takes one away (3.0.146)
     if [ -n "$w" ]; then
-      if [ -s "$b" ]; then cp "$b" "$f"; else rm -f "$f"; fi
+      if [ -s "$b" ]; then put_whole "$f" < "$b" || { log_ev STATE-WRITE-FAILED "file=$(clean "$f") key=ask project=$p pending=0 reason=restore"; exit 0; }; else rm -f "$f"; fi   # whole, and the copy stays when it fails (3.0.146)
       task="$(kv_get "$EXECS/$p" task 2>/dev/null)"
       log_ev GUARD-BLOCK "project=$p task=${task:--} tool=after motor=agy why=$(clean "the call wrote $w into $ASK_FILE, undone: only $OWNER_NAME answers these questions")"
     fi
@@ -388,8 +395,7 @@ agy_quota_hold() {  # agy_quota_hold <project>: 0 when agy's weekly limit is use
   p="${q%% *}"; e="${q#* }"
   [ "$p" -le 0 ] || return 1
   if ! is_num "$e" || [ "$e" -le "$(now)" ] || [ "$e" -gt $(( $(now) + 8 * 86400 )) ]; then e=$(( $(now) + USAGE_HOLD_MIN * 60 )); fi
-  mkdir -p "$STATE"
-  printf 'until=%s\nsince=%s\nproject=%s\nmessage=%s\n' "$e" "$(now)" "$1" "agy: no weekly limit left" > "$(motor_hold_file agy)"
+  hold_put "$(motor_hold_file agy)" "$e" "$(now)" "$1" "agy: no weekly limit left" || return 1
   log_ev USAGE-LIMIT "project=$1 until=$e motor=agy"
   return 0
 }

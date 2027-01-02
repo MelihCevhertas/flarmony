@@ -3,10 +3,10 @@
 // records.dart (no source file over 700 lines), which exports them.
 import 'records.dart';
 
-/// A registered project (`flarmony project list`: "P|name|prio|path|reports|emulator|simulator|ports|note|session").
+/// A registered project (`flarmony project list`: "P|name|prio|path|reports|emulator|simulator|ports|note|session|title").
 class ProjectItem {
   const ProjectItem({required this.name, this.prio = '2', this.path = '', this.reports = '.flarmony-reports', this.emulator = '',
-      this.simulator = '', this.ports = '', this.note = '', this.session = ''});
+      this.simulator = '', this.ports = '', this.note = '', this.session = '', this.title = ''});
   final String name;
   final String prio;
   final String path;
@@ -16,6 +16,9 @@ class ProjectItem {
   final String ports;
   final String note;
   final String session;
+
+  /// Its name as its owner wrote it (3.0.145), empty when that is [name] itself.
+  final String title;
 
   bool get sessionRunning => session.startsWith('running');
 
@@ -32,9 +35,24 @@ class ProjectItem {
               ports: at(f, 7),
               note: at(f, 8),
               session: at(f, 9),
+              title: at(f, 10),
             ),
       ];
 }
+
+/// What a project is called on the screen (3.0.145, the owner 2 Jan 2027: "show its name as it was written"): "Top Çizimi",
+/// kept by flarmony beside its id "top_cizimi". Commands, files, logs and the widgets' keys go by the id.
+class ProjectNames {
+  static Map<String, String> titles = const {};
+
+  /// The projects as just read: their names are the screen's from now on.
+  static List<ProjectItem> keep(List<ProjectItem> list) {
+    titles = {for (final p in list) if (p.title.isNotEmpty) p.name: p.title};
+    return list;
+  }
+}
+
+String shownName(String id) => ProjectNames.titles[id] ?? id;
 
 /// A project's newest task report (`flarmony progress <p> <n>`: "T|file|title|status|age", "L|line").
 class ProgressInfo {

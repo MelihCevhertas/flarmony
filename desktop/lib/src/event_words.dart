@@ -183,8 +183,13 @@ class HumanEvent {
       case 'RUN-OVERDUE':
         return ('timer', L('çalışma ${fmtDur(int.tryParse(v('took')))} sürdü; durduruldu', 'the run took ${fmtDur(int.tryParse(v('took')))}; stopped'), Tone.warn);
       case 'RUN-STOP':
+        if (v('what') == 'reviewer') return ('stop.circle', L('reviewer çalışması durduruldu', "the reviewer's turn was stopped"), Tone.off);
         return ('stop.circle', L('çalışma durduruldu', 'run stopped'), Tone.off);
       case 'RESIDENT-STOP':
+        if (v('rc').isNotEmpty) {
+          // 3.0.146: its stop command failed; tried again every 10 minutes
+          return ('exclamationmark.triangle', L('süresi geçen ${v('what')} kapatılamadı (kod ${v('rc')}); yeniden denenecek', '${v('what')} could not be closed after its time (code ${v('rc')}); it is tried again'), Tone.warn);
+        }
         return ('stop.circle', L('süresi geçen ${v('what')} kapatıldı', '${v('what')} closed after its time'), Tone.warn);
       case 'SECTION-UPDATED':
         return ('doc.badge.gearshape', L("Flarmony kurallarını CLAUDE.md'de güncelledi", 'Flarmony updated its rules in CLAUDE.md'), Tone.off);
@@ -260,6 +265,10 @@ class HumanEvent {
         return ('person.2', L('${v('task')} için $secondBy ikinci görüş veriyor', '$secondBy gives a second opinion on ${v('task')}'), Tone.calm);
       case 'SECOND-END':
         final ok = v('verdict') == 'ok';
+        if (v('verdict') == 'failed' || v('verdict') == 'unclear') {
+          // 3.0.146: no opinion is no concern
+          return ('person.2.slash', L('${v('task')} için ikinci görüş alınamadı ($secondBy)', 'Could not get the second opinion on ${v('task')} ($secondBy)'), Tone.warn);
+        }
         return (
           ok ? 'person.2.fill' : 'person.2.badge.gearshape',
           ok
@@ -555,7 +564,7 @@ class HumanEvent {
         // 3.0.57: the release's own check of the work it found running and of the app; 3.0.64: and how the tasks of those
         // runs ended (tasks=<id>:<status>,…; none before 3.0.64)
         final notDone = int.tryParse(v('tasks_not_done')) ?? 0;
-        final fine = v('ended_failed') == '0' && v('still_running') == '0' && v('app') != 'no' && notDone == 0;
+        final fine = v('ended_failed') == '0' && v('still_running') == '0' && (v('app') == 'yes' || v('app') == '-' || v('app') == '') && notDone == 0;
         final tasks = notDone > 0 ? L('; $notDone görev bitmedi (${v('tasks')})', '; $notDone tasks did not finish (${v('tasks')})') : '';
         return (
           fine ? 'checkmark.seal' : 'exclamationmark.triangle',

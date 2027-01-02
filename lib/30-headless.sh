@@ -48,11 +48,18 @@ run_active() {  # a headless run of $1 is going (its wrapper writes runs/<p>/cur
 }
 
 pid_started() { ps -o lstart= -p "$1" 2> /dev/null | tr -s ' ' | sed 's/^ //; s/ $//'; }   # when a process started: a process id is given again
+pid_is() {  # pid_is <pid> <its start time, or nothing from an older record>: that process goes, and is the one meant
+  is_num "$1" && kill -0 "$1" 2> /dev/null && { [ -z "$2" ] || [ "$(pid_started "$1")" = "$2" ]; }
+}
 run_is_own() {  # run_is_own <runs/<p>/current>: the process it names goes, and is the one it named (3.0.143: after a restart of
   # the machine the number can be another program's, which was then stopped as "overdue"). A record without the time: as before
-  local pid pst; pid="$(kv_get "$1" pid 2> /dev/null)"; pst="$(kv_get "$1" pst 2> /dev/null)"
-  is_num "$pid" && kill -0 "$pid" 2> /dev/null || return 1
-  [ -z "$pst" ] || [ "$(pid_started "$pid")" = "$pst" ]
+  pid_is "$(kv_get "$1" pid 2> /dev/null)" "$(kv_get "$1" pst 2> /dev/null)"
+}
+
+awake_over() {  # awake_over <record> <minutes>: written longer ago than that, the time this machine slept not counted
+  # (3.0.146: a build that had a few minutes of work was stopped as too long after a night's sleep)
+  local a s n; n="$(now)"; a="$(age "$1")"; is_num "$a" || return 1
+  asleep_since_v s $(( n - a )) "$n"; [ $(( a - s )) -gt $(( $2 * 60 )) ]
 }
 
 claude_bin() {
@@ -581,7 +588,7 @@ cmd_dispatch() {  # dispatch [--now <project>]: start headless runs where a prom
     codex_limit_tend > /dev/null 2>&1 || true   # Codex's, where it works here (CODEX_LIMIT_SEC)
     access_tend $app
     halt_tend; gone_tend; pilot_tend; totals_tend; shares_tend; health_tend; resident_tend
-    for p in $(proj_names); do bg_refused "$p" && continue; lost_tend "$p"; overdue_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
+    for p in $(proj_names); do bg_refused "$p" && continue; lost_tend "$p"; overdue_tend "$p"; checks_tend "$p"; gate_tend "$p"; ci_tend "$p"; asks_tend_locked "$p"; section_tend "$p"; done
     drill_tend; selftest_tend; backup_tend; second_tend; preview_tend; attention_tend; reasons_backfill; reasons_backfill_tasks; ranges_backfill; status_backfill; perms_tend; audit_tend; asks_pending_tend; app_tend; fapp_tend; deploy_verify_tend; appraise_tend; probe_tend
   fi
   if [ -n "$only" ]; then

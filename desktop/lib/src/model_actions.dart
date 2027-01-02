@@ -19,31 +19,31 @@ String haltLeft(String out) => RegExp(r'not stopped yet, [^:]*: (.*) \(flarmony 
   final hits = [for (final f in records(out)) if (const ['FIRED', 'PENDING', 'NOT-SET', 'FIRE-FAILED'].contains(at(f, 0))) f];
   if (hits.isEmpty) {
     final t = out.trim().replaceAll('flarmony: ', '');
-    return (t.isEmpty ? L('$name: reviewer başlatılamadı.', '$name: the reviewer could not be started.') : t, true);
+    return (t.isEmpty ? L('${shownName(name)}: reviewer başlatılamadı.', '${shownName(name)}: the reviewer could not be started.') : t, true);
   }
   final v = at(hits.first, 1);
   switch (at(hits.first, 0)) {
     case 'FIRED':
       return v == 'local-next'
           ? (
-              L('$name: reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca ilk kontrolde başlar.',
-                  '$name: the reviewer could not start now (a limit, the network or a halt); it starts at the first check after that clears.'),
+              L('${shownName(name)}: reviewer şu an başlatılamadı (limit, ağ ya da durdurma); engel kalkınca ilk kontrolde başlar.',
+                  '${shownName(name)}: the reviewer could not start now (a limit, the network or a halt); it starts at the first check after that clears.'),
               false
             )
-          : (L('$name: reviewer şimdi başladı.', '$name: the reviewer started now.'), false);
+          : (L('${shownName(name)}: reviewer şimdi başladı.', '${shownName(name)}: the reviewer started now.'), false);
     case 'PENDING':
       return (
-        v == 'busy' ? L('$name: reviewer şu an çalışıyor.', '$name: the reviewer is running now.') : L('$name: reviewer az önce başlatıldı.', '$name: the reviewer was just started.'),
+        v == 'busy' ? L('${shownName(name)}: reviewer şu an çalışıyor.', '${shownName(name)}: the reviewer is running now.') : L('${shownName(name)}: reviewer az önce başlatıldı.', '${shownName(name)}: the reviewer was just started.'),
         false
       );
     case 'NOT-SET':
       return (
-        L("$name: reviewer'ı Claude'un bulutunda ve anında başlatma kurulu değil; sıradaki saatinde çalışır.",
-            "$name: its reviewer runs in Claude's cloud and instant start is not set up; it runs at its next hour."),
+        L("${shownName(name)}: reviewer'ı Claude'un bulutunda ve anında başlatma kurulu değil; sıradaki saatinde çalışır.",
+            "${shownName(name)}: its reviewer runs in Claude's cloud and instant start is not set up; it runs at its next hour."),
         false
       );
     default:
-      return (L('$name: reviewer başlatılamadı (HTTP $v).', '$name: the reviewer could not be started (HTTP $v).'), true);
+      return (L('${shownName(name)}: reviewer başlatılamadı (HTTP $v).', '${shownName(name)}: the reviewer could not be started (HTTP $v).'), true);
   }
 }
 
@@ -91,8 +91,8 @@ extension ModelActions on Model {
     if (working == 0 && queued == 0) {
       final fresh = projects.map((p) => p.name).where((n) => snap.unready.contains(n) && const {'settingup', 'reviewing'}.contains(snap.state(n).code)).toList();
       if (fresh.isNotEmpty) {
-        return L("${fresh.join(', ')} kuruluyor; soruları birkaç dakika içinde Sorular sayfasına gelir.",
-            '${fresh.join(', ')} is being set up; its questions come to the Questions page in a few minutes.');
+        return L("${fresh.map(shownName).join(', ')} kuruluyor; soruları birkaç dakika içinde Sorular sayfasına gelir.",
+            '${fresh.map(shownName).join(', ')} is being set up; its questions come to the Questions page in a few minutes.');
       }
       return L("Şu an çalışan görev yok; reviewer'lar yeni iş verince başlar.", 'No task running now; tasks start when the reviewers give new work.');
     }
@@ -136,7 +136,7 @@ extension ModelActions on Model {
     for (final sh in shares) {
       final v = sh.pct;
       if (v != null && v >= 0.3) {
-        out.add((sh.project, quotaColor(sh.project), v, sh.project == '_mac' ? L("Mac'te diğer", 'Other on the Mac') : sh.project));
+        out.add((sh.project, quotaColor(sh.project), v, sh.project == '_mac' ? L("Mac'te diğer", 'Other on the Mac') : shownName(sh.project)));
       }
     }
     final o = q.other[key];
@@ -205,11 +205,13 @@ extension ModelActions on Model {
 
   /// The owner's answer, sent only by Send: `flarmony asks answer <project> <Qn> <text>`, on one line. `was`: the
   /// question's state on the card; answered elsewhere meanwhile, it is not written over (a Flarmony before 3.0.143 does
-  /// not know the word).
-  Future<bool> answer(String project, String qid, String text, {String was = ''}) async {
+  /// not know the word). `over`: the answer the card shows, when one is changed (3.0.146): another one that came
+  /// meanwhile, from a chat, stays.
+  Future<bool> answer(String project, String qid, String text, {String was = '', String over = ''}) async {
     final oneLine = text.replaceAll('\n', ' ').trim();
     final told = was.isNotEmpty && version.isNotEmpty && !versionOlder(version, '3.0.143');
-    final r = await act(['asks', 'answer', if (told) ...['--was', was], project, qid, oneLine],
+    final based = told && over.isNotEmpty && !versionOlder(version, '3.0.146');
+    final r = await act(['asks', 'answer', if (told) ...['--was', was], if (based) ...['--over', over], project, qid, oneLine],
         success: L('$qid cevaplandı; reviewer bir sonraki turunda işler.', "$qid answered; the reviewer handles it in its next run."));
     return r.code == 0;
   }
@@ -225,9 +227,9 @@ extension ModelActions on Model {
   /// A project's priority (3.0.131, the owner: set on the settings page): 1 first, 2 normal, 3 last.
   Future<void> setPrio(String project, String prio) => act(['project', 'set', project, 'prio', prio],
       success: switch (prio) {
-        '1' => L('$project artık öncelikli.', '$project now has priority.'),
-        '3' => L('$project artık düşük öncelikli.', '$project is now low priority.'),
-        _ => L('$project artık normal öncelikte.', '$project is now normal priority.'),
+        '1' => L('${shownName(project)} artık öncelikli.', '${shownName(project)} now has priority.'),
+        '3' => L('${shownName(project)} artık düşük öncelikli.', '${shownName(project)} is now low priority.'),
+        _ => L('${shownName(project)} artık normal öncelikte.', '${shownName(project)} is now normal priority.'),
       });
 
   void openReport(String project) {
@@ -237,13 +239,13 @@ extension ModelActions on Model {
     reveal('${p.path}/${p.reports}/$file');
   }
 
-  Future<void> stopRun(String name) => act(['stop', name], success: L('$name: çalışma durduruldu.', '$name: the run was stopped.'));
+  Future<void> stopRun(String name) => act(['stop', name], success: L('${shownName(name)}: çalışma durduruluyor; birazdan biter.', '${shownName(name)}: the run is being stopped; it ends in a moment.')); // told, not ended yet (3.0.146)
 
   /// The dispatch job: launchd on macOS, the Windows task or a systemd timer elsewhere (`scheduler install`).
   Future<void> installDispatcher() => act(['scheduler', 'install'], success: L('Mac kontrolü kuruldu.', 'The Mac check is installed.'));
 
   Future<void> saveArgs(String name, String flags) =>
-      act(['project', 'args', name, '--set', flags], success: L('$name: Claude komut seçenekleri kaydedildi.', '$name: Claude command options saved.'));
+      act(['project', 'args', name, '--set', flags], success: L('${shownName(name)}: Claude komut seçenekleri kaydedildi.', '${shownName(name)}: Claude command options saved.'));
 
   Future<String> loadArgs(String name) async => (await cli.run(['project', 'args', name])).out.trim();
 
@@ -274,7 +276,7 @@ extension ModelActions on Model {
   Future<void> startExecutor(String name) async {
     final r = await cli.run(['session', name, 'open']);
     if (r.code == 0) {
-      notify(L("$name: Claude Code Terminal'de açıldı.", '$name: Claude Code opened in Terminal.'));
+      notify(L("${shownName(name)}: Claude Code Terminal'de açıldı.", '${shownName(name)}: Claude Code opened in Terminal.'));
     } else {
       notify(L('Başlatılamadı: ', 'Could not start: ') + r.out.trim().replaceAll('flarmony: ', ''), error: true);
     }
@@ -363,46 +365,50 @@ extension ModelActions on Model {
   Future<void> rate(String project, String task, String r) =>
       act(['rate', project, task, r], success: L('$task: teşekkürler, puan kaydedildi.', '$task: thanks, the rating is saved.'));
 
+  /// The name the app shows for the project (3.0.145); empty: its id again.
+  Future<void> setTitle(String project, String title) => act(['project', 'set', project, 'title', title.isEmpty ? '-' : title],
+      success: L('Artık "${title.isEmpty ? project : title}" diye görünüyor.', 'It is now shown as "${title.isEmpty ? project : title}".'));
+
   Future<void> setCap(String project, int? n) => act(['project', 'set', project, 'cap', n == null ? 'off' : '$n'],
-      success: n == null ? L('$project: günlük sınır yok.', '$project: no daily limit.') : L('$project: günde en çok $n görev.', '$project: at most $n tasks a day.'));
+      success: n == null ? L('${shownName(project)}: günlük sınır yok.', '${shownName(project)}: no daily limit.') : L('${shownName(project)}: günde en çok $n görev.', '${shownName(project)}: at most $n tasks a day.'));
 
   Future<void> setHours(String project, int? from, int? to) {
     if (from != null && to != null) {
       return act(['project', 'set', project, 'hours', '$from-$to'],
-          success: L('$project: görevler yalnız $from:00–$to:00 arası başlar.', '$project: tasks start only between $from:00 and $to:00.'));
+          success: L('${shownName(project)}: görevler yalnız $from:00–$to:00 arası başlar.', '${shownName(project)}: tasks start only between $from:00 and $to:00.'));
     }
-    return act(['project', 'set', project, 'hours', 'off'], success: L('$project: saat sınırı yok.', '$project: no hour limit.'));
+    return act(['project', 'set', project, 'hours', 'off'], success: L('${shownName(project)}: saat sınırı yok.', '${shownName(project)}: no hour limit.'));
   }
 
   Future<void> setDryRun(String project, bool on) => act(['project', 'set', project, 'dryrun', on ? 'on' : 'off'],
       success: on
-          ? L('$project: deneme modu: görevler başlamaz, yalnız kaydedilir.', '$project: trial mode: tasks do not start, they are only recorded.')
-          : L('$project: deneme modu kapalı.', '$project: trial mode off.'));
+          ? L('${shownName(project)}: deneme modu: görevler başlamaz, yalnız kaydedilir.', '${shownName(project)}: trial mode: tasks do not start, they are only recorded.')
+          : L('${shownName(project)}: deneme modu kapalı.', '${shownName(project)}: trial mode off.'));
 
   /// flarmony project set <p> executor claude|codex|agy: who does its tasks (3.0.99: any tool found here).
   Future<void> setAgent(String project, String agent) => act(['project', 'set', project, 'executor', agent],
-      success: L('$project: görevleri ${motorLabel(agent)} yapar.', '$project: ${motorLabel(agent)} does the tasks.'));
+      success: L('${shownName(project)}: görevleri ${motorLabel(agent)} yapar.', '${shownName(project)}: ${motorLabel(agent)} does the tasks.'));
 
   /// flarmony project set <p> model <model>|default (3.0.133): the model all its tasks run on.
   Future<void> setAgentModel(String project, String m) => act(['project', 'set', project, 'model', m.isEmpty ? 'default' : m],
       success: m.isEmpty
-          ? L('$project: görevlerin modeli yine varsayılan.', "$project: the tasks' model is the default again.")
-          : L('$project: bundan sonraki görevler $m ile çalışır.', '$project: its tasks run on $m from now on.'));
+          ? L('${shownName(project)}: görevlerin modeli yine varsayılan.', "${shownName(project)}: the tasks' model is the default again.")
+          : L('${shownName(project)}: bundan sonraki görevler $m ile çalışır.', '${shownName(project)}: its tasks run on $m from now on.'));
 
   /// flarmony project set <p> reviewer claude|codex (M5): which tool reviews it (on this machine).
   Future<void> setReviewerMotor(String project, String motor) => act(['project', 'set', project, 'reviewer', motor],
-      success: L("$project: reviewer'ı ${motorLabel(motor)} yapar.", '$project: ${motorLabel(motor)} reviews it.'));
+      success: L("${shownName(project)}: reviewer'ı ${motorLabel(motor)} yapar.", '${shownName(project)}: ${motorLabel(motor)} reviews it.'));
 
   /// flarmony project set <p> second off|claude|codex|agy (3.0.99): who gives a second opinion on its risky tasks.
   Future<void> setSecond(String project, String motor) => act(['project', 'set', project, 'second', motor],
       success: motor == 'off'
-          ? L('$project: ikinci görüş kapalı.', '$project: second opinion off.')
-          : L('$project: riskli görevlere ${motorLabel(motor)} ikinci görüş verir.', '$project: ${motorLabel(motor)} gives a second opinion on risky tasks.'));
+          ? L('${shownName(project)}: ikinci görüş kapalı.', '${shownName(project)}: second opinion off.')
+          : L('${shownName(project)}: riskli görevlere ${motorLabel(motor)} ikinci görüş verir.', '${shownName(project)}: ${motorLabel(motor)} gives a second opinion on risky tasks.'));
 
   Future<void> setRunner(String project, String runner) => act(['reviewer', 'runner', project, runner],
       success: runner == 'local'
-          ? L("$project: reviewer bu Mac'te çalışır.", '$project: the reviewer runs on this Mac.')
-          : L("$project: reviewer Claude'un bulutunda çalışır.", "$project: the reviewer runs in Claude's cloud."));
+          ? L("${shownName(project)}: reviewer bu Mac'te çalışır.", '${shownName(project)}: the reviewer runs on this Mac.')
+          : L("${shownName(project)}: reviewer Claude'un bulutunda çalışır.", "${shownName(project)}: the reviewer runs in Claude's cloud."));
 
   Future<void> moveTask(String project, String id, int position) {
     final pos = position < 1 ? 1 : position;
@@ -444,21 +450,25 @@ extension ModelActions on Model {
   Future<void> setReserve(int n) =>
       act(['pilot', 'reserve', '$n'], success: L("Gündüz 5 saatlik limitin son %$n'i senin.", 'By day the last $n% of the 5-hour limit is yours.'));
   Future<void> setShare(String project, int? n) => act(['pilot', 'share', project, n == null ? 'off' : '$n'],
-      success: n == null ? L('$project: pay sınırı yok.', '$project: no share limit.') : L('$project: haftalık pay sınırı %$n.', '$project: weekly share limit $n%.'));
+      success: n == null ? L('${shownName(project)}: pay sınırı yok.', '${shownName(project)}: no share limit.') : L('${shownName(project)}: haftalık pay sınırı %$n.', '${shownName(project)}: weekly share limit $n%.'));
 
   Future<void> setGate(String project, String command) {
     final c = command.trim();
     if (c.isEmpty) {
-      return act(['project', 'gate', project, '--clear'], success: L('$project: test komutu kaldırıldı.', '$project: test command removed.'));
+      return act(['project', 'gate', project, '--clear'], success: L('${shownName(project)}: test komutu kaldırıldı.', '${shownName(project)}: test command removed.'));
     }
-    return act(['project', 'gate', project, '--set', c], success: L('$project: her görevden sonra testler çalışacak.', '$project: tests will run after every task.'));
+    return act(['project', 'gate', project, '--set', c], success: L('${shownName(project)}: her görevden sonra testler çalışacak.', '${shownName(project)}: tests will run after every task.'));
   }
 
-  Future<void> revert(String project, String task) => act(['revert', project, task],
-      success: L("$project: $task için geri alma isteği reviewer'a gönderildi.", '$project: the revert request for $task was sent to the reviewer.'));
+  /// The commits the owner was shown and said yes to (3.0.146: of a task that ended twice, the last ones went).
+  Future<void> revert(String project, String task, {String from = '', String to = ''}) => act(['revert', project, task, if (from.isNotEmpty && to.isNotEmpty) '$from..$to'],
+      success: L("${shownName(project)}: $task için geri alma isteği reviewer'a gönderildi.", '${shownName(project)}: the revert request for $task was sent to the reviewer.'));
 
-  Future<void> addLesson(String project, String text) =>
-      act(['lessons', 'add', project, text], success: L("Ders kaydedildi; reviewer'lar bir sonraki turda görür.", 'Lesson saved; the reviewers see it in their next run.'));
+  /// True when it is saved: only then does its box empty (3.0.146).
+  Future<bool> addLesson(String project, String text) async {
+    final r = await act(['lessons', 'add', project, text], success: L("Ders kaydedildi; reviewer'lar bir sonraki turda görür.", 'Lesson saved; the reviewers see it in their next run.'));
+    return r.code == 0;
+  }
 
   /// parent null: an existing project at path (project add); else a new one made in parent, "" the home folder
   /// (project new, 3.0.42).
@@ -471,7 +481,8 @@ extension ModelActions on Model {
       String emulator = '',
       String simulator = '',
       String ports = '',
-      String note = ''}) async {
+      String note = '',
+      String title = ''}) async {
     final List<String> args;
     if (parent != null) {
       args = ['project', 'new', name];
@@ -484,10 +495,12 @@ extension ModelActions on Model {
     if (simulator.isNotEmpty) args.addAll(['--simulator', simulator]);
     if (ports.isNotEmpty) args.addAll(['--ports', ports]);
     if (note.isNotEmpty) args.addAll(['--note', note]);
+    if (title.isNotEmpty) args.addAll(['--title', title]); // its name as it was written; the id is lower case (3.0.145)
+    final shown = title.isEmpty ? name : title;
     var ok = false, out = '';
     await act(args,
-        success: L('$name eklendi. Reviewer projeyi kuruyor; birkaç dakika içinde sorularını Sorular\'a koyar.',
-            '$name added. The reviewer is setting it up; within minutes it puts its questions in Questions.'),
+        success: L('$shown eklendi. Reviewer projeyi kuruyor; birkaç dakika içinde sorularını Sorular\'a koyar.',
+            '$shown added. The reviewer is setting it up; within minutes it puts its questions in Questions.'),
         quietError: true,
         then: (o, s) {
       ok = o;
@@ -504,13 +517,13 @@ extension ModelActions on Model {
 
   /// A project added by hand before 3.0.42 and never set up: the same as adding it now (flarmony project setup).
   Future<void> setupProject(String name) => act(['project', 'setup', name],
-      success: L('$name kuruluyor: reviewer birkaç dakika içinde sorularını sorar.', '$name is being set up: the reviewer asks its questions within minutes.'));
+      success: L('${shownName(name)} kuruluyor: reviewer birkaç dakika içinde sorularını sorar.', '${shownName(name)} is being set up: the reviewer asks its questions within minutes.'));
 
   Future<void> setMode(String name, String mode) =>
-      act(['mode', name, mode], success: L('$name: ${modeName(mode).toLowerCase()} çalışacak.', '$name: it will run ${modeName(mode).toLowerCase()}.'));
+      act(['mode', name, mode], success: L('${shownName(name)}: ${modeName(mode).toLowerCase()} çalışacak.', '${shownName(name)}: it will run ${modeName(mode).toLowerCase()}.'));
 
   Future<void> restartSession(String name) => act(['session', name, 'restart'],
-      success: L('$name: oturum ilk boş anında boş bağlamla yenilenecek.', '$name: the session will restart with an empty context at its first idle moment.'));
+      success: L('${shownName(name)}: oturum ilk boş anında boş bağlamla yenilenecek.', '${shownName(name)}: the session will restart with an empty context at its first idle moment.'));
 
   /// "Claude'u aç" (a reviewer that is off or silent): the Claude app on the Mac; elsewhere claude.ai, where the
   /// scheduled tasks are.
@@ -529,14 +542,14 @@ extension ModelActions on Model {
   void openRunLog(String name) {
     final log = snap.runs[name]?.log ?? '';
     if (log.isEmpty) {
-      notify(L('$name: henüz çalışma kaydı yok.', '$name: no run log yet.'), error: true);
+      notify(L('${shownName(name)}: henüz çalışma kaydı yok.', '${shownName(name)}: no run log yet.'), error: true);
     } else {
       openLog(log);
     }
   }
 
   Future<void> regenerateFiles(String name) =>
-      act(['project', 'files', name], success: L('$name: kurulum dosyaları yeniden üretildi.', '$name: setup files made again.'));
+      act(['project', 'files', name], success: L('${shownName(name)}: kurulum dosyaları yeniden üretildi.', '${shownName(name)}: setup files made again.'));
 
   // ---- Audit.swift's Model extension
 
@@ -546,25 +559,25 @@ extension ModelActions on Model {
     final String done;
     switch (name) {
       case 'off':
-        done = L('$project: denetim kapalı; bu projeden görev seçilmez.', '$project: audit off; none of its tasks is picked.');
+        done = L('${shownName(project)}: denetim kapalı; bu projeden görev seçilmez.', '${shownName(project)}: audit off; none of its tasks is picked.');
       case 'owner':
-        done = L('$project: seçilen görevleri sen puanlarsın.', '$project: you rate its picked tasks.');
+        done = L('${shownName(project)}: seçilen görevleri sen puanlarsın.', '${shownName(project)}: you rate its picked tasks.');
       default:
-        done = L('$project: denetçi ${motorLabel(name)}', '$project: auditor ${motorLabel(name)}') + (model.isEmpty ? '.' : ' ($model).');
+        done = L('${shownName(project)}: denetçi ${motorLabel(name)}', '${shownName(project)}: auditor ${motorLabel(name)}') + (model.isEmpty ? '.' : ' ($model).');
     }
     return act(args, success: done);
   }
 
   /// flarmony project set <p> audit N (3.0.99): the share of its accepted tasks picked, percent.
   Future<void> setProjectAuditPct(String project, int pct) => act(['project', 'set', project, 'audit', '$pct'],
-      success: L('$project: kabul edilen görevlerin yüzde $pct kadarı denetlenecek (bundan sonra kabul edilenler).',
-          '$project: $pct% of its accepted tasks will be audited (those accepted from now on).'));
+      success: L('${shownName(project)}: kabul edilen görevlerin yüzde $pct kadarı denetlenecek (bundan sonra kabul edilenler).',
+          '${shownName(project)}: $pct% of its accepted tasks will be audited (those accepted from now on).'));
 
   /// flarmony project set <p> appraise off|N (3.0.74): Codex scores the project every N days, at night.
   Future<void> setProjectAppraise(String project, int? days) => act(['project', 'set', project, 'appraise', days == null ? 'off' : '$days'],
       success: days == null
-          ? L('$project: otomatik puanlama kapalı; yalnız Puanlat ile.', '$project: no scheduled appraisal; only with Appraise.')
-          : L('$project: Codex $days günde bir, gece puanlayacak.', '$project: Codex scores it every $days days, at night.'));
+          ? L('${shownName(project)}: otomatik puanlama kapalı; yalnız Puanlat ile.', '${shownName(project)}: no scheduled appraisal; only with Appraise.')
+          : L('${shownName(project)}: Codex $days günde bir, gece puanlayacak.', '${shownName(project)}: Codex scores it every $days days, at night.'));
 
   /// flarmony appraise request --project <p> (3.0.74): one appraisal, when no other runs.
   /// The models Codex offers here (`flarmony auditor models`, M|name records): the auditor's "Seç" menu.
@@ -572,8 +585,8 @@ extension ModelActions on Model {
   Future<ModelMenu> modelMenu(String tool) async => ModelMenu.parse((await cli.run(['models', tool])).out);
 
   Future<void> requestProjectAppraisal(String project) => act(['appraise', 'request', '--project', project],
-      success: L('$project: Codex puanlaması istendi; başka puanlama yoksa sıradaki kontrolde başlar.',
-          '$project: Codex appraisal requested; it starts at the next check when no other appraisal runs.'));
+      success: L('${shownName(project)}: Codex puanlaması istendi; başka puanlama yoksa sıradaki kontrolde başlar.',
+          '${shownName(project)}: Codex appraisal requested; it starts at the next check when no other appraisal runs.'));
 
   /// The picks whose AI "bad" waits for the owner's rating (the sidebar badge of the audit page).
   int get auditWaitingCount => snap.ratePicks.where((p) => p.state == 'wait').length;

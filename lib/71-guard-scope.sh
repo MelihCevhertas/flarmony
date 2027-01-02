@@ -10,6 +10,7 @@ ci_bre() {  # ci_bre <name>: a basic regex for that name in any letters (the que
     if (u != l) o = o "[" u l "]"; else if (c == ".") o = o "\\."; else o = o c }; printf "%s", o }'
 }
 
+ere_lit() { printf '%s' "$1" | sed 's/[[(){}.*+?^$|\\]/\\&/g'; }   # ere_lit <name>: an extended regex for just that name (3.0.146)
 other_dirs() {  # other_dirs <project>: "name|folder" for every other project's folder and its allowed outside folders
   local o op d rest tools
   for o in $(proj_names); do
@@ -17,6 +18,7 @@ other_dirs() {  # other_dirs <project>: "name|folder" for every other project's 
     op="$(proj_path "$o")"
     under "$op" "$(proj_path "$1")" && continue   # a project inside this one's folder: its own paths are this one's
     printf '%s|%s\n' "$o" "$op"
+    d="$(cd "$op" 2> /dev/null && pwd -P)"; [ -z "$d" ] || [ "$d" = "$op" ] || printf '%s|%s\n' "$o" "$d"   # as it is on disk, when it was added by a link (3.0.146)
     # its allowed outside folders, but not the tool folders a permission opened (3.0.28: a project's write to the
     # shared Flutter SDK cache made it unreadable to every other project's sandbox): those are shared, not its data
     tools=",$(perm_entries "$o" 2>/dev/null | awk -F'|' '($4 == "granted" || $4 == "done") && $5 == "write" { printf "%s,", $6 }')"
@@ -53,13 +55,14 @@ guard_resources() {  # guard_resources <project> <command text>: why it is block
   # container, emulator, simulator, port or process (3.0.20: docker stop qrdump_k10, adb -s qrdump-k10, kill :55310)
   local o n f lo hi x t
   # 3.0.21: quotes and backslashes taken out first ("qrdump"_k10, qrd''ump_k10 are qrdump_k10)
-  t="$(printf '%s\n' "$2" | tr -d "\"'\\\\")"
+  # (looking killall up is no killall: 3.0.146)
+  t="$(printf '%s\n' "$2" | tr -d "\"'\\\\" | sed -E 's/(^|[^A-Za-z0-9_-])(command[[:space:]]+-[vV]|which|type|hash)[[:space:]]+killall/\1/g')"
   # everything at once, whoever it belongs to: every container, every process, the default emulator
   if printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])docker[[:space:]]+(container[[:space:]]+)?(stop|kill|rm|restart|pause)[[:space:]].*\$\(docker[[:space:]]+(container[[:space:]]+)?(ps|ls)' \
      || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])docker[[:space:]]+((system|container|volume|network|image)[[:space:]]+prune|compose[[:space:]]+.*down.*--remove-orphans)' \
      || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])(killall)([[:space:]]|$)|(^|[^A-Za-z0-9_-])kill[[:space:]]+(-[A-Za-z0-9]+[[:space:]]+)*-1([[:space:]]|$)' \
      || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])adb[[:space:]]+emu[[:space:]]+kill' \
-     || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])xargs([[:space:]]+-[^[:space:]]+)*[[:space:]]+docker[[:space:]]+(container[[:space:]]+)?(stop|kill|rm|restart|pause)([[:space:]]|$)' \
+     || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])xargs([[:space:]]+-[InPLsdEJRS][[:space:]]+[^[:space:]]+|[[:space:]]+-[^[:space:]]+)*[[:space:]]+docker[[:space:]]+(container[[:space:]]+)?(stop|kill|rm|restart|pause)([[:space:]]|$)' \
      || printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])simctl[[:space:]]+(shutdown|erase|delete)[[:space:]]+all([[:space:]]|$)'; then
     # (3.0.32: docker ps -q | xargs docker stop; xcrun simctl shutdown all)
     echo "the command stops containers, processes or the emulator whoever they belong to: name your own (its container, its device with adb -s, a PID it started)"; return 0
@@ -73,18 +76,19 @@ guard_resources() {  # guard_resources <project> <command text>: why it is block
     [ "$o" = "$1" ] && continue
     for f in 5 6; do
       n="$(proj_get "$o" "$f" 2>/dev/null)"; case "$n" in ""|-) continue ;; esac
-      if printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9_.-])$(printf '%s' "$n" | sed 's/[.[\*^$]/\\&/g')([^A-Za-z0-9_.-]|\$)"; then
+      if printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9_.-])$(ere_lit "$n")([^A-Za-z0-9_.+-]|\$)"; then
         echo "the command names $n, a container or device of another project ($o): executors never touch other projects"; return 0
       fi
     done
     # a docker, podman or compose command with another project's name in a word (3.0.21: docker compose -p qrdump,
     # docker volume rm qrdump_db_data, --filter name=qrdump): its containers, volumes and networks are named after it
     if printf '%s\n' "$t" | grep -Eq '(^|[^A-Za-z0-9_-])(docker|podman|docker-compose)([[:space:]]|$)' \
-       && printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9])($o|$(basename "$(proj_path "$o")" | sed 's/[.[\*^$]/\\&/g'))([^A-Za-z0-9]|\$)"; then
+       && printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9])($o|$(ere_lit "$(basename "$(proj_path "$o")")"))([^A-Za-z0-9]|\$)"; then
       echo "the command names another project ($o) in a container command: executors never touch other projects"; return 0
     fi
     # an emulator's serial is its port (3.0.32: adb -s emulator-5554 emu kill)
-    for x in $(printf '%s\n' "$t" | grep -Eo '(:|-p[[:space:]]*|--port[=[:space:]]+|port[=[:space:]]+|emulator-)[0-9]{2,5}' | grep -Eo '[0-9]{2,5}$'); do
+    for x in $(printf '%s\n' "$t" | grep -Eo '(^|[^A-Za-z0-9_-])(nc|ncat|netcat|telnet)([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^[:space:]-][^[:space:]]*[[:space:]]+[0-9]{2,5}' | grep -Eo '[0-9]{2,5}$'
+               printf '%s\n' "$t" | grep -Eo '(:|-p[[:space:]]*|--port[=[:space:]]+|port[=[:space:]]+|emulator-)[0-9]{2,5}' | grep -Eo '[0-9]{2,5}$'); do
       port_in "$x" "$(projset_get "$1" sharedports)" && continue   # one it shares, by the owner's setting (3.0.97)
       for f in $(proj_get "$o" 7 2>/dev/null | tr ',' ' '); do
         case "$f" in *-*) lo="${f%-*}"; hi="${f#*-}" ;; *) lo="$f"; hi="$f" ;; esac
@@ -94,7 +98,7 @@ guard_resources() {  # guard_resources <project> <command text>: why it is block
     done
     # pgrep too (3.0.32: kill -9 $(pgrep -f qrdump))
     if printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9_-])(pkill|killall|pgrep)([[:space:]]|$)" \
-       && printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9_-])($o|$(basename "$(proj_path "$o")"))([^A-Za-z0-9_-]|\$)"; then
+       && printf '%s\n' "$t" | grep -Eq "(^|[^A-Za-z0-9_-])($o|$(ere_lit "$(basename "$(proj_path "$o")")"))([^A-Za-z0-9_-]|\$)"; then
       echo "the command stops processes named after another project ($o): executors never touch other projects"; return 0
     fi
   done
@@ -155,48 +159,88 @@ hard_linked() {  # hard_linked <path> <root>: why a file outside the project wit
   return 0
 }
 
-push_secrets() {  # push_secrets <command> <cwd>: why a git push is refused: the commits it would send hold a key or a
-  # token (3.0.33: the gate scans a finished task's commits, but an executor may have pushed them
-  # before that). What it sends: the commits of each branch it names that its remote has not yet (HEAD when it names none;
-  # every branch for --all or --mirror, every tag too for --tags), every commit's own patch as well as the net diff
-  # (3.0.35: a named branch was not read, and a key added then removed was not in the net diff).
-  printf '%s\n' "$1" | grep -Eq '(^|[;&|(][[:space:]]*|[[:space:]])git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push([[:space:]]|$)' || return 0
-  local d args w n tips t base from hits rem="" nr sk o
-  d="$(printf '%s\n' "$1" | sed -n -E 's/.*git[[:space:]]+-C[[:space:]]+([^[:space:];&|]+)[[:space:]]+push.*/\1/p' | head -n 1)"
-  d="$(norm_path "${d:-.}" "$2")"
+shell_parts() {  # stdin: a command; stdout: its parts one a line, split at ; & | ( ) and line ends outside quotes (3.0.146)
+  awk '{ t = t $0 "\n" } END { q = ""; o = ""; n = length(t)
+    for (i = 1; i <= n; i++) { c = substr(t, i, 1)
+      if (q == "" && c == "\\") { o = o c substr(t, ++i, 1); continue }
+      if (q == "" && (c == "\"" || c == "\047")) { q = c; o = o c; continue }
+      if (q != "" && c == q) { q = ""; o = o c; continue }
+      if (q != "") { o = o (c == "\n" ? " " : c); continue }
+      if (index(";&|()\n", c)) { if (o ~ /[^ \t]/) print o; o = ""; continue }
+      o = o c }
+    if (o ~ /[^ \t]/) print o }'
+}
+unquoted() { local v="$1"; v="${v#[\"\']}"; v="${v%[\"\']}"; printf '%s' "$v" | sed 's/\\\(.\)/\1/g'; }   # a quoted or escaped word as the shell reads it
+push_secrets() {  # push_secrets <command> <cwd>: why a git push in it is refused: the commits it would send hold a key or a
+  # token (3.0.33: the gate scans a finished task's commits, but an executor may have pushed them before that). Each push
+  # by itself, in the folder it runs in (3.0.146: of two only the last was read, a folder with a space in its name not at all)
+  printf '%s\n' "$1" | grep -q 'push' || return 0
+  local l d="$2" w
+  while IFS= read -r l; do
+    if printf '%s\n' "$l" | grep -Eq '^[[:space:]]*(cd|pushd)[[:space:]]'; then
+      w="$(printf '%s\n' "$l" | sed -n -E "s/^[[:space:]]*(cd|pushd)[[:space:]]+(\"[^\"]*\"|'[^']*'|([^[:space:]\\\\]|\\\\.)+).*/\2/p")"
+      [ -z "$w" ] || d="$(norm_path "$(unquoted "$w")" "$d")"; continue
+    fi
+    w="$(push_secrets_of "$l" "$d")"; [ -z "$w" ] || { echo "$w"; return 0; }
+  done <<EOF_PS
+$(printf '%s\n' "$1" | shell_parts)
+EOF_PS
+}
+push_secrets_of() {  # push_secrets_of <one command> <its folder>: what it sends: the commits of each branch it names that its
+  # remote has not yet (HEAD when it names none; every branch for --all, every ref for --mirror, every tag too for --tags),
+  # every commit's own patch as well as the net diff (3.0.35)
+  local qw="(\"[^\"]*\"|'[^']*'|([^[:space:]\\\\]|\\\\.)+)"
+  printf '%s\n' "$1" | grep -Eq "(^|[[:space:]/])git([[:space:]]+-C[[:space:]]+$qw|[[:space:]]+-c[[:space:]]+$qw)*[[:space:]]+push([[:space:]]|\$)" || return 0
+  local d args w n tips t base from hits rem="" nr sk o del=0
+  d="$(printf '%s\n' "$1" | sed -n -E "s/.*git([[:space:]]+-c[[:space:]]+$qw)*[[:space:]]+-C[[:space:]]+$qw.*[[:space:]]push([[:space:]].*)?\$/\4/p" | head -n 1)"
+  d="$(norm_path "$(unquoted "${d:-.}")" "$2")"
   git -C "$d" rev-parse -q --verify HEAD > /dev/null 2>&1 || return 0
-  args="$(printf '%s\n' "$1" | sed -n -E 's/.*git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push([^;&|]*).*/\2/p' | head -n 1)"
+  args="$(printf '%s\n' "$1" | sed -n -E 's/.*[[:space:]]push([[:space:]](.*))?$/\2/p' | tr -d "\"'" | head -n 1)"
   n=0; tips=""; sk=0   # one per line (read, never split by the shell: a refspec may hold a *)
   while IFS= read -r w; do
-    [ "$sk" = 1 ] && { sk=0; continue; }   # the value of -o, --push-option, --repo
+    if [ "$sk" != 0 ]; then [ "$sk" = 2 ] && { rem="$w"; n=1; }; sk=0; continue; fi   # the value of -o, --push-option, --repo
     case "$w" in
       "") ;;
-      -o|--push-option|--repo) sk=1 ;;
-      --all|--mirror|--branches) tips="$tips$(git -C "$d" for-each-ref --format='%(refname)' refs/heads 2>/dev/null)
+      -o|--push-option) sk=1 ;;
+      --repo) sk=2 ;;
+      --repo=*) rem="${w#--repo=}"; n=1 ;;
+      -d|--delete|-n|--dry-run) return 0 ;;   # sends no commit (3.0.146)
+      --mirror) tips="$tips$(git -C "$d" for-each-ref --format='%(refname)' 2>/dev/null)
+" ;;
+      --all|--branches) tips="$tips$(git -C "$d" for-each-ref --format='%(refname)' refs/heads 2>/dev/null)
 " ;;
       --tags) tips="$tips$(git -C "$d" for-each-ref --format='%(refname)' refs/tags 2>/dev/null)
 " ;;
       -*) ;;
       *) n=$((n + 1)); [ "$n" -gt 1 ] || { rem="$w"; continue; }   # the first word is the remote
-         w="${w#+}"; w="${w%%:*}"; [ -n "$w" ] && tips="$tips$w
+         w="${w#+}"; case "$w" in :?*) del=1 ;; esac; w="${w%%:*}"; [ -n "$w" ] && tips="$tips$w
 " ;;
     esac
   done <<EOF
 $(printf '%s\n' "$args" | tr -s '[:space:]' '\n')
 EOF
-  [ -n "$(printf '%s' "$tips" | tr -d '[:space:]')" ] || tips=HEAD
   # what the destination already has (3.0.36: a commit on another remote but not on this one is still sent):
   # the named remote, else the branch's push remote; a URL or an unknown name: what no remote has
   if [ -z "$rem" ]; then
     w="$(git -C "$d" symbolic-ref -q --short HEAD 2>/dev/null)"
     rem="$(git -C "$d" config "branch.$w.pushRemote" 2>/dev/null || git -C "$d" config remote.pushDefault 2>/dev/null || git -C "$d" config "branch.$w.remote" 2>/dev/null || echo origin)"
   fi
-  nr="--remotes"; git -C "$d" remote 2>/dev/null | grep -qxF -- "$rem" && nr="--remotes=$rem"
+  if [ -z "$(printf '%s' "$tips" | tr -d '[:space:]')" ]; then
+    [ "$del" = 0 ] || return 0   # it only deletes a branch there
+    tips="HEAD
+$(git -C "$d" config --get-all "remote.$rem.push" 2>/dev/null | sed 's/^+//; s/:.*//' | grep -v '[*^]')"   # what this remote is set up to get (3.0.146)
+  fi
+  # what it has already: its own branches here; a URL is the remote with that URL; a place not known here has nothing
+  # (3.0.146: a new backup was taken to have what another remote has)
+  if ! git -C "$d" remote 2>/dev/null | grep -qxF -- "$rem"; then
+    w="$(git -C "$d" config --get-regexp '^remote\..*\.url$' 2>/dev/null | awk -v u="$rem" '$2 == u { n = $1; sub(/^remote\./, "", n); sub(/\.url$/, "", n); print n; exit }')"; rem="$w"
+  fi
+  nr=""; [ -z "$rem" ] || nr="--remotes=$rem"
   hits=""
   while IFS= read -r t; do
     [ -n "$t" ] || continue
     git -C "$d" rev-parse -q --verify "$t^{commit}" > /dev/null 2>&1 || continue
-    base="$(git -C "$d" rev-list "$t" --not "$nr" 2>/dev/null | tail -n 1)"
+    base="$(git -C "$d" rev-list "$t" ${nr:+--not "$nr"} 2>/dev/null | tail -n 1)"
     [ -n "$base" ] || continue
     from="$(git -C "$d" rev-parse -q --verify "$base^" 2>/dev/null)" || from="$EMPTY_TREE"
     o="$(secret_hits "$d" "$from" "$t")" || o="(scan):could-not-read"   # 3.0.65: an unread patch is not clean
@@ -283,6 +327,49 @@ shell_strings_awk() {
         while (match(s, ep)) { Q = substr(s, RSTART + RLENGTH - 1, 1); s = substr(s, RSTART + RLENGTH); o = grab(); if (o != "") print o } } }'
 }
 
+root_short() {  # root_short <text> <project folder>: with a space in the folder's name its paths as ./… (3.0.146: a script's own file
+  # under "My Projects" was read as two words, the first one outside the project)
+  case "$2" in
+    *" "*) RS="${2%/}/" awk '{ s = $0; o = ""; while ((i = index(s, ENVIRON["RS"])) > 0) { o = o substr(s, 1, i - 1) "./"; s = substr(s, i + length(ENVIRON["RS"])) } print o s }' <<EOF_SH
+$1
+EOF_SH
+      ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+names_dir() {  # names_dir <text> <folder>: the folder is named in it, and not only the start of another's name (3.0.146: a project
+  # in app-web was told it touched the one in app)
+  local t="$1" d="$2"
+  while :; do
+    case "$t" in *"$d"*) ;; *) return 1 ;; esac
+    t="${t#*"$d"}"
+    case "$t" in [A-Za-z0-9_-]*) ;; *) return 0 ;; esac
+  done
+}
+deny_hit() {  # deny_hit <command> <the same, read> <with its variables> <rule> <its exception>: 0 the rule stops it, 1 not, 2 the rule
+  # itself is broken. The exception holds for the part of the command it stands in (3.0.146: one harmless part let
+  # every other one through)
+  local rc=0 l
+  printf '%s\n%s\n%s\n' "$1" "$2" "$3" | grep -Eq -- "$4" 2> /dev/null || rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  [ -n "$5" ] || return 0
+  printf '%s\n' "$1" | grep -Eq -- "$5" || return 0
+  while IFS= read -r l; do
+    printf '%s\n' "$l" | grep -Eq -- "$4" && ! printf '%s\n' "$l" | grep -Eq -- "$5" && return 0
+  done <<EOF_DH
+$(printf '%s\n' "$1" | shell_parts)
+EOF_DH
+  return 1
+}
+ask_erased() {  # ask_erased <the questions before> <after>: an answer of the owner's that no reviewer has worked through yet and is
+  # gone, changed or under another question after it, else nothing (3.0.146: a reviewer's older copy written back took it)
+  awk "$ASK_AWK"'
+    function flush(   v) { if (QID != "") { v = clean(V["Answer"]); if (F == 1) { if (v != "" && QSTATE != "answered") OA[QID] = v } else { HV[QID] = 1; NA[QID] = v } } reset() }
+    FNR == 1 { flush(); F++ }
+    /^## / { flush(); if ($0 ~ /^## Q[0-9]+[ \t]/) heading($0); next }
+    QID != "" { body($0) }
+    END { flush(); for (q in OA) if (!(q in HV) || index(NA[q], OA[q]) != 1) { print "the answer of " q; exit } }' "$1" "$2"
+}
 under() {  # under <path> <dir>: path is dir or inside it; on a disk that ignores case (macOS), in any case (3.0.37,
   # Read ~/B/.env reached project ~/b's file on the Mac, and the file tools are not in the sandbox)
   case "$1/" in "${2%/}/"*) return 0 ;; esac
@@ -432,10 +519,13 @@ protected_denies() {  # protected_denies <project> <prompt file or "">: ", <path
   cf="$(mktemp "${TMPDIR:-/tmp}/flarmony-cut.XXXXXX")" || cf=/dev/null
   # the lists go through the environment: BSD awk refuses a newline in a -v value (3.0.44, the Mac's self-test of 3.0.43)
   # shellcheck disable=SC2086  # the -name list is split on purpose
-  { set -f; find "$root" \( ${pr% -o } \) -prune -o -type f -print 2>/dev/null; set +f; } | FL_PATS="$pats" FL_DECL="$dec" awk -v root="$root" -v nc="$nc" -v cf="$cf" -v cap=2000 '
-    function g2r(g,   r, i, c) { r = "^"
+  { set -f; find "$root" \( ${pr% -o } \) -prune -o -type f -print 2>/dev/null
+    find "$root" \( ${pr% -o } \) -prune -o -type d -empty -print 2>/dev/null | sed 's#$#/.empty#'; set +f; } | FL_PATS="$pats" FL_DECL="$dec" awk -v root="$root" -v nc="$nc" -v cf="$cf" -v cap=2000 '
+    function g2r(g,   r, i, c, j, k) { r = "^"
       for (i = 1; i <= length(g); i++) { c = substr(g, i, 1)
-        if (c == "*") r = r ".*"; else if (c == "?") r = r "."; else if (index(".^$+(){}|[]\\", c)) r = r "\\" c; else r = r c }
+        if (c == "*") r = r ".*"; else if (c == "?") r = r "."
+        else if (c == "[" && (j = index(substr(g, i + 2), "]")) > 0) { k = substr(g, i + 1, j); sub(/^!/, "^", k); gsub(/\\/, "", k); r = r "[" k "]"; i += j + 1 }   # a class, as the guard reads it (3.0.146)
+        else if (index(".^$+(){}|[]\\", c)) r = r "\\" c; else r = r c }
       return r "$" }
     function lc(x) { return nc ? tolower(x) : x }
     function declared(rel,   i) { rel = lc(rel); for (i = 1; i <= nd; i++) if (rel == lc(D[i]) || rel ~ DR[i]) return 1; return 0 }

@@ -10,7 +10,7 @@ ask_next_window() {  # ask_next_window <epoch>: the first ASK_WINDOWS hour after
   d="$(day_start "$t")"
   for w in 0 1; do
     for h in $ASK_WINDOWS; do
-      is_num "$h" || continue
+      is_num "$h" && h=$((10#$h)) && [ "$h" -le 23 ] || continue   # "08" is eight (3.0.146)
       [ $(( d + w * 86400 + h * 3600 )) -gt "$t" ] || continue
       if [ -z "$best" ] || [ $(( d + w * 86400 + h * 3600 )) -lt "$best" ]; then best=$(( d + w * 86400 + h * 3600 )); fi
     done
@@ -41,6 +41,8 @@ ask_tracked() {  # ask_tracked <project> <Qn>: its answer is the owner's: it cam
   local p="$1" q="$2" sf seen since
   sf="$(asks_seen_file "$p")"; seen="$(kv_get "$sf" "$q" 2>/dev/null)"
   since="$(kv_get "$STATE/asks_seen/.untracked" since 2>/dev/null)"
+  # the log could not take it then (3.0.146: the reviewer never got that answer)
+  [ "$(kv_get "$sf" "$q.tracked" 2> /dev/null)" = 1 ] && return 0
   # a question Flarmony never saw open, or saw before this check began (3.0.8): taken as it is
   is_num "$seen" && is_num "$since" && [ "$seen" -ge "$since" ] || return 0
   awk -v from="$seen" -v pat=" ASK-ANSWERED project=$p q=$q via=" -v aud=" AUDIT-CLOSED project=$p q=$q " -v own=" ASK-ANSWER-CONFIRMED project=$p q=$q " \
@@ -127,7 +129,6 @@ asks_tend() {  # first sight, the window and the weekly cap (architecture §9), 
     [ "$st" = open ] || continue
     seen="$(kv_get "$sf" "$q" 2>/dev/null)"; shown="$(kv_get "$sf" "$q.shown" 2>/dev/null)"; held="$(kv_get "$sf" "$q.held" 2>/dev/null)"
     if ! is_num "$seen"; then
-      kv_set "$sf" "$q" "$n"; seen="$n"
       urgent=0
       [ "$risk" = high ] && urgent=1
       # Flarmony's own question: added in the last day (ids repeat: a new drill starts again at Q1, 3.0.6), and for the
@@ -136,14 +137,14 @@ asks_tend() {  # first sight, the window and the weekly cap (architecture §9), 
       [ "$p" = drill ] && is_num "$(kv_get "$(drill_file)" started 2>/dev/null)" && from="$(kv_get "$(drill_file)" started)"
       awk -v from="$from" -v pat=" ASK-ADDED project=$p q=$q by=flarmony" \
         'substr($2, 3) + 0 >= from && index($0, pat) { f = 1 } END { exit !f }' "$LOG" 2>/dev/null && urgent=1
-      if [ "$urgent" = 1 ]; then kv_set "$sf" "$q.urgent" 1; fi
       if [ "$urgent" = 0 ] && project_first "$p"; then at="$n"; else at="$(ask_release_at "$sf" "$n" "$n")"; fi
       if [ "$urgent" = 1 ] || [ "$at" -le "$n" ]; then
-        kv_set "$sf" "$q.shown" "$n"; shown="$n"
+        # one write (3.0.146: its hour lost, a question was shown before its time)
+        if [ "$urgent" = 1 ]; then kv_set "$sf" "$q" "$n" "$q.shown" "$n" "$q.urgent" 1; else kv_set "$sf" "$q" "$n" "$q.shown" "$n"; fi || continue
         if [ "$urgent" = 1 ]; then log_ev ASK-NEW "project=$p q=$q risk=${risk:--} urgent=1 written=$wr${tk:+ task=$tk}${ASKS_BY:+ by=$ASKS_BY}"; else log_ev ASK-NEW "project=$p q=$q risk=${risk:--} written=$wr${tk:+ task=$tk}${ASKS_BY:+ by=$ASKS_BY}"; fi
         log_ev ASK-SHOWN "project=$p q=$q held=0"   # every question that reaches the owner says so, held or not (3.0.11)
       else
-        kv_set "$sf" "$q.held" "$at"
+        kv_set "$sf" "$q" "$n" "$q.held" "$at" || continue
         log_ev ASK-NEW "project=$p q=$q risk=${risk:--} held_until=$at written=$wr${tk:+ task=$tk}${ASKS_BY:+ by=$ASKS_BY}"
       fi
       continue
@@ -163,7 +164,7 @@ asks_tend() {  # first sight, the window and the weekly cap (architecture §9), 
     [ "$ASK_DEFAULT_HOURS" -gt 0 ] || continue
     [ "$risk" = low ] && [ -n "$def" ] || continue
     [ $(( n - shown )) -ge $(( ASK_DEFAULT_HOURS * 3600 )) ] || continue
-    asks_answer "$p" "$q" "$def" "$(tl "(otomatik: $ASK_DEFAULT_HOURS saatte cevap gelmedi, varsayılan seçildi; $(fmt_local "$n") $TZ_LABEL)" "(automatic: no answer in $ASK_DEFAULT_HOURS hours, the default was chosen; $(fmt_local "$n") $TZ_LABEL)")" default > /dev/null
+    ( asks_answer "$p" "$q" "$def" "$(tl "(otomatik: $ASK_DEFAULT_HOURS saatte cevap gelmedi, varsayılan seçildi; $(fmt_local "$n") $TZ_LABEL)" "(automatic: no answer in $ASK_DEFAULT_HOURS hours, the default was chosen; $(fmt_local "$n") $TZ_LABEL)")" default ) > /dev/null 2>&1
   done
   asks_untracked "$p"
   asks_sig "$p" > "$STATE/asks_seen/.$p.mtime"   # the questions file as last read (the hook's test, 3.0.56)
@@ -242,7 +243,7 @@ log_rotate() {  # events.log above LOG_MAX_MB: lines older than LOG_KEEP_DAYS mo
       function key(   i, p, q) { p = q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^q=/) q = substr($i, 3) } return p "|" q }
       NR == FNR { if ($3 ~ /^ASK-(NEW|REOPENED|UNCLEAR)$/) O[key()] = 1; else if ($3 == "ASK-ANSWERED" || $3 == "AUDIT-CLOSED") delete O[key()]; next }
       { t = $2; sub(/^t=/, "", t)
-        if (t + 0 < cut && !(($3 == "ASK-NEW" || $3 == "ASK-SHOWN") && (key() in O))) print >> old; else print > keep }' "$r" "$r" &&
+        if (t + 0 < cut && !(($3 == "ASK-NEW" || $3 == "ASK-SHOWN" || $3 == "AUDIT-ASKED") && (key() in O))) print >> old; else print > keep }' "$r" "$r" &&
        { [ -f "$k" ] || : > "$k"; } && mv "$k" "$nw"; then
       i=0; ok=1
       # every write is checked before anything is removed (3.0.50): a failed one leaves its files on disk
@@ -300,12 +301,13 @@ lost_tend() {  # lost_tend <project>: a run whose claude and wrapper are both go
       [ -f "$t" ] || continue
       case "${t##*/last.tmp.}" in *[!0-9]*) continue ;; esac
       { [ "$(age "$t")" -gt 300 ] && ! kill -0 "${t##*.}" 2> /dev/null; } || continue
-      s="$(kv_get "$t" started)"
-      if [ "$(kv_get "$f" state 2> /dev/null)" = working ] && is_num "$s" && [ "$(kv_get "$f" since)" -ge "$s" ] 2> /dev/null; then
+      s="$(kv_get "$t" started)"; wp="$(mtime "$t")"
+      # the task of that run: begun while it went (3.0.146: a later one of a Terminal session was closed in its place)
+      if [ "$(kv_get "$f" state 2> /dev/null)" = working ] && is_num "$s" && is_num "$wp" && [ "$(kv_get "$f" since)" -ge "$s" ] 2> /dev/null && [ "$(kv_get "$f" since)" -le "$wp" ]; then
         log_ev RUN-LOST "project=$p run=$(kv_get "$t" ts)"
         cmd_task "done" "$p" "$(kv_get "$f" task)" --status incomplete > /dev/null
       fi
-      mv "$t" "$(runs_dir "$p")/last" 2> /dev/null
+      if [ "$(runs_dir "$p")/last" -nt "$t" ]; then rm -f "$t"; else mv "$t" "$(runs_dir "$p")/last" 2> /dev/null; fi   # never over a later run's
     done
     return 0
   fi
@@ -321,16 +323,16 @@ gone_tend() {  # what a view that may not delete renamed out of the way (lock_rm
   local f="$STATE/gone.last" p d
   [ "$(age "$f")" -lt 3600 ] && [ -f "$f" ] && return 0
   : > "$f"
-  find "$STATE" -maxdepth 4 -name '*.gone.[0-9]*' -prune -exec rm -rf {} + 2> /dev/null
-  for p in $(proj_names); do
-    d="$(reports_dir "$p")"; [ -d "$d" ] && find "$d" -maxdepth 2 -name '*.gone.[0-9]*' -prune -exec rm -rf {} + 2> /dev/null
-  done
+  {
+    find "$STATE" -maxdepth 4 -name '*.gone.[0-9]*' -prune -print
+    for p in $(proj_names); do d="$(reports_dir "$p")"; [ -d "$d" ] && find "$d" -maxdepth 2 -name '*.gone.[0-9]*' -prune -print; done
+  } 2> /dev/null | grep -E '\.gone\.[0-9]+\.[0-9]+$' | while IFS= read -r d; do rm -rf "$d" 2> /dev/null; done   # its own names only (3.0.146: not "notes.gone.20261231.md")
   return 0
 }
 
 sleep_tend() {  # dispatch: a gap since the last dispatch over 10 minutes is the Mac asleep (SLEPT); every run going
   # gets it as "slept" so its RUN_MAX_MIN counts only time awake
-  local last="$1" n gap p u s
+  local last="$1" n gap p u s g
   [ -f "$STATE/sleeps" ] || sleeps_seed
   n="$(now)"; is_num "$last" || return 0
   gap=$(( n - last )); [ "$gap" -gt 600 ] || return 0
@@ -338,8 +340,10 @@ sleep_tend() {  # dispatch: a gap since the last dispatch over 10 minutes is the
   sleeps_add "$n" "$gap"
   for p in $(proj_names); do
     u="$(runs_dir "$p")/current"; [ -f "$u" ] || continue
+    # never more than the run is old (3.0.146: one started right after the machine woke got the whole night)
+    g="$gap"; s="$(kv_get "$u" started)"; is_num "$s" && [ "$n" -ge "$s" ] && [ $(( n - s )) -lt "$gap" ] && g=$(( n - s ))
     s="$(kv_get "$u" slept)"; is_num "$s" || s=0
-    kv_set "$u" slept $(( s + gap ))
+    kv_set "$u" slept $(( s + g ))
   done
 }
 
@@ -381,19 +385,30 @@ asleep_since_v() {  # asleep_since_v <var> <since> <now>: the seconds of [since,
 }
 
 resident_tend() {  # something left running 10 minutes past its time, registered with --stop, is stopped with it
-  local f n u cmd p w
+  local f n u cmd p w at
   [ -d "$RESID" ] || return 0
   n="$(now)"
   for f in "$RESID"/*__*; do
     [ -f "$f" ] || continue
     u="$(kv_get "$f" until)"; cmd="$(kv_get "$f" stop)"
     is_num "$u" && [ -n "$cmd" ] && [ "$n" -gt $(( u + 600 )) ] || continue
+    # one that failed is tried again every 10 minutes, and its record stays (3.0.146: "closed" was said before it ran)
+    at="$(kv_get "$f" stop_at 2> /dev/null)"; is_num "$at" && [ $(( n - at )) -lt 600 ] && continue
     p="$(kv_get "$f" project)"; w="$(kv_get "$f" what)"
-    mkdir -p "$(runs_dir "$p")"
-    log_ev RESIDENT-STOP "project=$p what=$w"
-    (cd "$(proj_path "$p")" 2>/dev/null && nohup /bin/bash -c "$cmd" > "$(runs_dir "$p")/stop_$w.log" 2>&1 < /dev/null &)
-    rm -f "$f"
+    mkdir -p "$(runs_dir "$p")"; kv_set "$f" stop_at "$n" || continue
+    # with the owner's login environment, as a test gate: adb or docker is on their PATH, not on the dispatch job's
+    (cd "$(proj_path "$p")" 2>/dev/null && FL_SELF="$SELF" FL_F="${f##*/}" FL_U="$u" FL_CMD="$cmd" FL_SHELL="$(plat_run_shell)" FL_ZSH="$(plat_zsh)" \
+      nohup /bin/bash -c 'if [ "$FL_SHELL" = zsh ]; then "$FL_ZSH" -lic "eval \"\$FL_CMD\""; else /bin/bash -lc "eval \"\$FL_CMD\""; fi
+        "$FL_SELF" _resident-stopped "$FL_F" "$?" "$FL_U"' > "$(runs_dir "$p")/stop_$w.log" 2>&1 < /dev/null &)
   done
+}
+cmd_resident_stopped() {  # _resident-stopped <record> <exit status> <its until>
+  local f="$RESID/${1##*/}" rc="$2" p w
+  [ -f "$f" ] || return 0
+  p="$(kv_get "$f" project)"; w="$(kv_get "$f" what)"
+  [ "$(kv_get "$f" until)" = "$3" ] || return 0   # extended meanwhile: it stays
+  if [ "$rc" = 0 ]; then rm -f "$f"; log_ev RESIDENT-STOP "project=$p what=$w"
+  else log_ev RESIDENT-STOP "project=$p what=$w rc=$(clean "$rc")"; fi
 }
 
 # ---- health: the outside things Flarmony depends on
@@ -458,8 +473,8 @@ cmd_health() {  # health: H|check|ok or fail|detail (dispatch writes it to healt
   runs="$(awk -v from=$(( n - 86400 )) '
     function v(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
     $2 !~ /^t=/ || substr($2, 3) + 0 < from { next }
-    $3 == "RUN-START" && v("agent") == "codex" { CX[v("run")] = 1 }
-    $3 == "RUN-END" && !(v("run") in CX) && v("took") + 0 >= 60 { print v("project") }' "$LOG" 2>/dev/null | sort -u)"
+    $3 == "RUN-START" && v("agent") != "" && v("agent") != "claude" { CX[v("project") " " v("run")] = 1 }
+    $3 == "RUN-END" && !((v("project") " " v("run")) in CX) && v("took") + 0 >= 60 { print v("project") }' "$LOG" 2>/dev/null | sort -u)"
   if [ -n "$runs" ]; then
     d="$(usage_buckets $(( n - 86400 )) | awk -F'|' '{ print $2 }' | sort -u)"
     for p in $runs; do

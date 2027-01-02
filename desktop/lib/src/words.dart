@@ -388,6 +388,11 @@ extension ProjectStateWords on ProjectState {
           case 'secret':
             return L("$a görev hazır ama sıra durdu: son görevin commit'inde gizli bilgi bulundu. Sorusunu cevapla.",
                 "$a tasks ready but the queue stopped: a secret was found in the last task's commit. Answer its question.");
+          // 3.0.146: still being written, or a project whose settings cannot be read: neither "starts within minutes"
+          case 'writing':
+            return L('$a görev sırada; reviewer hâlâ yazıyor, bitince başlar.', '$a tasks queued; the reviewer is still writing the first, it starts when that is done.');
+          case 'settings':
+            return L('$a görev hazır ama ayarları okunamıyor; okununcaya kadar yeni görev başlamaz.', '$a tasks ready, but the settings cannot be read; no new task starts until they can.');
           // 3.0.107 (the owner, 10 Dec: "2 görev hazır; birkaç dakika içinde başlar" while both waited on another task)
           case 'deps':
             return L('$a görev sırada; $c bitmeden başlamaz.', '$a tasks queued; they do not start before $c is done.');
@@ -438,7 +443,7 @@ extension ProjectStateWords on ProjectState {
       case 'failing':
         return L('$a kez düştü', 'fell over $a times');
       case 'queued':
-        return b == 'deps' || b == 'stuck' ? L('$a görev bekliyor', '$a tasks waiting') : L('$a görev hazır', '$a tasks ready');
+        return b == 'deps' || b == 'stuck' || b == 'writing' || b == 'settings' ? L('$a görev bekliyor', '$a tasks waiting') : L('$a görev hazır', '$a tasks ready');
       case 'limit':
         final t = int.tryParse(a);
         return t == null ? '' : L('saat ', 'at ') + clockText(t);
@@ -453,13 +458,13 @@ String healthText(String check, String detail) {
   if (check.startsWith('transcripts:')) {
     final p = check.substring(12);
     return L(
-        '$p bugün çalıştı ama token verisi okunamadı: Claude Code\'un oturum dosyası biçimi değişmiş olabilir. Limit payları ve görev ölçümleri eksik kalır.',
-        "$p ran today but its token data could not be read: Claude Code's session file format may have changed. Limit shares and task measures stay incomplete.");
+        '${shownName(p)} bugün çalıştı ama token verisi okunamadı: Claude Code\'un oturum dosyası biçimi değişmiş olabilir. Limit payları ve görev ölçümleri eksik kalır.',
+        "${shownName(p)} ran today but its token data could not be read: Claude Code's session file format may have changed. Limit shares and task measures stay incomplete.");
   }
   if (check.startsWith('fire:')) {
     final p = check.substring(5);
-    return L("$p reviewer'ı anında başlatılamadı (token geçersiz olabilir). Mesajlar bir sonraki saatlik turda işlenir.",
-        'The reviewer of $p could not be started at once (the token may be invalid). Messages are handled in the next hourly run.');
+    return L("${shownName(p)} reviewer'ı anında başlatılamadı (token geçersiz olabilir). Mesajlar bir sonraki saatlik turda işlenir.",
+        'The reviewer of ${shownName(p)} could not be started at once (the token may be invalid). Messages are handled in the next hourly run.');
   }
   return switch (check) {
     'claude' => L('Claude Code bulunamadı; arka plan görevleri başlamaz.', 'Claude Code was not found; background tasks do not start.'),
@@ -609,8 +614,8 @@ extension AttentionWords on AttentionItem {
       case 'heldstuck':
         final m = fmtDur((int.tryParse(b) ?? 0) * 60);
         return L(
-            '$a yarım kaldı; sıra $m önce durdu ve o zamandan beri bir reviewer turu bitti ama sıra açılmadı. "Şimdi başlat" reviewer\'ı yeniden çağırır; açılmazsa Flarmony sohbetinde "$project sırası neden duruyor" de.',
-            '$a was left unfinished; the queue stopped $m ago and a reviewer run has ended since, yet it did not open. "Start now" calls the reviewer again; if it does not open, say "why does the $project queue stop" in the Flarmony chat.');
+            '$a yarım kaldı; sıra $m önce durdu ve o zamandan beri bir reviewer turu bitti ama sıra açılmadı. "Şimdi başlat" reviewer\'ı yeniden çağırır; açılmazsa Flarmony sohbetinde "${shownName(project)} sırası neden duruyor" de.',
+            '$a was left unfinished; the queue stopped $m ago and a reviewer run has ended since, yet it did not open. "Start now" calls the reviewer again; if it does not open, say "why does the ${shownName(project)} queue stop" in the Flarmony chat.');
       case 'reviewersilent':
         // 3.0.127: a counts only the hours it could have run (the machine awake, nothing holding it); b: where it runs
         return b == 'local'
@@ -642,35 +647,35 @@ extension AttentionWords on AttentionItem {
 
   String get short => switch (code) {
         'asks' => L('$a soru cevabını bekliyor', '$a questions wait for your answer'),
-        'failing' => L('$project: çalışma düşüyor', '$project: runs fall over'),
-        'nosession' => L('$project: oturum yok', '$project: no session'),
-        'notick' => L('$project: oturum yanıt vermiyor', '$project: session not responding'),
+        'failing' => L('${shownName(project)}: çalışma düşüyor', '${shownName(project)}: runs fall over'),
+        'nosession' => L('${shownName(project)}: oturum yok', '${shownName(project)}: no session'),
+        'notick' => L('${shownName(project)}: oturum yanıt vermiyor', '${shownName(project)}: session not responding'),
         'limit' => L('Claude limiti doldu', 'The Claude limit is used up'),
         'net' => L('İnternet yok: işler bekliyor', 'No internet: the work waits'),
         'asksheld' => L('$a soru sonra gelecek', '$a questions come later'),
         'dispatch' => L('Mac kontrolü kurulu değil', 'The Mac check is not installed'),
         'budget' => L('Yeni görevler: ${budgetName(a)}', 'New tasks: ${budgetName(a)}'),
-        'resident' => L('$project: $a açık kaldı', '$project: $a was left on'),
+        'resident' => L('${shownName(project)}: $a açık kaldı', '${shownName(project)}: $a was left on'),
         'quota5' => L('5 saatlik limit %$a', '5-hour limit $a%'),
         'quota7' => L('Haftalık limit %$a', 'Weekly limit $a%'),
         'quotaerr' => L('Limitler okunamıyor', 'Limits cannot be read'),
-        'gate' => L('$project: testler geçmedi', '$project: tests failed'),
-        'secret' => L("$project: commit'te gizli bilgi, sıra durdu", '$project: a secret in a commit, the queue stopped'),
-        'untracked' => L('$project: $a kararını kim verdi?', '$project: who decided $a?'),
+        'gate' => L('${shownName(project)}: testler geçmedi', '${shownName(project)}: tests failed'),
+        'secret' => L("${shownName(project)}: commit'te gizli bilgi, sıra durdu", '${shownName(project)}: a secret in a commit, the queue stopped'),
+        'untracked' => L('${shownName(project)}: $a kararını kim verdi?', '${shownName(project)}: who decided $a?'),
         'pilot' => L('Pilot yavaşlattı', 'The pilot slowed down'),
-        'gatebroken' => L('$project: test komutu çalışmadı', '$project: the test command did not run'),
+        'gatebroken' => L('${shownName(project)}: test komutu çalışmadı', '${shownName(project)}: the test command did not run'),
         'health' => L('Kontrol: $a', 'Check: $a'),
-        'idle' => L('$project: iş yok', '$project: no work'),
-        'offreviewer' => L('$project: reviewer boşa çalışıyor', '$project: the reviewer runs for nothing'),
-        'tasksfail' => L('$project: $a görev üst üste yarım', '$project: $a tasks unfinished in a row'),
-        'stuck' => L('$project: sıra ilerlemiyor', '$project: the queue does not move'),
-        'heldstuck' => L('$project: sıra $a yüzünden duruyor', '$project: the queue stops at $a'),
-        'reviewersilent' => L('$project: reviewer sessiz', '$project: the reviewer is silent'),
+        'idle' => L('${shownName(project)}: iş yok', '${shownName(project)}: no work'),
+        'offreviewer' => L('${shownName(project)}: reviewer boşa çalışıyor', '${shownName(project)}: the reviewer runs for nothing'),
+        'tasksfail' => L('${shownName(project)}: $a görev üst üste yarım', '${shownName(project)}: $a tasks unfinished in a row'),
+        'stuck' => L('${shownName(project)}: sıra ilerlemiyor', '${shownName(project)}: the queue does not move'),
+        'heldstuck' => L('${shownName(project)}: sıra $a yüzünden duruyor', '${shownName(project)}: the queue stops at $a'),
+        'reviewersilent' => L('${shownName(project)}: reviewer sessiz', '${shownName(project)}: the reviewer is silent'),
         'selftest' => L('Flarmony testi geçmedi', "Flarmony's test failed"),
         'sandboxprobe' => L('Sandbox korunan dosyayı tutmadı', 'The sandbox let a protected file be written'),
         'backup' => L('Yedek gönderilemedi', 'The backup could not be sent'),
         'halt' => L('Her şey durduruldu', 'Everything stopped'),
-        'dryrun' => L('$project: deneme modunda', '$project: in trial mode'),
+        'dryrun' => L('${shownName(project)}: deneme modunda', '${shownName(project)}: in trial mode'),
         _ => code,
       };
 }

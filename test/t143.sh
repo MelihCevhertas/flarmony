@@ -64,6 +64,7 @@ rm -f "${Q143:?}/queue/10_U1.md" "${G143:?}/next_prompt.md"
 ( : ) & D143=$!; wait "$D143"
 cs task start gamma V1 > /dev/null
 printf 'pid=1\nts=t1\nstarted=1\n' > "$R143/last.tmp.$D143"; touch -t 200001010000 "$R143/last.tmp.$D143"
+L143 'kv_set "$EXECS/gamma" since 946500000'   # begun while that run went
 L143 'lost_tend gamma'
 check "a run whose end was cut off is ended"                  0 ' TASK-DONE project=gamma task=V1 status=incomplete' cat "$LOGF"
 ok "… its record is the last run's"                           '[ -f "$R143/last" ] && [ ! -e "$R143/last.tmp.$D143" ]'

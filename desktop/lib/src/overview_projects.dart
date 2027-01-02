@@ -92,7 +92,7 @@ Future<void> confirmStopRun(BuildContext context, Model model, String name) asyn
   final stop = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
-      title: Text(L('$name çalışması durdurulsun mu?', 'Stop the run of $name?'), style: const TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600)),
+      title: Text(L('${shownName(name)} çalışması durdurulsun mu?', 'Stop the run of ${shownName(name)}?'), style: const TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600)),
       content: Text(L('Süren görev yarım kalır; reviewer bir sonraki turunda yeniden planlar.', 'The running task is left unfinished; the reviewer plans it again in its next run.'),
           style: const TextStyle(fontSize: Fonts.body)),
       actions: [
@@ -146,7 +146,7 @@ class ProjectCard extends StatelessWidget {
         Expanded(
           child: Row(children: [
             Flexible(
-              child: Text(project.name,
+              child: Text(shownName(project.name),
                   maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context))),
             ),
             if (project.prio == '1') ...[const SizedBox(width: 8), FlChip(L('Öncelikli', 'Priority'), icon: 'arrow.up', color: Look.amber)],
@@ -371,7 +371,7 @@ class HeavyStepsCard extends StatelessWidget {
           Dot(model.quotaColor(s.lock.project)),
           const SizedBox(width: 8),
           Flexible(
-            child: Text('${s.lock.project} · ${s.lock.task} · ${s.lock.step}',
+            child: Text('${shownName(s.lock.project)} · ${s.lock.task} · ${s.lock.step}',
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: Look.text(context))),
           ),
           const SizedBox(width: 8),
@@ -390,7 +390,7 @@ class HeavyStepsCard extends StatelessWidget {
           const SizedBox(width: 8),
           Dot(model.quotaColor(q.project), size: 7),
           const SizedBox(width: 8),
-          Flexible(child: Text('${q.project} · ${q.task} · ${q.step}', maxLines: 1, overflow: TextOverflow.ellipsis, style: callout)),
+          Flexible(child: Text('${shownName(q.project)} · ${q.task} · ${q.step}', maxLines: 1, overflow: TextOverflow.ellipsis, style: callout)),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
@@ -407,8 +407,8 @@ class HeavyStepsCard extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-                L("Açık bırakıldı: ${r.project} · ${r.what} · ${r.until}'e kadar${r.overdue ? ' · süresi geçti' : ''}",
-                    'Left on: ${r.project} · ${r.what} · until ${r.until}${r.overdue ? ' · overdue' : ''}'),
+                L("Açık bırakıldı: ${shownName(r.project)} · ${r.what} · ${r.until}'e kadar${r.overdue ? ' · süresi geçti' : ''}",
+                    'Left on: ${shownName(r.project)} · ${r.what} · until ${r.until}${r.overdue ? ' · overdue' : ''}'),
                 style: callout.copyWith(color: r.overdue ? Look.orange(context) : Look.text(context))),
           ),
         ]),

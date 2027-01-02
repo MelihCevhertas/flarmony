@@ -14,9 +14,10 @@ stats_records() {
   local n p sf seen open st
   n="$(now)"
   # scratch files outside the state folder: a mounted view (a reviewer, the digest's chat) may not delete there
-  st="$(mktemp "${TMPDIR:-/tmp}/flarmony-st.XXXXXX")" || return 0
+  st="$(mktemp "${TMPDIR:-/tmp}/flarmony-st.XXXXXX")" || return 1   # no figures, said (3.0.146: the app showed zeros)
+  if [ -e "$LOG" ] && [ ! -r "$LOG" ]; then rm -f "$st"; return 1; fi
   # the drill is Flarmony testing itself: its runs and outcomes are no reviewer work (3.0.9)
-  [ -f "$LOG" ] && awk -v n="$n" -v plist=" $(proj_names | grep -v -x drill | tr '\n' ' ') " '
+  if [ -f "$LOG" ] && ! awk -v n="$n" -v plist=" $(proj_names | grep -v -x drill | tr '\n' ' ') " '
     $2 !~ /^t=[0-9]+$/ { next }
     { t = substr($2, 3) + 0; if (t < n - 7 * 86400) next
       p = ""; for (i = 4; i <= NF; i++) if ($i ~ /^project=/) p = substr($i, 9)
@@ -28,17 +29,19 @@ stats_records() {
       if (t >= n - 86400) { r1[p]++; q1[p] += q; s1[p] += d }
       next }
     # only the ones that ended well (3.0.140: "10 done" beside a score card with 6 of 10)
-    $3 == "TASK-DONE" { for (i = 4; i <= NF; i++) if ($i ~ /^status=/ && tolower(substr($i, 8)) ~ /^done/) { done[p]++; break }; next }
+    $3 == "TASK-DONE" { for (i = 4; i <= NF; i++) if ($i ~ /^status=/ && tolower(substr($i, 8)) ~ /^done/) { done[p]++; break }
+      for (i = 4; i <= NF; i++) if ($i ~ /^task=/) DT[p "|" substr($i, 6)] = ($0 ~ / status=done/); next }
+    $3 == "GATE-FAIL" { for (i = 4; i <= NF; i++) if ($i ~ /^task=/) { k = p "|" substr($i, 6); if (DT[k]) { done[p]--; DT[k] = 0 } }; next }   # its tests failed (3.0.146)
     $3 == "REVIEW-OUTCOME" { k = ""; r = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^task=/) k = substr($i, 6); if ($i ~ /^result=/) r = substr($i, 8) }
       R[p "|" k] = r; next }
-    $3 == "ASK-ANSWERED" { v = "app"; q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^via=/) v = substr($i, 5); if ($i ~ /^q=/) q = substr($i, 3) }
+    $3 == "ASK-ANSWERED" || $3 == "ASK-ANSWER-CONFIRMED" { v = "app"; q = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^via=/) v = substr($i, 5); if ($i ~ /^q=/) q = substr($i, 3) }
       printf "A|%s|%s|%s|%d\n", p, q, v, t; next }
     END {
       for (x in R) { split(x, a, "|"); if (R[x] == "accepted") acc[a[1]]++; else if (R[x] == "rejected") rej[a[1]]++ }
       m = split(substr(plist, 2), L, " ")
       for (i = 1; i <= m; i++) { p = L[i]; if (p == "") continue
         printf "R|%s|%d|%d|%d|%d|%d|%d\n", p, r1[p], q1[p], (s1[p] + 30) / 60, r7[p], q7[p], (s7[p] + 30) / 60
-        printf "O|%s|%d|%d|%d\n", p, done[p], acc[p], rej[p] } }' "$LOG" > "$st"
+        printf "O|%s|%d|%d|%d\n", p, done[p], acc[p], rej[p] } }' "$LOG" > "$st"; then rm -f "$st"; return 1; fi
   grep -v '^A|' "$st"
   for p in $(proj_names); do
     [ "$p" = drill ] && continue
@@ -64,7 +67,7 @@ stats_records() {
 
 cmd_stats() {  # stats [--records]: reviewer runs, accepted and rejected tasks, the flow of questions (last 24 h / 7 days)
   local out
-  out="$(stats_records)"
+  out="$(stats_records)" || die "the figures could not be read"
   if [ "${1:-}" = --records ]; then printf '%s\n' "$out"; return 0; fi
   printf '%s\n' "$out" | awk -F'|' -v own="$OWNER_NAME" '
     $1 == "R" { printf "%-14s reviewer 24 h: %d runs (%d empty), %d min · 7 d: %d runs (%d empty), %d min\n", $2, $3, $4, $5, $6, $7, $8 }

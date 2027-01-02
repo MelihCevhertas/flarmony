@@ -44,8 +44,8 @@ app_tend() {  # dispatch: rebuild the owner's app when the live release changed 
   [ "$APP_UPDATE" = on ] || return 0
   d="$(app_dir)"
   pid="$(kv_get "$d/current" pid 2>/dev/null)"; id="$(kv_get "$d/current" id 2>/dev/null)"
-  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
-    if [ "$(age "$d/current")" -gt $(( APP_UPDATE_MAX_MIN * 60 )) ]; then
+  if run_is_own "$d/current"; then
+    if awake_over "$d/current" "$APP_UPDATE_MAX_MIN"; then
       kill_tree "$pid"; log_ev APP-UPDATE-TIMEOUT "id=$id after=${APP_UPDATE_MAX_MIN}m"; rm -f "$d/current"
     fi
     return 0
@@ -84,15 +84,16 @@ app_tend() {  # dispatch: rebuild the owner's app when the live release changed 
   FL_SH="$build" FL_SELF="$SELF" FL_ID="$id" FL_UI="$(app_want_ui)" FL_OPEN="$op" FL_DIR="$(dirname "$(mac_app)")" \
     nohup /bin/bash -c 'if [ "$FL_UI" = flutter ]; then /bin/bash "$FL_SH" --install "$FL_DIR" --as main $FL_OPEN; else /bin/bash "$FL_SH" --update; fi
       "$FL_SELF" _app-ended "$FL_ID" "$?"' > "$d/$id.log" 2>&1 < /dev/null &
-  printf 'pid=%s\nid=%s\nfrom=%s\nui=%s\n' "$!" "$id" "$was" "$(app_want_ui)" > "$d/current"; printf '%s\n' "$id" > "$d/last"
+  pid="$!"; printf 'pid=%s\nid=%s\nfrom=%s\nui=%s\nsha=%s\npst=%s\n' "$pid" "$id" "$was" "$(app_want_ui)" "$(release_sha)" "$(pid_started "$pid")" > "$d/current"; printf '%s\n' "$id" > "$d/last"
   log_ev APP-UPDATE-START "id=$id version=$VERSION sha=$(release_sha) from=$(clean "${was% *}") from_sha=$(clean "${was#* }")"
 }
 
 app_ended() {  # app_ended <id> <exit status|lost>: the log line first, then the "running" mark goes (3.0.34's order)
-  local id="$1" rc="$2" d ro
-  d="$(app_dir)"
+  local id="$1" rc="$2" d ro sh
+  d="$(app_dir)"; sh=""; [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ] && sh="$(kv_get "$d/current" sha 2> /dev/null)"   # the release it was for
   # reopen= (3.0.42): yes, no (it was running and is not now: The owner opens it) or - (it was not running)
-  ro=-; grep -q '^reopened: ' "$d/$id.log" 2>/dev/null && ro=yes; grep -q '^not reopened: ' "$d/$id.log" 2>/dev/null && ro=no
+  # (opened: a first install that was to open it, 3.0.146)
+  ro=-; grep -qE '^(re)?opened: ' "$d/$id.log" 2>/dev/null && ro=yes; grep -qE '^not (re)?opened: ' "$d/$id.log" 2>/dev/null && ro=no
   if [ "$rc" = 0 ] && ! app_behind > /dev/null && [ "$ro" = no ]; then
     # in place but not running again: a failed update for the owner, who finds their app closed (3.0.54; 3.0.41
     # left it closed). The dispatch tries to open it again (app_reopen_tend); the build is not redone
@@ -100,8 +101,8 @@ app_ended() {  # app_ended <id> <exit status|lost>: the log line first, then the
   elif [ "$rc" = 0 ] && ! app_behind > /dev/null; then log_ev APP-UPDATED "id=$id version=$VERSION sha=$(release_sha) reopen=$ro"; rm -f "$d/tried"
   elif [ "$rc" = 3 ]; then   # fetch-macos.sh: not on the release yet (3.0.123), or the download broke off (3.0.137): not a
     # failure of this release, tried again
-    log_ev APP-UPDATE-FAILED "id=$id rc=3 reason=not-on-the-release-yet version=$VERSION"; rm -f "$d/tried"; : > "$d/wait"
-  else log_ev APP-UPDATE-FAILED "id=$id rc=$(clean "$rc") reason=$(clean "$(grep -m 1 -E 'error:|not found' "$d/$id.log" 2>/dev/null | cut -c1-120)")"; fi
+    log_ev APP-UPDATE-FAILED "id=$id rc=3 reason=not-on-the-release-yet version=$VERSION${sh:+ sha=$sh}"; rm -f "$d/tried"; : > "$d/wait"
+  else log_ev APP-UPDATE-FAILED "id=$id rc=$(clean "$rc") reason=$(clean "$(grep -m 1 -E 'error:|not found' "$d/$id.log" 2>/dev/null | cut -c1-120)")${sh:+ sha=$sh}"; fi
   [ "$(kv_get "$d/current" id 2>/dev/null)" = "$id" ] && rm -f "$d/current"
   return 0
 }
@@ -134,12 +135,15 @@ deploy_verify_tend() {
   r="$(awk -v t="$t" -v n="$(now)" -v max=$(( (RUN_MAX_MIN + 30) * 60 )) -v ha="$ha" -v sh="$sh" '
     function val(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
     $2 !~ /^t=/ { next }
-    { x = substr($2, 3) + 0; k = val("project") " " val("run"); ps = val("project") " " val("session") }
-    $3 == "RUN-START" && x < t { R[k] = 1; if (val("session") != "") S[ps] = k }
+    # a project has one run at a time, so a task line is of the run that started last (3.0.146: only Claude Code says a
+    # session, so the tasks of a run on Codex or agy were left out; and one done before the release counted as unfinished)
+    { x = substr($2, 3) + 0; k = val("project") " " val("run"); ps = val("project") }
+    $3 == "RUN-START" { S[ps] = k; if (x < t) R[k] = 1 }
     $3 == "RUN-END" && x < t { delete R[k] }
     $3 == "RUN-END" && x >= t && (k in R) { E[k] = val("rc"); ET[k] = x }
     $3 == "TASK-START" && (ps in S) && (S[ps] in R) { TK[S[ps]] = val("task") }
-    $3 == "TASK-DONE" && x >= t && (ps in S) && (S[ps] in R) { TK[S[ps]] = val("task"); TS[S[ps]] = (val("status") == "" ? "done" : val("status")) }
+    $3 == "TASK-DONE" && (ps in S) && (S[ps] in R) { TK[S[ps]] = val("task"); TS[S[ps]] = (val("status") == "" ? "done" : val("status")) }
+    $3 == "APP-UPDATE-FAILED" && val("rc") == "3" { next }   # not on the release yet: tried again, no verdict (3.0.146)
     ($3 == "APP-UPDATED" || $3 == "APP-UPDATE-FAILED" || $3 == "APP-UPDATE-TIMEOUT") && x >= t && (sh == "" || val("sha") == "" || val("sha") == sh) { own = 1; app = ($3 == "APP-UPDATED" && val("reopen") != "no") ? "yes" : "no" }
     $3 == "APP-REOPEN" && x >= t && own && val("result") == "yes" { app = "yes" }   # the reopening of this update only
     END { run = 0; ok = 0; bad = 0; left = 0; nd = 0; tl = ""
@@ -188,6 +192,11 @@ app_status() {  # one line for doctor, health and `flarmony app`: where the owne
   local ui=""
   v="$(plat_app_version)"
   if [ -z "$v" ] && [ -f "$(app_dir)/wanted" ]; then
+    if [ -f "$(app_dir)/current" ]; then echo "updating: no Flarmony.app yet → $VERSION (the dispatch is building it)"; return 0; fi
+    if [ "$APP_UPDATE" != on ]; then echo "wanted: no Flarmony.app yet, and APP_UPDATE=off: ~/flarmony/$(app_builder)"; return 0; fi
+    if [ "$(head -n 1 "$(app_dir)/tried" 2>/dev/null)" = "$VERSION $(release_sha) $(app_want_ui)" ]; then   # (3.0.146: it was said to wait)
+      echo "failed: no Flarmony.app yet: putting it in failed (~/.flarmony-state/app/); ~/flarmony/$(app_builder)"; return 0
+    fi
     echo "wanted: no Flarmony.app yet (it could not be had when Flarmony was installed): the dispatch puts it in ~/Applications when it can"; return 0
   fi
   [ -n "$v" ] || { echo "none: no Flarmony.app of $OWNER_NAME's ($(app_builder) builds it)"; return 0; }
@@ -214,7 +223,9 @@ cmd_app() {  # app [status] | app flutter
     status) printf 'APP %s\n' "$(app_status)"; printf 'FLUTTER-APP %s\n' "$(fapp_status)" ;;
     flutter)
       [ "$(app_want_ui)" != flutter ] || { echo "MAC_APP=flutter: Flarmony.app itself is the Flutter app (flarmony app status)"; return 0; }
-      mkdir -p "$(app_dir)"; : > "$(app_dir)/flutter.request"
+      { [ "$(plat_os)" = macos ] && [ "$APP_UPDATE" = on ]; } || [ -n "${FLARMONY_MOUNT_ROOT:-}" ] ||
+        die "the dispatch does not build it ($([ "$(plat_os)" = macos ] && echo APP_UPDATE=off || echo "macOS only")): ~/flarmony/desktop/build-macos.sh --install ~/Applications"
+      { mkdir -p "$(app_dir)" && : > "$(app_dir)/flutter.request"; } 2> /dev/null || die "cannot write $(app_dir)/flutter.request"
       echo "REQUESTED (the next dispatch builds \"Flarmony Flutter\" beside Flarmony.app, in ~/Applications; flarmony app status)" ;;
     *) die "app: status | flutter (the dispatch keeps $OWNER_NAME's Flarmony.app at the live release, and Flarmony Flutter.app once asked for; APP_UPDATE=off: by hand)" ;;
   esac
@@ -248,8 +259,8 @@ fapp_tend() {  # dispatch: build the Flutter app when it was asked for, or when 
   # MAC_APP=flutter (3.0.122): Flarmony.app is the Flutter app; the one beside it is no longer kept (the owner removes it)
   [ "$(app_want_ui)" = flutter ] && [ ! -f "$d/flutter.current" ] && { rm -f "$d/flutter.request"; return 0; }
   pid="$(kv_get "$d/flutter.current" pid 2>/dev/null)"; id="$(kv_get "$d/flutter.current" id 2>/dev/null)"
-  if is_num "$pid" && kill -0 "$pid" 2>/dev/null; then
-    if [ "$(age "$d/flutter.current")" -gt $(( FAPP_MAX_MIN * 60 )) ]; then
+  if run_is_own "$d/flutter.current"; then
+    if awake_over "$d/flutter.current" "$FAPP_MAX_MIN"; then
       kill_tree "$pid"; log_ev FLUTTER-APP-TIMEOUT "id=$id after=${FAPP_MAX_MIN}m"; rm -f "$d/flutter.current"
     fi
     return 0
@@ -271,7 +282,7 @@ fapp_tend() {  # dispatch: build the Flutter app when it was asked for, or when 
   # shellcheck disable=SC2016  # the inner script expands its own variables
   FL_SH="$build" FL_DIR="$(dirname "$(plat_fapp)")" FL_SELF="$SELF" FL_ID="$id" \
     nohup /bin/bash -c '/bin/bash "$FL_SH" --install "$FL_DIR"; "$FL_SELF" _fapp-ended "$FL_ID" "$?"' > "$d/flutter-$id.log" 2>&1 < /dev/null &
-  printf 'pid=%s\nid=%s\nfrom=%s\n' "$!" "$id" "$was" > "$d/flutter.current"
+  pid="$!"; printf 'pid=%s\nid=%s\nfrom=%s\npst=%s\n' "$pid" "$id" "$was" "$(pid_started "$pid")" > "$d/flutter.current"
   log_ev FLUTTER-APP-START "id=$id version=$VERSION sha=$(release_sha) why=$why from=$(clean "${was% *}") from_sha=$(clean "${was#* }")"
 }
 

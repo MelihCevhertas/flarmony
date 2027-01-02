@@ -8,18 +8,21 @@
 # stays as it is: the reviewer's rules update (review's rules|outdated) still covers that case.
 
 section_replace() {  # section_replace <CLAUDE.md> <section file>: the CLAUDE.md with Flarmony's section replaced
-  # The section runs from its heading to the next "## " heading outside a ``` block, or to the end of the file.
+  # The section runs from its heading to the next heading of its level or above ("## ", "# ") outside a code block, or to the end.
   # Exit 3 when there is not exactly one such heading.
   awk -v newf="$2" '
     BEGIN { while ((getline l < newf) > 0) N = N l "\n"; close(newf) }
     { L[NR] = $0 }
     END {
-      s = 0; e = 0; c = 0; fence = 0
+      s = 0; e = 0; c = 0; fence = ""
       for (i = 1; i <= NR; i++) {
-        if (L[i] ~ /^```/) { fence = !fence; continue }
+        # a fence of ``` or ~~~, up to three spaces in, closed by its own kind; a heading up to three spaces in too
+        # (3.0.146: "  ## Our rules" after the section was no end of it, and went away with it)
+        h = L[i]; if (h ~ /^ ? ? ?[^ ]/) sub(/^ +/, "", h)
+        if (h ~ /^(```|~~~)/) { if (!fence) fence = substr(h, 1, 3); else if (index(h, fence) == 1) fence = ""; continue }
         if (fence) continue
         if (L[i] ~ /^## Executor scheduling and the heavy-step lock/) { c++; if (!s) s = i; continue }
-        if (s && !e && L[i] ~ /^## /) e = i
+        if (s && !e && h ~ /^#?#[ \t]/) e = i
       }
       if (c != 1) exit 3
       if (!e) e = NR + 1
@@ -61,8 +64,15 @@ section_tend() {  # section_tend <project>: dispatch, on the Mac
   if ! section_replace "$cm" "$sec" > "$tmp" 2> /dev/null; then
     rm -f "$tmp"; log_ev SECTION-SKIP "project=$p reason=not-found"; return 0
   fi
-  bak="$STATE/sections/$p.CLAUDE.md.$(now)"; cp "$cm" "$bak"
-  cat "$tmp" > "$cm" && rm -f "$tmp"   # in place: the file keeps its mode, its links and its owner
+  # a whole copy first, and the whole new text after (3.0.146: on a full disk CLAUDE.md was left cut off and committed)
+  bak="$STATE/sections/$p.CLAUDE.md.$(now)"
+  if ! { cp "$cm" "$bak" && cmp -s "$cm" "$bak"; } 2> /dev/null; then
+    rm -f "$tmp" "$bak"; log_ev SECTION-FAILED "project=$p reason=backup"; return 0
+  fi
+  if ! { cat "$tmp" > "$cm" && cmp -s "$tmp" "$cm"; } 2> /dev/null; then   # in place: the file keeps its mode, its links and its owner
+    cat "$bak" > "$cm"; rm -f "$tmp"; log_ev SECTION-FAILED "project=$p reason=write"; return 0
+  fi
+  rm -f "$tmp"
   sha=-
   if [ "$tracked" = 1 ]; then
     if git -C "$dir" commit -q -m "Flarmony $VERSION: its section of CLAUDE.md" -- CLAUDE.md > "$f.commit" 2>&1; then

@@ -25,8 +25,11 @@ shellcheck -s bash -f gcc "$T/all.sh" > "$T/sc" 2>&1 || out=1
 # shellcheck disable=SC2016  # an awk program
 awk 'NR == FNR { f[$1] = $2; l[$1] = $3; next }
   { split($0, p, ":"); k = p[2]; if (k in f) { sub(/^[^:]*:[0-9]+:/, f[k] ":" l[k] ":"); print } else print }' "$T/map" "$T/sc"
-for f in "$R"/bin/flarmony-mnt "$R"/bin/cc-sched "$R"/bin/cc-sched-mnt "$R"/tools/*.sh "$R"/test/selftest.sh "$R"/test/run_tests.sh "$R"/test/t108.sh "$R"/test/t110.sh "$R"/test/t112.sh "$R"/test/t113.sh "$R"/test/t114.sh "$R"/test/t115.sh "$R"/test/t117.sh "$R"/test/t118.sh "$R"/test/t119.sh "$R"/test/t120.sh "$R"/test/t121.sh "$R"/test/t122.sh "$R"/test/t123.sh "$R"/test/t124.sh "$R"/test/t125.sh "$R"/test/t126.sh "$R"/test/t127.sh "$R"/test/t128.sh "$R"/test/t129.sh "$R"/test/t130.sh "$R"/test/t131.sh "$R"/test/t132.sh "$R"/test/t133.sh "$R"/test/t134.sh "$R"/test/t135.sh "$R"/test/t136.sh "$R"/test/t137.sh "$R"/test/t138.sh "$R"/test/t139.sh "$R"/test/t140.sh "$R"/test/t141.sh "$R"/test/t142.sh "$R"/test/t143.sh "$R"/test/t144.sh "$R"/desktop/build-macos.sh "$R"/desktop/fetch-macos.sh "$R"/windows/build.sh "$R"/windows/setup/setup-root.sh "$R"/windows/setup/setup-user.sh "$R"/install.sh "$R"/macapp/build.sh "$R"/macapp/install-app.sh "$R"/macapp/tests.sh; do
-  shellcheck -x -s bash -f gcc "$f" 2>&1 | sed "s#^$R/##"
+for f in "$R"/bin/flarmony-mnt "$R"/bin/cc-sched "$R"/bin/cc-sched-mnt "$R"/tools/*.sh "$R"/test/selftest.sh "$R"/test/run_tests.sh "$R"/test/t108.sh "$R"/test/t110.sh "$R"/test/t112.sh "$R"/test/t113.sh "$R"/test/t114.sh "$R"/test/t115.sh "$R"/test/t117.sh "$R"/test/t118.sh "$R"/test/t119.sh "$R"/test/t120.sh "$R"/test/t121.sh "$R"/test/t122.sh "$R"/test/t123.sh "$R"/test/t124.sh "$R"/test/t125.sh "$R"/test/t126.sh "$R"/test/t127.sh "$R"/test/t128.sh "$R"/test/t129.sh "$R"/test/t130.sh "$R"/test/t131.sh "$R"/test/t132.sh "$R"/test/t133.sh "$R"/test/t134.sh "$R"/test/t135.sh "$R"/test/t136.sh "$R"/test/t137.sh "$R"/test/t138.sh "$R"/test/t139.sh "$R"/test/t140.sh "$R"/test/t141.sh "$R"/test/t142.sh "$R"/test/t143.sh "$R"/test/t144.sh "$R"/test/t145.sh "$R"/test/t146.sh "$R"/desktop/build-macos.sh "$R"/desktop/fetch-macos.sh "$R"/windows/build.sh "$R"/windows/setup/setup-root.sh "$R"/windows/setup/setup-user.sh "$R"/install.sh "$R"/macapp/build.sh "$R"/macapp/install-app.sh "$R"/macapp/tests.sh; do
+  # run_tests.sh with all it sources: without shellcheck's dataflow, which took 6 GB (3.0.146: the kernel killed it), and
+  # the one rule that guesses without it
+  x=true; n=SC0000; case "$f" in */run_tests.sh) x=false; n=SC2086 ;; esac
+  shellcheck -x -s bash -f gcc --extended-analysis="$x" -e "$n" "$f" 2>&1 | sed "s#^$R/##"
   [ "${PIPESTATUS[0]}" = 0 ] || out=1
 done
 exit "$out"

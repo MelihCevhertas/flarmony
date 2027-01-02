@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'items.dart';
 import 'look.dart';
 import 'model.dart';
 import 'presence.dart';
@@ -260,7 +261,7 @@ class LanesPainter extends CustomPainter {
     final nameMax = size.width / 4; // a very long name is cut, the chart keeps its room
     var labelW = 0.0;
     for (final l in lanes) {
-      labelW = math.max(labelW, _text(l, look.label, max: nameMax).width);
+      labelW = math.max(labelW, _text(shownName(l), look.label, max: nameMax).width);
     }
     labelW += 8;
     final plot = Rect.fromLTRB(labelW, 0, size.width, size.height - 22);
@@ -270,7 +271,7 @@ class LanesPainter extends CustomPainter {
     double cy(String p) => plot.top + band * (lanes.indexOf(p) + 0.5);
     _timeAxis(canvas, plot, size.width, data.from, data.to, look);
     for (var i = 0; i < lanes.length; i++) {
-      final tp = _text(lanes[i], look.label, max: nameMax);
+      final tp = _text(shownName(lanes[i]), look.label, max: nameMax);
       tp.paint(canvas, Offset(labelW - 6 - tp.width, plot.top + band * (i + 0.5) - tp.height / 2));
     }
     Rect bar(TLItem i, double ratio) {
@@ -531,7 +532,7 @@ class TimelineLegend extends StatelessWidget {
     final n = model.timelineFilter.hiddenCount(names);
     return Wrap(key: const Key('timeline-legend'), spacing: 14, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
       for (final p in model.projects)
-        LegendToggle(model: model, entry: TimelineFilter.project(p.name), group: projects, keepOne: true, color: model.quotaColor(p.name), text: p.name),
+        LegendToggle(model: model, entry: TimelineFilter.project(p.name), group: projects, keepOne: true, color: model.quotaColor(p.name), text: shownName(p.name)),
       LegendToggle(model: model, entry: k[0], group: k, color: tint(Look.grayRgb, 0.5), text: L('soluk: yarım kalan ya da sıraya dönen görev', 'faded: task left unfinished or back in the queue')),
       LegendToggle(model: model, entry: k[1], group: k, color: Look.amber, text: L('ağır adım', 'heavy step'), thin: true),
       LegendToggle(model: model, entry: k[2], group: k, color: tint(Look.grayRgb, 0.6), text: L('ağır adım beklemesi', 'heavy step waiting'), thin: true),

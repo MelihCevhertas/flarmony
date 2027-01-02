@@ -4,9 +4,9 @@
 # ---- prompt headers: "Model: sonnet" and "When: night" in the first 15 lines
 
 prompt_model() {  # the model a prompt asks for (opus, sonnet, haiku), else nothing
-  head -n 15 "$1" 2>/dev/null | sed -n 's/^[Mm]odel: *\([A-Za-z]*\).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]' | grep -E '^(opus|sonnet|haiku)$'
+  head -n 15 "$1" 2>/dev/null | sed -n 's/^[Mm]odel:[[:space:]]*\([A-Za-z]*\).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]' | grep -E '^(opus|sonnet|haiku)$'
 }
-prompt_night() { head -n 15 "$1" 2>/dev/null | grep -Eiq '^When: *night'; }
+prompt_night() { head -n 15 "$1" 2>/dev/null | grep -Eiq '^When:[[:space:]]*night'; }
 
 # ---- tasks: their commits and their cost
 
@@ -55,7 +55,7 @@ task_tree() {  # task_tree <dir> [<reports dir>]: a fingerprint of what is not c
 ranges_backfill() {  # once per project folder that is a git repo; again (hourly, 5 times at most) while git failed
   # for one of its tasks (3.0.56: a failed backfill was never retried; RANGES-RETRY)
   local p dir rf r rc fails k
-  [ -f "$LOG" ] || return 0
+  [ -f "$LOG" ] && [ -r "$LOG" ] || return 0
   for p in $(proj_names); do
     [ "$p" = drill ] && continue
     # .done2 (3.0.11): first commits; .done3 (3.0.16): branches; .done4 (3.0.51): tasks that made no commit
@@ -69,7 +69,7 @@ ranges_backfill() {  # once per project folder that is a git repo; again (hourly
         for (i = 4; i <= NF; i++) { if ($i ~ /^task=/) k = substr($i, 6); if ($i ~ /^took=/) took = substr($i, 6)
           if ($i ~ /^from=/) f = substr($i, 6); if ($i ~ /^to=/) t = substr($i, 4) }
         if (f != "" && t != "" && f != t) next
-        if (k != "" && took ~ /^[0-9]+$/) print k, substr($2, 3) - took, substr($2, 3) }' "$LOG" > "$rf.want"
+        if (k != "" && took ~ /^[0-9]+$/) print k, substr($2, 3) - took, substr($2, 3) }' "$LOG" > "$rf.want" || { rm -f "$rf.want"; continue; }
     # the 30 days by Flarmony's clock (3.0.112: git's own --since=30.days counted from the real time; the tests' fixed
     # day, 16 Nov 2026, was over 30 days back from 16 Dec on, and ten tests failed in every tree)
     git -C "$dir" log --all --format='%H %ct %P' --since="@$(( $(now) - 30 * 86400 ))" 2>/dev/null > "$rf.log"
@@ -79,7 +79,8 @@ ranges_backfill() {  # once per project folder that is a git repo; again (hourly
       [ "$rc" = 2 ] && fails=$(( fails + 1 ))
       [ -n "$r" ] && printf '%s|%s\n' "$t" "$r"
     done < "$rf.want" > "$rf.tmp"
-    mv "$rf.tmp" "$rf"; rm -f "$rf.want" "$rf.log" "$rf.done" "$rf.done2" "$rf.done3"
+    mv "$rf.tmp" "$rf" || continue   # not kept: not done (3.0.146)
+    rm -f "$rf.want" "$rf.log" "$rf.done" "$rf.done2" "$rf.done3"
     k="$(head -n 1 "$rf.retry" 2>/dev/null)"; is_num "$k" || k=0
     if [ "$fails" -gt 0 ] && [ "$k" -lt 5 ]; then
       printf '%s\n' "$(( k + 1 ))" > "$rf.retry"; log_ev RANGES-RETRY "project=$p unknown=$fails try=$(( k + 1 ))"
@@ -119,7 +120,7 @@ ranges_one() {  # ranges_one <dir> <log> <start> <end>: "from|to" of the commits
 # status/<project>: task|status, read by the score card over the log's status.
 status_backfill() {
   local p sf
-  [ -f "$LOG" ] || return 0
+  [ -f "$LOG" ] && [ -r "$LOG" ] || return 0
   for p in $(proj_names); do
     [ "$p" = drill ] && continue
     sf="$STATE/status/$p"; [ -f "$sf.done1" ] && continue
@@ -154,10 +155,11 @@ range_of() {  # range_of <project> <task>: "from to" from ranges/<project>, else
 # A changed file is product code unless it is words (.md .txt .rst), a dotfile or dot-folder at the repo's top
 # (.gitignore, .claude/, .github/), or lies in a docs, doc, spec, specs, test, tests, integration_test or e2e folder.
 # A task without a known commit range counts as no code: nothing to show for it.
-code_file() { printf '%s/code/%s' "$STATE" "$1"; }
-code_change() {  # code_change <dir> <from> <to>: 1 if a changed file is product code, else 0
-  git -C "$1" diff --name-only "$2" "$3" 2>/dev/null | awk '
-    { f = $0; low = tolower(f)
+code_file() { printf '%s/code/%s.2' "$STATE" "$1"; }   # .2: 3.0.146, the answers before it took "açıklama.md" for code
+code_change() {  # code_change <dir> <from> <to>: 1 if a changed file is product code, else 0; fails when git cannot say
+  local l; l="$(git -C "$1" -c core.quotePath=false diff --name-only "$2" "$3" 2>/dev/null)" || return 1
+  printf '%s\n' "$l" | sed 's/^"//; s/"$//' | awk '
+    { f = $0; low = tolower(f); if (f == "") next
       if (low ~ /\.(md|txt|rst)$/ || f ~ /^\./) next
       if (("/" low "/") ~ /\/(docs?|specs?|tests?|integration_test|e2e)\//) next
       c = 1 }
@@ -174,7 +176,7 @@ code_tasks() {  # code_tasks <from epoch>: "project task" for tasks ended since 
       dir="$(proj_path "$p")"
       git -C "$dir" cat-file -e "$to^{commit}" 2>/dev/null || continue   # the commits are gone: unknown, not cached
       [ "$f" = "$EMPTY_TREE" ] || git -C "$dir" cat-file -e "$f^{commit}" 2>/dev/null || continue
-      v="$(code_change "$dir" "$f" "$to")"
+      v="$(code_change "$dir" "$f" "$to")" || continue
       { mkdir -p "$STATE/code" && printf '%s|%s|%s|%s\n' "$k" "$f" "$to" "$v" >> "$cf"; } 2>/dev/null   # task|from|to|answer
     fi
     [ "$v" = 1 ] && printf '%s %s\n' "$p" "$k"
@@ -206,8 +208,12 @@ task_records() {  # task_records <from epoch>: K|project|task|start|end|status|f
       }
       # 3.0.9: found afterwards; 3.0.16: also when HEAD did not move (its commits on another branch)
       if ((f == "-" || to == "-" || f == to) && ((p "|" k) in RGF)) { f = RGF[p "|" k]; to = RGT[p "|" k] }
-      if (t >= from && p != "") printf "K|%s|%s|%d|%d|%s|%s|%s|%s\n", p, k, t - took, t, st, f, to, se
-    }' ${old:+"$old"} "$LOG"
+      if (t >= from && p != "") { n++; A[n] = "K|" p "|" k "|" t - took "|" t; ST[n] = st; Z[n] = f "|" to "|" se; LN[p "|" k] = n }
+    }
+    # its tests failed (3.0.146: it stood there as done, with a green mark)
+    $3 == "GATE-FAIL" { p = k = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); if ($i ~ /^task=/) k = substr($i, 6) }
+      if (((p "|" k) in LN) && ST[LN[p "|" k]] ~ /^done/) ST[LN[p "|" k]] = "gate-failed" }
+    END { for (i = 1; i <= n; i++) print A[i] "|" ST[i] "|" Z[i] }' ${old:+"$old"} "$LOG"
   rm -f "$rf"
 }
 
@@ -221,7 +227,8 @@ task_costs() {  # C|project|task|start|end|status|$|from|to|method for the last 
   if [ -n "${FLARMONY_MOUNT_ROOT:-}" ]; then cat "$STATE/task_costs" 2>/dev/null; return 0; fi
   b="$STATE/.tc-b.$$"; k="$STATE/.tc-k.$$"
   usage_buckets $(( n - 8 * 86400 )) > "$b"
-  task_records $(( n - 30 * 86400 )) > "$k"
+  # a log that cannot be read is no "no tasks": the last good list stays (3.0.146)
+  if ! task_records $(( n - 30 * 86400 )) > "$k" || { [ -e "$LOG" ] && [ ! -r "$LOG" ]; }; then rm -f "$b" "$k"; cat "$STATE/task_costs" 2> /dev/null; return 0; fi
   # S|session|bucket|µ$ from each session's own caches (usage_buckets has just brought them up to date)
   awk -F'|' '$1 == "K" && $9 != "-" && $9 != "" { print $9 }' "$k" | sort -u | while read -r sid; do
     case "$sid" in *[!0-9a-f-]*) continue ;; esac
@@ -251,13 +258,15 @@ task_costs() {  # C|project|task|start|end|status|$|from|to|method for the last 
   cat "$STATE/task_costs"
 }
 
-outcomes() {  # O|project|task|accepted or rejected — the reviewers' latest word on each task (REVIEW-OUTCOME)
+outcomes() {  # outcomes [older]: O|project|task|accepted or rejected — the reviewers' latest word on each task (REVIEW-OUTCOME);
+  # older: the rotated lines too (3.0.146: the older tasks had lost theirs)
+  local old=""; [ "${1:-}" = older ] && [ -f "$LOG.old" ] && old="$LOG.old"
   [ -f "$LOG" ] || return 0
   awk '$3 == "REVIEW-OUTCOME" {
       p = ""; k = ""; r = ""
       for (i = 4; i <= NF; i++) { if ($i ~ /^project=/) p = substr($i, 9); else if ($i ~ /^task=/) k = substr($i, 6); else if ($i ~ /^result=/) r = substr($i, 8) }
       if (p != "" && k != "") R[p "|" k] = r }
-    END { for (x in R) printf "O|%s|%s\n", x, R[x] }' "$LOG"
+    END { for (x in R) printf "O|%s|%s\n", x, R[x] }' ${old:+"$old"} "$LOG"
 }
 
 cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the recent tasks with their time, API value and commits
@@ -273,7 +282,7 @@ cmd_tasks() {  # tasks [project] [--refresh] | tasks <project> --older: the rece
   if [ "$older" = 1 ]; then   # 3.0.43 (Codex): tasks that ended 30 to 365 days ago, for their commits and reason, no cost
     [ -n "$p" ] || die "usage: flarmony tasks <project> --older"
     oc="$(mktemp "${TMPDIR:-/tmp}/flarmony-oc.XXXXXX")" || return 0
-    outcomes > "$oc"
+    outcomes older > "$oc"
     # and each one's reason (R|project|task|reason, 3.0.47: the older rows came without it)
     task_records $(( $(now) - 365 * 86400 )) | awk -F'|' -v fo="$oc" -v p="$p" -v to30=$(( $(now) - 30 * 86400 )) -v rf="$(reasons_file "$p")" '
       BEGIN { while ((getline l < rf) > 0) { k = l; sub(/\|.*/, "", k); w = l; sub(/^[^|]*\|[^|]*\|/, "", w); if (w != "") W[k] = w } }

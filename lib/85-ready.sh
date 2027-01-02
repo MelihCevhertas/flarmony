@@ -181,9 +181,9 @@ doctor_loop() {  # doctor's part: the loop can run here (ok/bad/wrn are cmd_doct
   done <<EOF_LB
 $(loop_blockers)
 EOF_LB
-  # a run that ended at once with a known reason, since the last one that went well (per project and kind)
+  # a run that ended with a known reason, since the last one that went well (per project and kind)
   while read -r p k w; do
-    [ -n "$w" ] && wrn "$p: its $k stopped at once ($w)"
+    [ -n "$w" ] && wrn "$p: its $k stopped ($w)"
   done <<EOF_FW
 $(awk '
     function v(k,   i) { for (i = 4; i <= NF; i++) if (index($i, k "=") == 1) return substr($i, length(k) + 2); return "" }
@@ -199,26 +199,32 @@ EOF_FW
 # ---- WSL: the distribution stays up while work goes (W1, 3.0.78). WSL stops a distribution soon after its last session
 # ends, and the runs a dispatch starts in the background are no session of their own: the Windows task starts this hold
 # with every dispatch; it lives while a run or a local reviewer goes, and WSL_HOLD_IDLE_SEC after (one at a time).
-work_going() {  # a headless run or a reviewer on this machine is going
-  local p pid
+work_going() {  # a headless run or a reviewer on this machine is going, or an audit, a second opinion, an appraisal (3.0.146:
+  # WSL stopped under a long one)
+  local p f
+  for f in "$STATE"/audit/current "$STATE"/second.current "$STATE"/appraise/current "$STATE"/appraise/*/current "$STATE"/selftest/current; do
+    [ -f "$f" ] && run_is_own "$f" && return 0
+  done
   for p in $(proj_names); do
     run_active "$p" && return 0
-    [ "$(kv_get "$(reviewer_local_file "$p")" running 2> /dev/null)" = 1 ] || continue
-    pid="$(kv_get "$(reviewer_local_file "$p")" pid 2> /dev/null)"
-    is_num "$pid" && kill -0 "$pid" 2> /dev/null && return 0
+    reviewer_local_runs "$p" && return 0
   done
   return 1
 }
 cmd_wsl_hold() {  # _wsl-hold
-  local f="$STATE/wsl-hold.pid" o idle=0 poll="${FLARMONY_WSL_HOLD_POLL:-30}" max="${FLARMONY_WSL_HOLD_IDLE:-$WSL_HOLD_IDLE_SEC}"
+  local f="$STATE/wsl-hold.pid" o l idle=0 poll="${FLARMONY_WSL_HOLD_POLL:-30}" max="${FLARMONY_WSL_HOLD_IDLE:-$WSL_HOLD_IDLE_SEC}"
   plat_wsl || return 0
   o="$(head -n 1 "$f" 2> /dev/null)"
-  if is_num "$o" && [ "$o" != "$$" ] && kill -0 "$o" 2> /dev/null; then return 0; fi
-  mkdir -p "$STATE"; echo "$$" > "$f"
-  while [ "$idle" -lt "$max" ]; do
-    if work_going; then idle=0; else idle=$(( idle + poll )); fi
-    sleep "$poll"
+  # its own process (a start of WSL gives the numbers again); a dispatch that comes says so: what it starts is looked at
+  # before this ends (3.0.146: it ended just as a run began)
+  if is_num "$o" && [ "$o" != "$$" ] && kill -0 "$o" 2> /dev/null && { l="$(sed -n 2p "$f")"; [ -z "$l" ] || [ "$l" = "$(pid_started "$o")" ]; }; then : > "$f.again"; return 0; fi
+  mkdir -p "$STATE"; printf '%s\n%s\n' "$$" "$(pid_started "$$")" > "$f"; rm -f "$f.again"
+  while :; do
+    if work_going; then idle=0
+    elif [ "$idle" -ge "$max" ]; then { [ -f "$f.again" ] && [ "$(age "$f.again")" -lt 90 ]; } || break
+    fi
+    sleep "$poll"; idle=$(( idle + poll ))
   done
-  [ "$(head -n 1 "$f" 2> /dev/null)" = "$$" ] && rm -f "$f"
+  [ "$(head -n 1 "$f" 2> /dev/null)" = "$$" ] && rm -f "$f" "$f.again"
   return 0
 }

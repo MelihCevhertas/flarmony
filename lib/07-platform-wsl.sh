@@ -86,7 +86,7 @@ wsl_vbs() {  # the launcher's name: this distribution's own (3.0.141: two distri
 wsl_word() { case "$1" in *[!A-Za-z0-9_./:@+=-]*) printf '""%s""' "$1" ;; *) printf '%s' "$1" ;; esac; }   # one word of s.Run "…"
 wsl_task_current() {
   local l; l="$(kv_get "$(wsl_task_record)" launcher 2> /dev/null)"
-  [ -n "$l" ] && [ -f "$l" ] || return 1
+  [ -n "$l" ] && [ -f "$l" ] && sched_env_in "$l" wsl_word || return 1
   [ "$(kv_get "$(wsl_task_record)" interval 2> /dev/null)" = "$DISPATCH_SEC" ] && [ "$(kv_get "$(wsl_task_record)" self 2> /dev/null)" = "$SELF" ]
 }
 wsl_task_active() {  # the task is there and not disabled

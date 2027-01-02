@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'event_words.dart';
 import 'icons.dart';
+import 'items.dart';
 import 'look.dart';
 import 'model.dart';
 import 'words.dart';
@@ -54,7 +55,7 @@ class _EventsPageState extends State<EventsPage> {
               child: PopUp<String>(
                 key: const Key('events-project'),
                 value: current,
-                items: [('*', L('Tüm projeler', 'All projects')), for (final p in model.projects) (p.name, p.name)],
+                items: [('*', L('Tüm projeler', 'All projects')), for (final p in model.projects) (p.name, shownName(p.name))],
                 onChanged: (v) => setState(() => filter = v),
               ),
             ),
@@ -125,7 +126,7 @@ class EventRow extends StatelessWidget {
             // project: the column says so (3.0.121, the owner 18 Dec 19:49: rows with no project name)
             child: e.project.isEmpty
                 ? Text('Flarmony', maxLines: 1, style: TextStyle(fontSize: Fonts.caption, color: Look.secondary(context)))
-                : Text(e.project,
+                : Text(shownName(e.project),
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: model.quotaColor(e.project))),
           ),
           const SizedBox(width: 10),
@@ -159,7 +160,7 @@ class LessonsBox extends StatefulWidget {
 class _LessonsBoxState extends State<LessonsBox> {
   bool open = false;
   String project = '';
-  final TextEditingController text = TextEditingController();
+  late final TextEditingController text = TextEditingController(text: model.lessonDraft)..addListener(() => model.lessonDraft = text.text);
 
   Model get model => widget.model;
 
@@ -169,9 +170,12 @@ class _LessonsBoxState extends State<LessonsBox> {
     super.dispose();
   }
 
-  void _add() {
-    model.addLesson(project, text.text.trim());
-    setState(() => text.text = '');
+  Future<void> _add() async {
+    final sent = text.text;
+    final ok = await model.addLesson(project, sent.trim());
+    // only what was saved goes (3.0.146: a lesson that could not be saved was gone too)
+    if (ok && mounted && text.text == sent) setState(() => text.text = '');
+    if (ok && !mounted && model.lessonDraft == sent) model.lessonDraft = '';
   }
 
   @override
@@ -210,7 +214,7 @@ class _LessonsBoxState extends State<LessonsBox> {
               child: PopUp<String>(
                 key: const Key('lesson-project'),
                 value: project,
-                items: [for (final p in model.projects) (p.name, p.name)],
+                items: [for (final p in model.projects) (p.name, shownName(p.name))],
                 onChanged: (v) => setState(() => project = v),
               ),
             ),
@@ -238,7 +242,7 @@ class _LessonsBoxState extends State<LessonsBox> {
           Row(key: Key('lesson-${model.lessons[i].id}'), crossAxisAlignment: CrossAxisAlignment.start, children: [
             SizedBox(
               width: 110,
-              child: Text(model.lessons[i].project,
+              child: Text(shownName(model.lessons[i].project),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: Fonts.caption, fontWeight: FontWeight.w600, color: model.quotaColor(model.lessons[i].project))),

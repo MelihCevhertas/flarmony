@@ -8,7 +8,7 @@ cmd_project_args() {  # project args <name> [--set "<claude flags>"]: the flags 
   if [ "${2:-}" = --set ]; then
     # shellcheck disable=SC2016
     case "${3:-}" in *"|"*|*'`'*|*'$('*) die "flags must not contain | \` or \$(" ;; esac
-    printf '%s\n' "${3:-}" > "$dir/headless_args.txt"
+    { printf '%s\n' "${3:-}" > "$dir/headless_args.txt.tmp.$$" && mv "$dir/headless_args.txt.tmp.$$" "$dir/headless_args.txt"; } 2> /dev/null || die "cannot write $dir/headless_args.txt: the flags stay as they were"
     log_ev PROJECT-ARGS "project=$p"
   fi
   head -n 1 "$dir/headless_args.txt"
@@ -121,7 +121,7 @@ QUEUE
     if [ -d "$bx" ] && [ ! -f "$bx/$by/HANDOFF_reviewer.md" ] && [ ! -f "$bx/.cc-reports/HANDOFF_reviewer.md" ] && ! folder_refused "$p"; then bz=0; fi
     echo "setup|$p|$bz"
     u="$(reports_dir "$p")/BACKLOG.md"
-    echo "bl|$p|$(grep -c '^- \[ \]' "$u" 2>/dev/null || echo 0)|$(grep -c '^- \[~\]' "$u" 2>/dev/null || echo 0)"
+    bx="$(grep -c '^- \[ \]' "$u" 2>/dev/null)"; by="$(grep -c '^- \[~\]' "$u" 2>/dev/null)"; echo "bl|$p|${bx:-0}|${by:-0}"
     msgs_full "$p" | tail -n 8 | sed 's/^M|/msg|/'
     # the hold as it stands now (3.0.59: not as the last promotion saw it), only with something queued behind it
     qn="$(queue_files "$p" | grep -c .)"; hd="$(held_after "$p")"; qh="${hd%%|*}"; [ "$qn" -gt 0 ] || qh=""
@@ -149,27 +149,31 @@ QUEUE
     elif [ "$mo" = interactive ] && [ "$ss" != running ] && { [ "$lt" = - ] || [ "$nt" = 1 ]; }; then sc=nosession
     elif [ "$mo" = interactive ] && [ "$nt" = 1 ]; then sc="notick|$lt"
     elif [ "$na" -gt 0 ]; then sc="asks|$na"
-    elif [ "$gr" = fail ] && [ "$(head -n 1 "$(reports_dir "$p")/REVIEWED" 2>/dev/null | tr -d ' \t\r')" != "$gt" ]; then sc="gatefail|$(bar "$gt")"
+    elif [ "$gr" = fail ] && gate_unseen "$p" "$gt"; then sc="gatefail|$(bar "$gt")"
     elif [ -n "$qh" ]; then sc="held|$(bar "$qh")"
     elif [ "$pfs" != none ] || [ "$qn" -gt 0 ]; then
       a="$qn"; [ "$pfs" != none ] && a=$(( qn + 1 ))
-      u=next; uc=""
+      u=next; uc=""; bz="$(proj_prio "$p")"   # the prompt's own priority decides, as the dispatch does (3.0.146)
+      { projset_unread "$p" || policy_unread; } && u=settings
+      if [ "$pfs" = waiting ]; then bz="$(prompt_prio "$(prompt_file "$p")" "$p")"; elif [ "$pfs" != none ]; then [ "$u" = next ] && u=writing; fi
       # 3.0.107: what the queue's own rules let move up first (queue_first): a queue that waits for another task is
       # "deps" (or "stuck", when nobody will finish that task) with its tasks, not "ready, starts within minutes"
-      if [ "$pfs" = none ]; then
+      if [ "$pfs" = none ] && [ "$u" = next ]; then
         qf="$(queue_first "$p")"
         if [ "${qf%%|*}" = deps ]; then
           uc="${qf##*|}"; u=deps; qf="${qf#deps|}"
           [ -n "$(deps_stuck "$p" "${qf%|*}")" ] && u=stuck
-        elif [ "$qf" = night ]; then u=night; fi
+        elif [ "$qf" = night ]; then u=night
+        elif [ "${qf%%|*}" = writing ]; then u=writing
+        elif [ "${qf%%|*}" = take ]; then bz="$(prompt_prio "${qf#take|}" "$p")"; fi
       fi
       if [ "$u" = next ]; then
         case "$eb" in
           stop) u=budget ;;
-          tight) [ "$(proj_prio "$p")" = 1 ] || u=budget ;;
+          tight) [ "$bz" = 1 ] || u=budget ;;
         esac
       fi
-      [ "$u" = next ] && [ "$(proj_prio "$p")" != 1 ] && share_over "$p" && u=share
+      [ "$u" = next ] && [ "$bz" != 1 ] && share_over "$p" && u=share
       [ "$u" = next ] && [ "$(count_words "$(busy_list "$p")")" -ge "$psl" ] && u=slot
       [ "$u" = next ] && gate_pending "$p" && u=gate
       [ "$u" = next ] && secret_held "$p" && u=secret
@@ -304,7 +308,7 @@ EOF_UNTR
   pappraise_brief   # each project's Codex appraisal: its interval, now, the last score (pa|, 3.0.74)
   # the live tree's last self-test on this Mac failed (a .next that fails is only a release that did not go live)
   # (a DEPLOY after it is a release whose .next passed: that is the live tree's test now)
-  awk '$3 == "SELFTEST-END" && / target=\. / { r = $0 } $3 == "DEPLOY" { r = "" }
+  awk '$3 == "SELFTEST-END" && / target=\. / { r = $0 } $3 == "DEPLOY" || $3 == "ROLLBACK" { r = "" }   # (3.0.146: a release taken back took its failure with it)
     END { if (r != "" && r !~ / rc=0( |$)/) { split(r, a, " id="); split(a[2], b, " "); print "att|red|selftest|-|" b[1] } }' "$LOG" 2>/dev/null
   # the last sandbox probe found a protected file written through the OS sandbox (3.0.45): until a probe holds again;
   # only a conclusive one (written or refused) decides: an unclear, lost or stopped one leaves it red (3.0.48)
@@ -316,7 +320,11 @@ EOF_UNTR
     a="$(head -n 1 "$STATE/dispatch.last" 2>/dev/null)"
     if ! is_num "$a" || [ $(( n - a )) -gt 600 ]; then echo "att|orange|dispatch|-|unseen|${a:--}"; fi
   elif ! sched_installed; then echo "att|orange|dispatch|-|missing"
-  elif ! sched_current; then echo "att|orange|dispatch|-|outdated"; fi
+  elif ! sched_current; then echo "att|orange|dispatch|-|outdated"
+  else   # there, and not loaded (3.0.146: nothing ran and all was well): asked only when no dispatch came for 10 minutes
+    a="$(head -n 1 "$STATE/dispatch.last" 2>/dev/null)"
+    if is_num "$a" && [ $(( n - a )) -gt 600 ] && ! sched_active; then echo "att|orange|dispatch|-|missing"; fi
+  fi
   [ "$(budget_mode)" = normal ] || echo "att|info|budget|-|$(budget_mode)"
   [ "$pm" = normal ] || echo "att|info|pilot|-|$pm|$pwhy"
   [ -f "$STATE/health" ] && awk -F'|' '$1 == "H" && $3 == "fail" { printf "att|orange|health|-|%s|%s\n", $2, $4 }' "$STATE/health"
@@ -341,7 +349,7 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
   local hours=12 n from working="" lp="" p
   while [ $# -gt 0 ]; do
     case "$1" in
-      --hours) { is_num "${2:-}" && [ "$2" -ge 1 ] && [ "$2" -le 168 ]; } || die "bad --hours (1 to 168)"; hours="$2"; shift 2 ;;
+      --hours) { is_num "${2:-}" && [ "$2" -ge 1 ] && [ "$2" -le 168 ]; } || die "bad --hours (1 to 168)"; hours="$((10#$2))"; shift 2 ;;
       *) die "usage: flarmony timeline [--hours N]" ;;
     esac
   done
@@ -384,6 +392,8 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
       delete la[p]; next }
     ev == "REVIEWER-START" { rs[p] = t; next }
     ev == "REVIEWER-END" { if ((p in rs) && t >= from) printf "V|%s|%d|%d\n", p, rs[p], t; delete rs[p]; next }
+    # one on this machine that ended without saying so (3.0.146: it was drawn as running, then not at all)
+    ev == "REVIEWER-LOCAL-END" || ev == "REVIEWER-LOCAL-TIMEOUT" { if ((p in rs) && t >= from) printf "V|%s|%d|%d\n", p, rs[p], t; delete rs[p]; next }
     ev == "QUEUE-HELD" { if (t >= from) printf "M|%s|%d|held|%s\n", p, t, v("after"); next }
     ev == "USAGE-LIMIT" { if (t >= from) printf "M|%s|%d|limit|%s\n", p, t, v("until"); next }
     ev == "RUN-INCOMPLETE" { if (t >= from) printf "M|%s|%d|incomplete|%s\n", p, t, v("task"); next }
@@ -392,7 +402,7 @@ cmd_timeline() {  # timeline [--hours N]: what each project did, for the app's l
       if (lp != "" && (lp in la)) printf "L|%s|%s|%s|%d|-\n", lp, lk[lp], ls[lp], la[lp]
       for (p in rs) if (n - rs[p] < busy + 0) printf "V|%s|%d|-\n", p, rs[p]
     }' "$LOG" || die "cannot read $LOG"
-  [ -f "$(quota_log)" ] && awk -F'|' -v from="$from" '$1 + 0 >= from { printf "U|%s|%s|%s\n", $1, $2, $4 }' "$(quota_log)"
+  if [ -f "$(quota_log)" ]; then awk -F'|' -v from="$from" '$1 + 0 >= from { printf "U|%s|%s|%s\n", $1, $2, $4 }' "$(quota_log)" || die "cannot read $(quota_log)"; fi
   return 0
 }
 
@@ -435,7 +445,7 @@ cmd_watch() {  # watch: w|<path> and a|<path> records, one per line
   printf 'w|%s\n' "$LOG" "$PROJECTS" "$CONF_DIR/policy.conf" "$LOCK" "$STATE/halt" "$BUDGET"
   for p in $(proj_names); do
     d="$(reports_dir "$p")"
-    printf 'a|%s\n' "$d/$ASK_FILE"
+    printf 'a|%s\n' "$d/$ASK_FILE" "$STATE/asks_seen/$p"   # the second: it is urgent, or shown now (3.0.146)
     printf 'w|%s\n' "$d" "$d/BACKLOG.md" "$d/INBOX.md" "$d/next_prompt.md" "$d/queue" "$STATE/mode/$p"
   done
 }

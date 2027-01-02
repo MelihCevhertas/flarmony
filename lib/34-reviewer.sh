@@ -57,7 +57,7 @@ function body(line,   k, t) {  # one line under a heading: into its field, the c
 }
 function question() { return (V["Question"] != "" ? V["Question"] : FREE) }
 function risk(   r) {  # high, medium or low; "" when it says none of them. In bold and in Turkish too (3.0.143)
-  r = tolower(clean(V["Risk"])); gsub(/[*_`]/, "", r); r = trim(r)
+  r = tolower(clean(V["Risk"])); gsub(/[*_`]/, "", r); gsub(/Ü/, "ü", r); gsub(/Ş/, "ş", r); r = trim(r)   # YÜKSEK (3.0.146)
   if (index(r, "yüksek") == 1) return "high"; if (index(r, "orta") == 1) return "medium"; if (index(r, "düşük") == 1) return "low"
   sub(/[^a-z].*/, "", r); return r }
 function reset() { QID = ""; CUR = ""; FREE = ""; OPT = 0; split("", V) }
@@ -68,10 +68,10 @@ asks_unseen() {  # asks_unseen <project>: a mounted view that cannot see the pro
 }
 asks_log_open() {  # asks_log_open <project>: "Q<n>|<held until, or - once shown>|<first seen>" for the questions events.log has open:
   # what a mounted view without the project's folder can know (3.0.39: brief and stats said 0 while the Mac had 18)
-  awk -v p=" project=$1 " -v n="$(now)" 'index($0 " ", p) && $3 ~ /^(ASK-(NEW|SHOWN|ANSWERED|REOPENED|UNCLEAR)|AUDIT-CLOSED)$/ {
+  awk -v p=" project=$1 " -v n="$(now)" 'index($0 " ", p) && $3 ~ /^(ASK-(NEW|SHOWN|ANSWERED|ANSWER-CONFIRMED|REOPENED|UNCLEAR)|AUDIT-CLOSED)$/ {
       q = ""; h = ""; for (i = 4; i <= NF; i++) { if ($i ~ /^q=/) q = substr($i, 3); if ($i ~ /^held_until=/) h = substr($i, 12) }
       if (q == "") next
-      if ($3 == "ASK-NEW") { O[q] = 1; H[q] = h; S[q] = 0; if (!(q in F)) F[q] = substr($2, 3) } else if ($3 == "ASK-SHOWN") S[q] = 1; else if ($3 == "ASK-ANSWERED" || $3 == "AUDIT-CLOSED") delete O[q]   # rated on its card (3.0.143)
+      if ($3 == "ASK-NEW") { O[q] = 1; H[q] = h; S[q] = 0; if (!(q in F)) F[q] = substr($2, 3) } else if ($3 == "ASK-SHOWN") S[q] = 1; else if ($3 ~ /^ASK-ANSWER/ || $3 == "AUDIT-CLOSED") delete O[q]   # confirmed (3.0.146) or rated on its card (3.0.143)
       else { O[q] = S[q] = 1; F[q] = substr($2, 3) } }   # open again (3.0.140: a digest from the log left it out)
     END { for (q in O) print q "|" ((S[q] || H[q] == "" || H[q] + 0 <= n) ? "-" : H[q]) "|" F[q] }' "$LOG" 2>/dev/null
 }
@@ -116,7 +116,7 @@ asks_full() {  # asks_full <project>: open and replied questions with every fiel
     END { flush() }' "$f"
 }
 
-ask_edit() {  # ask_edit <project> <Qn> answer|reopen|replied <text> <stamp> [<only from this state>]: one question of the file, in
+ask_edit() {  # ask_edit <project> <Qn> answer|reopen|replied <text> <stamp> [<only from this state>] [<only over this answer>]: one question of the file, in
   # one whole write under its lock. answer: the owner's words are its answer, all of it (3.0.143: a second line of an older
   # answer stayed under the new one), and it is replied; reopen: open again, an answer that was there becomes the line
   # "**Earlier answer:** … <stamp>" under an empty "**Answer:**", so nobody reads it as the owner's (3.0.131); replied: only
@@ -126,8 +126,8 @@ ask_edit() {  # ask_edit <project> <Qn> answer|reopen|replied <text> <stamp> [<o
   [ -f "$f" ] || die "no $f"
   file_lock "$f" || die "$f is being written by another answer (process $(cat "$f.lock/pid" 2>/dev/null)): try again"
   tmp="$(dirname "$f")/.$ASK_FILE.tmp.$$"
-  AW_ID="$q" AW_DO="$3" AW_TEXT="$4" AW_STAMP="$5" AW_FROM="${6:-}" awk "$ASK_AWK"'
-    BEGIN { id = ENVIRON["AW_ID"]; act = ENVIRON["AW_DO"]; txt = ENVIRON["AW_TEXT"]; stamp = ENVIRON["AW_STAMP"]; from = ENVIRON["AW_FROM"] }
+  AW_ID="$q" AW_DO="$3" AW_TEXT="$4" AW_STAMP="$5" AW_FROM="${6:-}" AW_OVER="${7:-}" awk "$ASK_AWK"'
+    BEGIN { id = ENVIRON["AW_ID"]; act = ENVIRON["AW_DO"]; txt = ENVIRON["AW_TEXT"]; stamp = ENVIRON["AW_STAMP"]; from = ENVIRON["AW_FROM"]; over = ENVIRON["AW_OVER"] }
     function put() { if (act == "answer" && !done) print "**Answer:** " txt " " stamp; done = 1 }
     function keep() { if (old != "") print "**Earlier answer:** " old " " stamp; old = ""; cont = 0 }
     # two questions may have got one number: the one that still waits is meant; two that wait are nobody (4, 3.0.143)
@@ -135,9 +135,14 @@ ask_edit() {  # ask_edit <project> <Qn> answer|reopen|replied <text> <stamp> [<o
       if (!c) return 3
       for (i = 1; i <= c; i++) if (c == 1 || ST[i] != "answered") { at = i; w++ }
       if (w != 1) return 4
-      return (from != "" && ST[at] != from) ? 5 : 0 }
-    NR == FNR { if ($0 ~ /^## Q[0-9]+[ \t]/) { heading($0); if (QID == id) ST[++c] = QSTATE }; next }
-    FNR == 1 { bad = which(); if (bad) exit bad }
+      # nor over an answer that stands there under a heading that says open (3.0.146: a default took its place)
+      # nor over another answer than the one the card showed (3.0.146: one given in a chat meanwhile was replaced)
+      if (over != "" && act == "answer" && AX[at] != over) return 5
+      return (from != "" && (ST[at] != from || (act == "answer" && from == "open" && AN[at]))) ? 5 : 0 }
+    function sofar() { if (QID == id && c) AX[c] = clean(V["Answer"]); if (AX[c] != "") AN[c] = 1 }
+    NR == FNR { if ($0 ~ /^## /) { sofar(); reset(); if ($0 ~ /^## Q[0-9]+[ \t]/) { heading($0); if (QID == id) ST[++c] = QSTATE } }
+      else if (QID == id) body($0); next }
+    FNR == 1 { sofar(); reset(); bad = which(); if (bad) exit bad }
     /^## / {
       if (cont) keep()
       if (insec && act == "answer" && !done) { put(); print "" }
@@ -176,17 +181,18 @@ ask_edit() {  # ask_edit <project> <Qn> answer|reopen|replied <text> <stamp> [<o
   mv "$tmp" "$f" || { rm -f "$tmp"; file_unlock "$f"; die "could not write $f"; }
   file_unlock "$f"
 }
-asks_answer() {  # asks_answer <project> <Qn> <text> [stamp] [via] [<only from this state>]: an answer; the heading's state becomes "replied"
+asks_answer() {  # asks_answer <project> <Qn> <text> [stamp] [via] [<only from this state>] [<only over this answer>]: an answer; the heading's state becomes "replied"
   # (one the owner did not write, a default or words from a message, never goes over an answer that came meanwhile; 3.0.143)
   local p="$1" q="$2" text="$3" stamp="${4:-}" via="${5:-app}" from="${6:-}"
   [ -n "$stamp" ] || stamp="($OWNER_NAME, $(fmt_local "$(now)") $TZ_LABEL)"
   case "$via" in default|message*) from=open ;; esac
-  ask_edit "$p" "$q" answer "$text" "$stamp" "$from"
+  ask_edit "$p" "$q" answer "$text" "$stamp" "$from" "${7:-}"
+  perm_rec_answer "$p" "$q" "$via" "$text" || die "$(tl "cevap dosyaya yazıldı ama izin kaydı yazılamadı ($STATE/guard/perms): cevabı bir daha gönder" "the answer is in the file, but the permission could not be kept ($STATE/guard/perms): send it once more")"
   # the log cannot be written now: the answer is still theirs (3.0.143: it was then shown as one a run had written)
   log_ev ASK-ANSWERED "project=$p q=$(clean "$q") via=$via" || kv_set "$(asks_seen_file "$p")" "$q.tracked" 1
   echo "ANSWERED $p $q"
 }
-asks_reopen() { ask_edit "$1" "$2" reopen "" "$3"; }   # asks_reopen <project> <Qn> <stamp>: the question is open again
+asks_reopen() { ask_edit "$1" "$2" reopen "" "$3"; perm_rec_answer "$1" "$2" "" ""; }   # asks_reopen <project> <Qn> <stamp>: the question is open again
 ask_kind() {  # ask_kind <project> <Qn>: "<state>|own" for a question Flarmony itself asked (a permission, an audit, a secret,
   # protected files), "<state>|-" for any other, nothing when the file has no such question
   local f
@@ -277,7 +283,7 @@ cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | a
     answer)
       # from a mounted view only with --from-chat: The owner answering in a Claude chat (the digest's session); a reviewer
       # never answers its own questions
-      local via=app stamp="" was=""
+      local via=app stamp="" was="" over=""
       not_from_a_run asks-answer "only $OWNER_NAME answers these questions (the Flarmony app or a chat)"
       if [ "${2:-}" = --from-chat ]; then
         via=chat; stamp="($OWNER_NAME, $(tl sohbetten "from a chat"), $(fmt_local "$(now)") $TZ_LABEL)"; shift
@@ -286,10 +292,11 @@ cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | a
       fi
       # what the app showed when the owner wrote it (3.0.143): an answer that came meanwhile (a chat) is not written over
       if [ "${2:-}" = --was ]; then was="${3:-}"; shift 2; case "$was" in open|replied) ;; *) die "bad --was (open or replied)" ;; esac; fi
+      if [ "${2:-}" = --over ]; then over="${3:-}"; shift 2; fi   # the answer the app showed (3.0.146)
       p="${2:-}"; need_proj "$p"
       [ -n "${3:-}" ] && [ -n "${4:-}" ] || die "usage: flarmony asks answer [--from-chat] [--was open|replied] <project> <Qn> <text>"
       q="$(printf '%s' "$3" | tr q Q)"; shift 3
-      asks_answer "$p" "$q" "$(text_nfc "$*" | tr '\r\n' '  ')" "$stamp" "$via" "$was"
+      asks_answer "$p" "$q" "$(text_nfc "$*" | tr '\r\n' '  ')" "$stamp" "$via" "$was" "$over"
       return $? ;;
     confirm|reopen)
       # 3.0.131 (the owner, 30 Dec 2026: "Cevap benim" says nothing; the button is who decided, with the tool's name): an
@@ -309,6 +316,8 @@ cmd_asks() {  # asks [project] | asks full [project] | asks budget <project> | a
       if [ "$sub" = confirm ]; then
         # an answer written under a heading that still says open (3.0.143: the card went away and no reviewer ever got it)
         v="$(ask_kind "$p" "$q")"; if [ "${v%%|*}" = open ]; then ask_edit "$p" "$q" replied "" "" open; fi
+        # a permission's answer is applied from its own record (3.0.146: a confirmed one never was)
+        perm_rec_answer "$p" "$q" "$ASK_VIA" "$(perm_question_line "$p" "$q" Answer)" || die "could not write $STATE/guard/perms: try again"
         kv_set "$sf" "$q.tracked" 1 || die "could not write $sf: try again"
         log_ev ASK-ANSWER-CONFIRMED "project=$p q=$q via=$ASK_VIA"
         echo "CONFIRMED $p $q"

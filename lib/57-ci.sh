@@ -47,14 +47,21 @@ ci_gh() {  # ci_gh <seconds> <gh arguments…>: gh with a time limit (its output
   return "$rc"
 }
 
-ci_remote_ok() {  # ci_remote_ok <dir> <owner/repo>: its origin is that GitHub repository (https or ssh, .git or not)
-  local u
-  u="$(git -C "$1" remote get-url origin 2>/dev/null)" || return 1
-  u="$(printf '%s' "$u" | LC_ALL=C tr '[:upper:]' '[:lower:]')"; u="${u%/}"; u="${u%.git}"
-  case "$u" in
-    *github.com/"$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')"|*github.com:"$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')") return 0 ;;
-  esac
-  return 1
+ci_remote_ok() {  # ci_remote_ok <dir> <owner/repo>: its origin is that GitHub repository (https or ssh, .git or not), where it
+  # fetches from and everywhere it pushes to (3.0.146: a push address of its own sent the commits elsewhere)
+  local u l r n=0
+  # (how this machine reaches GitHub, url.*.pushInsteadOf, is its own)
+  l="$(git -C "$1" remote get-url --all origin 2>/dev/null)" || return 1
+  u="$(git -C "$1" config --get-all remote.origin.pushurl 2>/dev/null)"; [ -z "$u" ] || l="$l
+$u"
+  r="$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  while IFS= read -r u; do
+    u="$(printf '%s' "$u" | LC_ALL=C tr '[:upper:]' '[:lower:]')"; u="${u%/}"; u="${u%.git}"
+    case "$u" in *github.com/"$r"|*github.com:"$r") n=$(( n + 1 )) ;; *) return 1 ;; esac
+  done <<EOF_RU
+$l
+EOF_RU
+  [ "$n" -ge 1 ]
 }
 
 ci_wf_in() {  # ci_wf_in <dir> <commit> <workflow file>: that commit has .github/workflows/<file> (3.0.61)
@@ -76,7 +83,7 @@ EOF_C
 }
 ok_head_set() {  # ok_head_set <project> <commit>: the last commit Flarmony may push for it (a task's end that passed)
   { [ -n "$2" ] && [ "$2" != "$EMPTY_TREE" ]; } || return 0
-  kv_set "$EXECS/$1" ok_head "$2"
+  kv_set "$EXECS/$1" ok_head "$2" ok_gate "$(gate_mark "$1")"
 }
 ci_ok_backfill() {  # a project's last tested commit from before 3.0.60: its last task's end (last_head, else TASK-DONE's
   # to= in events.log) when that task passed its gate, or ended done in a project with no gate
@@ -108,14 +115,25 @@ ci_tend() {  # ci_tend <project> (dispatch): stop a push that runs too long; rea
       kv_set "$f" state idle || return 0
       kv_set "$f" last_try "$n"
       log_ev CI-PUSH-TIMEOUT "project=$p sha=$(ci_short "$(kv_get "$f" sha)") took=$(( n - s ))"
-      is_num "$pid" && kill_tree "$pid"
-    elif is_num "$pid" && ! kill -0 "$pid" 2>/dev/null && [ "$(age "$f")" -gt 60 ]; then
+      pid_is "$pid" "$(kv_get "$f" pst 2> /dev/null)" && stop_tree "$pid" 5
+    elif is_num "$pid" && ! pid_is "$pid" "$(kv_get "$f" pst 2> /dev/null)" && [ "$(age "$f")" -gt 60 ]; then
       # its process is gone without a result (the Mac restarted): free again, tried again later this night
       kv_set "$f" state idle && log_ev CI-PUSH-FAILED "project=$p sha=$(ci_short "$(kv_get "$f" sha)") rc=- reason=lost try=$(kv_get "$f" tries)"
     fi
     return 0
   fi
-  [ "$(kv_get "$f" result 2>/dev/null)" = waiting ] && { ci_poll "$p"; return 0; }
+  # a failed run whose report could not be written then (3.0.146)
+  if [ -n "$(kv_get "$f" note_due 2> /dev/null)" ]; then
+    read -r s pid st <<EOF_ND
+$c
+EOF_ND
+    ci_failed_note "$p" "$s" "$(kv_get "$f" pushed)" "$(kv_get "$f" run)" "$(kv_get "$f" url)" "$(kv_get "$f" conclusion)" "$st" && kv_set "$f" note_due ""
+  fi
+  if [ "$(kv_get "$f" result 2>/dev/null)" = waiting ]; then
+    ci_poll "$p"
+    # a run that stays queued at GitHub for half a day keeps no later night's commit here (3.0.146)
+    s="$(kv_get "$f" pushed_at 2> /dev/null)"; { is_num "$s" && [ $(( n - s )) -ge 43200 ]; } || return 0
+  fi
   ci_push_start "$p"
   return 0
 }
@@ -140,6 +158,8 @@ EOF_C
   ci_ok_backfill "$p"
   sha="$(kv_get "$EXECS/$p" ok_head 2>/dev/null)"
   if [ -z "$sha" ]; then reason=no-tested-commit
+  # let through while the project had no test gate, and it has one now (3.0.146): once the gate passed
+  elif [ "$(kv_get "$EXECS/$p" ok_gate 2> /dev/null)" = none ] && [ "$(gate_mark "$p")" = gate ]; then reason=no-tested-commit
   elif ! full="$(git -C "$dir" rev-parse -q --verify "$sha^{commit}" 2>/dev/null)"; then reason=no-commit
   elif ! ci_remote_ok "$dir" "$repo"; then reason=remote
   elif ! git -C "$dir" merge-base --is-ancestor "$full" "refs/heads/$br" 2>/dev/null; then reason=not-on-branch
@@ -153,12 +173,11 @@ EOF_C
     return 0
   fi
   kv_set "$f" tries_night "$nk"; kv_set "$f" tries $(( t + 1 )); kv_set "$f" last_try "$n"
-  kv_set "$f" sha "$full"; kv_set "$f" since "$n"; kv_set "$f" pid ""
-  kv_set "$f" state pushing || return 0
+  kv_set "$f" sha "$full" since "$n" pid "" pst "" state pushing || return 0
   mkdir -p "$(runs_dir "$p")"
   log_ev CI-PUSH-START "project=$p sha=$(ci_short "$full") branch=$(clean "$br") try=$(( t + 1 ))"
   nohup "$SELF" _ci-push "$p" "$full" > "$(runs_dir "$p")/ci_push.log" 2>&1 < /dev/null &
-  kv_set "$f" pid "$!"
+  t="$!"; kv_set "$f" pid "$t" pst "$(pid_started "$t")"
   return 0
 }
 
@@ -193,7 +212,6 @@ EOF_C
     kv_set "$f" night "$nk"; kv_set "$f" state idle
     log_ev CI-PUSH-HELD "project=$p sha=$(ci_short "$full") hits=$(clean "$(printf '%s' "$hits" | tr ' ' '+')")"
     [ "$(kv_get "$f" held)" = "$full" ] && return 0   # asked once for this commit
-    kv_set "$f" held "$full"
     local sf sb; sf="$(ci_short "$full")"; sb="$(ci_short "$base")"
     asks_add "$p" "-" "$(tl "GitHub'a gidecek commit'lerde ($sf ve öncesi) anahtar ya da token biçimi var: $hits. Gece push'u yapılmadı. Ne yapalım?" \
         "The commits that would go to GitHub ($sf and before) hold a key- or token-shaped value: $hits. The nightly push did not run. What do we do?")" \
@@ -202,23 +220,23 @@ EOF_C
       "$(tl "A) Push yapılmasın; anahtarı yenilerim, reviewer geçmişi temizleyen bir görev için bana sorsun B) Yanlış alarm: Mac'te \`flarmony project ci $p --allow $sf\` ile izin veririm" \
         "A) No push; I renew the key, and the reviewer asks me about a task that cleans the history B) False alarm: I allow it on the Mac with \`flarmony project ci $p --allow $sf\`")" \
       "$(tl "A (önce farka bak: git -C $dir log -p $sb..$sf)" "A (look at the diff first: git -C $dir log -p $sb..$sf)")" high > /dev/null 2>&1
+    [ -n "$ASKS_LAST" ] && kv_set "$f" held "$full"   # asked, or the next night asks (3.0.146: a busy file, and nobody was asked)
     return 0
   fi
   out="$(cd "$dir" 2>/dev/null && GIT_TERMINAL_PROMPT=0 FL_REF="$full:refs/heads/$br" FL_SHELL="$(plat_run_shell)" FL_ZSH="$(plat_zsh)" /bin/bash -c '
     if [ "$FL_SHELL" = zsh ]; then
-      "$FL_ZSH" -lic '\''git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push --porcelain origin "$FL_REF"'\''
+      "$FL_ZSH" -lic '\''git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push --no-follow-tags --porcelain origin "$FL_REF"'\''
     else
-      git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push --porcelain origin "$FL_REF"
+      git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 push --no-follow-tags --porcelain origin "$FL_REF"
     fi' < /dev/null 2>&1)"; rc=$?
   printf '%s\n' "$out"
   n="$(now)"
   { [ "$(kv_get "$f" state)" = pushing ] && [ "$(kv_get "$f" sha)" = "$full" ]; } || return 0   # stopped as too long meanwhile
   if [ "$rc" = 0 ]; then
-    kv_set "$f" pushed "$full"; kv_set "$f" pushed_at "$n"; kv_set "$f" run ""; kv_set "$f" url ""; kv_set "$f" polled ""
-    kv_set "$f" warned ""; kv_set "$f" night "$nk"; kv_set "$f" tries 0
     # no workflow in that commit (its CI setup task has not landed yet): nothing to wait for on GitHub (3.0.61)
-    if ci_wf_in "$dir" "$full" "$wf"; then kv_set "$f" result waiting; else kv_set "$f" result noworkflow; fi
-    kv_set "$f" state idle
+    reason=noworkflow; ci_wf_in "$dir" "$full" "$wf" && reason=waiting
+    # one write (3.0.146: cut off half way, a pushed commit was never asked about)
+    kv_set "$f" pushed "$full" pushed_at "$n" run "" url "" polled "" warned "" note_due "" night "$nk" tries 0 result "$reason" state idle
     log_ev CI-PUSHED "project=$p sha=$(ci_short "$full") branch=$(clean "$br") took=$(( n - s ))"
     [ "$(kv_get "$f" result)" = noworkflow ] && log_ev CI-NOWORKFLOW "project=$p sha=$(ci_short "$full") workflow=$(clean "$wf")"
   else
@@ -262,7 +280,8 @@ EOF_C
   fi
   line="$(printf '%s\n' "$out" | grep -E '^[0-9]+\|' | head -n 1)"
   if [ -z "$line" ]; then
-    if [ "$w" -ge $(( CI_WAIT_MIN * 60 )) ]; then
+    # only GitHub's own word that there is none (3.0.146: a gh that is not logged in was "no run", for good)
+    if [ "$rc" = 0 ] && [ "$w" -ge $(( CI_WAIT_MIN * 60 )) ]; then
       kv_set "$f" result norun && log_ev CI-NORUN "project=$p sha=$(ci_short "$sha") waited=$w workflow=$(clean "$wf")"
     fi
     return 0
@@ -276,23 +295,24 @@ EOF_C
       kv_set "$f" result pass && log_ev CI-PASS "project=$p sha=$(ci_short "$sha") run=$id"
       rm -f "$(reports_dir "$p")/CI_FAILED.md" ;;
     *)
-      kv_set "$f" result fail || return 0
+      kv_set "$f" result fail note_due 1 || return 0
       log_ev CI-FAIL "project=$p sha=$(ci_short "$sha") run=$id conclusion=$(clean "$co")"
-      ci_failed_note "$p" "$repo" "$sha" "$id" "$url" "$co" "$wf"
+      ci_failed_note "$p" "$repo" "$sha" "$id" "$url" "$co" "$wf" && kv_set "$f" note_due ""
       can_fire "$p" && { reviewer_fire "$p" > /dev/null 2>&1 || true; } ;;
   esac
   return 0
 }
 ci_failed_note() {  # ci_failed_note <project> <repo> <sha> <run> <url> <conclusion> <workflow>: R/CI_FAILED.md for the reviewer
-  local p="$1" rd g
-  rd="$(reports_dir "$p")"; [ -d "$rd" ] || return 0
+  local p="$1" rd g l
+  rd="$(reports_dir "$p")"; [ -d "$rd" ] || return 1
   g="$rd/CI_FAILED.md"
+  l="$(ci_gh 60 run view "$4" --repo "$2" --log-failed 2>/dev/null)" && [ -n "$l" ] || l="(the logs could not be read from GitHub: open the run above)"
   { printf '# CI failed on %s (%s)\n\n' "$(ci_short "$3")" "$2"
     printf -- '- When: %s %s\n- Commit: %s (pushed by Flarmony at night)\n- Workflow: %s\n- Run: %s (conclusion: %s)\n\n' \
       "$(fmt_local "$(now)")" "$TZ_LABEL" "$3" "$7" "${5:--}" "$6"
     printf 'The reviewer queues one P1 fix for what failed, then writes the commit into CI_REVIEWED. Last lines of the failed jobs:\n\n```\n'
-    ci_gh 60 run view "$4" --repo "$2" --log-failed 2>/dev/null | tail -n 120 | cut_text 300
-    printf '```\n'; } > "$g.tmp.$$" && mv "$g.tmp.$$" "$g"
+    printf '%s\n' "$l" | tail -n 120 | cut_text 300
+    printf '```\n'; } | put_whole "$g"
 }
 
 ci_reviewed() {  # ci_reviewed <project> <sha>: the reviewer wrote that commit (or its first 7+ characters) into CI_REVIEWED
@@ -333,11 +353,14 @@ cmd_project_ci() {  # project ci <name> [--set <owner/repo> [<branch>] [<workflo
         git -C "$dir" remote add origin "https://github.com/$3.git" || die "could not add origin"
         echo "ADDED origin https://github.com/$3.git"
       fi
-      mkdir -p "$(dirname "$g")"; printf '%s %s %s\n' "$3" "${4:-main}" "${5:-ci.yml}" > "$g"
+      c="$(ci_conf "$p")"
+      mkdir -p "$(dirname "$g")"; printf '%s %s %s\n' "$3" "${4:-main}" "${5:-ci.yml}" | put_whole "$g" || die "cannot write $g"
+      # another place: what was pushed to the old one says nothing about it (3.0.146)
+      if [ -n "$c" ] && [ "$c" != "$(ci_conf "$p")" ]; then kv_set "$(ci_state "$p")" pushed "" result "" run "" url "" held "" night "" note_due ""; fi
       log_ev CI-SET "project=$p repo=$(clean "$3") branch=$(clean "${4:-main}") workflow=$(clean "${5:-ci.yml}")" ;;
     --clear)
       [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "clear the CI record on the Mac"
-      rm -f "$g"; log_ev CI-SET "project=$p cleared=1" ;;
+      file_gone "$g" || die "cannot remove $g"; log_ev CI-SET "project=$p cleared=1" ;;
     --allow)   # the owner: a secret-scan hit up to this commit is a false alarm (the CI-PUSH-HELD question's B)
       [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || die "allow it on the Mac"
       full="$(git -C "$dir" rev-parse -q --verify "${3:-}^{commit}" 2>/dev/null)" || die "usage: flarmony project ci <name> --allow <commit>"

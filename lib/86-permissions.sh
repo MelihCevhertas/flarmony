@@ -35,13 +35,55 @@ perm_state() {  # perm_state <project> <P<n>> <new state> [<answer line>]: the h
   return 1
 }
 
+# What was asked and what the owner answered are kept together where no run can write (3.0.146: $STATE/guard is closed to
+# one): a question or a request changed after they answered gave another permission than the one they saw, and the log a
+# Codex run can write was their word. Q12.ask=P1|write|~/x   Q12.ans=<time>|app or chat|<their words>; gone once applied.
+perm_rec_file() { printf '%s/guard/perms/%s' "$STATE" "$1"; }
+perm_rec_answer() {  # perm_rec_answer <project> <Qn> <via> <text>: the owner answered it (empty: open again). Only a question of a
+  # permission is kept; fails when it could not be
+  local f; f="$(perm_rec_file "$1")"
+  [ -f "$f" ] && [ -n "$(kv_get "$f" "$2.ask" 2> /dev/null)" ] || return 0
+  kv_set "$f" "$2.ans" "${4:+$(now)|$3|$4}"
+}
+perm_rec_asked() {  # perm_rec_asked <project> <P1|write|~/x>: the question that asks for it and still waits
+  local q
+  q="$(V="$2" awk '{ i = index($0, ".ask="); if (i > 1 && substr($0, i + 5) == ENVIRON["V"]) q = substr($0, 1, i - 1) } END { print q }' "$(perm_rec_file "$1")" 2> /dev/null)"
+  [ -n "$q" ] || return 1
+  case "$(ask_kind "$1" "$q")" in open\|*|replied\|*) echo "$q" ;; *) return 1 ;; esac
+}
+perm_question_line() {  # perm_question_line <project> <Qn> <field>: that line of the question, without its name
+  awk -v q="$2" -v k="**$3:**" '/^## Q[0-9]+ / { c = ($2 == q) } c && index($0, k) == 1 { s = substr($0, length(k) + 1); sub(/^[ \t]*/, "", s); sub(/[ \t\r]*$/, "", s); print s; exit }' "$(reports_dir "$1")/$ASK_FILE" 2> /dev/null
+}
+perm_ids_once() {  # perm_ids_once <project>: two open requests with one number: the later gets the next free one (3.0.146: one
+  # answer gave both)
+  local f tmp; f="$(perms_file "$1")"
+  awk '/^## P[0-9]+ / { if (n[$2]++) d = 1 } END { exit !d }' "$f" 2> /dev/null || return 0
+  tmp="$(dirname "$f")/.PERMISSIONS.md.tmp.$$"
+  file_lock "$f" || return 0
+  awk 'NR == FNR { if ($0 ~ /^## P[0-9]+ /) { i = substr($2, 2) + 0; if (i > m) m = i }; next }
+    /^## P[0-9]+ / { if (seen[$2]++ && $NF ~ /^open\r?$/) { id = "P" (++m); seen[id] = 1; sub(/^## P[0-9]+/, "## " id) } }
+    { print }' "$f" "$f" > "$tmp" && mv "$tmp" "$f"
+  rm -f "$tmp"
+  file_unlock "$f"
+}
+perm_yes_no() {  # perm_yes_no <the owner's words>: yes | no | nothing when they name no choice. A or B as the app writes them
+  # ("A) Ver (kalıcı)…"), or their own words, each a whole word (3.0.146: "onaylamıyorum" began as "onay" and granted);
+  # a condition or a question back ("ver ama …", "neden?") and anything else change nothing (3.0.140)
+  local a; a="$(ask_fold "$1")"
+  local neg='verme([^a-z]|yin|yecegim|m([^a-z]|$)|$)|vermiyor|vermem|vermek istemi|onaylama([^a-z]|yin|m([^a-z]|$)|$)|onaylamiyor|onay yok|hayir|olmaz|istemiyor|istemem|reddet|reddedi|iptal|kabul etmi|gerek yok|do not|don.t|deny|denied|refuse|never|cancel'
+  if printf '%s' "$a" | grep -Eq '(^|[^a-z0-9])(ama|fakat|ancak|sadece|yalniz|yalnizca|sartiyla|eger|but|only|if|unless|provided)([^a-z0-9]|$)|\?'; then return 0; fi
+  if printf '%s' "$a" | grep -Eq "^[[:space:]]*(b([).:,]|[[:space:]]|\$)|no([[:space:].,!]|\$)|$neg)"; then echo no
+  elif printf '%s' "$a" | grep -Eq '^[[:space:]]*(a|ver|verdim|veriyorum|verildi|verilsin|verebilirsin|evet|ok|okey|okay|tamam|tamamdir|onay|onayla|onayladim|onayliyorum|onaylandi|yes|grant|granted|approve|approved|sure)([^a-z0-9]|$)' \
+       && ! printf '%s' "$a" | grep -Eq "(^|[^a-z0-9])(degil|yok|not|no)([^a-z0-9]|\$)|$neg"; then echo yes; fi
+}
+
 perm_entries() {  # perm_entries <project>: id|date|task|state|kind|value, one line each
-  awk '
+  sed $'s/\r$//' "$(perms_file "$1")" 2> /dev/null | awk '
     function flush() { if (id != "") print id "|" d "|" t "|" st "|" k "|" v; id = "" }
     /^## P[0-9]+ / { flush(); n = split($0, a, / · /); id = a[1]; sub(/^## /, "", id); d = a[2]; t = a[3]; st = a[n]; k = ""; v = "" ; next }
     /^\*\*Kind:\*\*/ { k = $0; sub(/^\*\*Kind:\*\*[ \t]*/, "", k); sub(/[ \t]+$/, "", k) }
     /^\*\*Value:\*\*/ { v = $0; sub(/^\*\*Value:\*\*[ \t]*/, "", v); sub(/[ \t]+$/, "", v); gsub(/^`|`$/, "", v) }
-    END { flush() }' "$(perms_file "$1")" 2>/dev/null
+    END { flush() }'
 }
 
 perm_why_not() {  # perm_why_not <project> <kind> <value>: why it may never be granted, else nothing
@@ -50,6 +92,8 @@ perm_why_not() {  # perm_why_not <project> <kind> <value>: why it may never be g
     write)
       # shellcheck disable=SC2088  # a literal ~/ as the request wrote it
       case "$v" in /*|"~/"*) ;; *) echo "a folder is absolute or starts with ~/"; return 0 ;; esac
+      # the list of a project's folders is split at ":" (3.0.146: "Build:Cache" gave "Build")
+      case "$v" in *[:\|]*) echo "a folder whose name has a : or a |: give it another name first"; return 0 ;; esac
       a="$(norm_path "$(outside_abs "$v")" /)"
       case "$a" in /|/Users|/home|/System*|/usr|/bin|/sbin|/etc|/private/etc) echo "a system folder"; return 0 ;; esac
       [ "${a%/}" = "${HOME%/}" ] && { echo "the whole home folder"; return 0; }
@@ -121,28 +165,35 @@ perm_has() {  # perm_has <project> <kind> <value>: already granted
 }
 
 perm_grant() {  # perm_grant <project> <kind> <value>: into the project's settings, for good
-  local p="$1" k="$2" v="$3" f c
+  local p="$1" k="$2" v="$3" f c a
   f="$(projset_file "$p")"; mkdir -p "$STATE/projset"
   case "$k" in
     write) c="$(projset_get "$p" outside)"; kv_set "$f" outside "${c:+$c:}$v" ;;
     host) c="$(projset_get "$p" net)"; kv_set "$f" net "${c:+$c,}$v" ;;
     command)
-      c="$(projset_get "$p" nosandbox)"; kv_set "$f" nosandbox "${c:+$c,}$v" || return 1
       # a command the guard's own deny list names (launchctl for a project's launchd job): that pattern only, this
       # project only (allowcmd, read in guard_decide before the deny list)
-      c="$(projset_get "$p" allowcmd)"; kv_set "$f" allowcmd "${c:+$c,}$v" ;;
+      c="$(projset_get "$p" nosandbox)"; a="$(projset_get "$p" allowcmd)"
+      kv_set "$f" nosandbox "${c:+$c,}$v" allowcmd "${a:+$a,}$v" ;;   # both or neither (3.0.146)
   esac
 }
 
 perms_tend() {  # perms_tend: new requests checked and asked, the owner's answers applied (dispatch, on the Mac)
-  local p id d t st k v why q a at via ans
+  local p id d t st k v why q a via ans rf r
   [ -z "${FLARMONY_MOUNT_ROOT:-}" ] || return 0
   for p in $(proj_names); do
     [ -f "$(perms_file "$p")" ] || continue
+    perm_ids_once "$p"; rf="$(perm_rec_file "$p")"
     while IFS='|' read -r id d t st k v; do
       [ -n "$id" ] || continue
       case "$st" in
         open)
+          # the commands that are never granted are a list of Flarmony's: without it none is asked (3.0.146)
+          if [ "$k" = command ] && [ ! -r "$ROOT/rollout/permission_rules.txt" ]; then
+            [ -f "$rf.norules" ] && [ "$(age "$rf.norules")" -lt 3600 ] || { mkdir -p "$STATE/guard/perms"; : > "$rf.norules"
+              log_ev STATE-WRITE-FAILED "file=rollout/permission_rules.txt key=permission project=$p pending=1 reason=unreadable p=$id"; }
+            continue
+          fi
           why="$(perm_why_not "$p" "$k" "$v")"
           if [ -n "$why" ]; then
             perm_state "$p" "$id" refused "Flarmony: never granted ($why)" || continue
@@ -157,35 +208,41 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
               command) a="$(tl "\`$v\` komutu sandbox dışında çalışabilsin" "may run the command \`$v\` outside the sandbox")" ;;
             esac
             [ -w "$(perms_file "$p")" ] || continue   # a question whose number cannot be noted would be asked again and again
+            # asked, and only its number could not be noted then (3.0.146)
+            if q="$(perm_rec_asked "$p" "$id|$k|$v")"; then
+              perm_state "$p" "$id" "asked-$q" && log_ev PERMISSION-ASKED "project=$p p=$id kind=$k q=$q task=$(clean "$t")"
+              continue
+            fi
             asks_add "$p" "$t" "$(tl "İzin ($id): $p $a. Verilsin mi?" "Permission ($id): $p $a. Grant it?")" \
               "$(awk -v id="$id" '/^## P[0-9]+ /{c=($2==id)} c && /^\*\*Why:\*\*/{sub(/^\*\*Why:\*\*[ \t]*/,""); print; exit}' "$(perms_file "$p")") $(tl "Verirsen kalıcı olur, aynı izin bir daha sorulmaz; executor bu izni ancak senin cevabınla alır." "If you grant it, it stays: the same permission is not asked again; the executor gets it only with your answer.")" \
               "$(tl "A) Ver (kalıcı). B) Verme." "A) Grant (it stays). B) Do not grant.")" "$(tl "A, eğer bu görev için gerçekten gerekiyorsa; değilse B." "A if this task really needs it; otherwise B.")" medium \
               "**Permission:** $id $k $v"
             [ -n "$ASKS_LAST" ] || continue
-            perm_state "$p" "$id" "asked-$ASKS_LAST"
+            mkdir -p "$STATE/guard/perms"; kv_set "$rf" "$ASKS_LAST.ask" "$id|$k|$v" "$ASKS_LAST.ans" ""
+            perm_state "$p" "$id" "asked-$ASKS_LAST" || continue
             log_ev PERMISSION-ASKED "project=$p p=$id kind=$k q=$ASKS_LAST task=$(clean "$t")"
           fi ;;
         asked-Q*)
           q="${st#asked-}"
+          r="$(kv_get "$rf" "$q.ask" 2> /dev/null)"
+          if [ -z "$r" ]; then   # asked before 3.0.146: kept from now on while it waits; one settled long ago is left alone
+            case "$(ask_kind "$p" "$q")" in open\|*) ;; *) continue ;; esac
+            [ "$(perm_question_line "$p" "$q" Permission)" = "$id $k $v" ] || continue
+            mkdir -p "$STATE/guard/perms"; kv_set "$rf" "$q.ask" "$id|$k|$v"; continue
+          fi
+          # another folder, host or command than the one asked for: that one is asked too
+          [ "$r" = "$id|$k|$v" ] || { perm_state "$p" "$id" open && kv_set "$rf" "$q.ask" "" "$q.ans" ""; continue; }
           # only the owner's answer: one recorded by Flarmony through the app or their chat, since it was last opened
-          via="$(awk -v p="$p" -v q="$q" '$3 ~ /^ASK-(ANSWERED|REOPENED|UNCLEAR)$/ && index(" " $0 " ", " project=" p " ") && index(" " $0 " ", " q=" q " ") {
-              v = ""; for (i = 4; i <= NF; i++) if ($3 == "ASK-ANSWERED" && $i ~ /^via=/) v = substr($i, 5) " " substr($2, 3) } END { print v }' "$LOG" 2>/dev/null)"
-          at="${via#* }"; via="${via%% *}"
+          ans="$(kv_get "$rf" "$q.ans" 2> /dev/null)"; [ -n "$ans" ] || continue
+          ans="${ans#*|}"; via="${ans%%|*}"; ans="${ans#*|}"
           case "$via" in app|chat) ;; *) continue ;; esac
-          ans="$(awk -v q="$q" '/^## Q[0-9]+ /{c=($2==q)} c && /^\*\*Answer:\*\*/{sub(/^\*\*Answer:\*\*[ \t]*/,""); print; exit}' "$(reports_dir "$p")/$ASK_FILE" 2>/dev/null)"
-          [ -n "$ans" ] || continue   # open again, or its answer taken out
-          # A or B as the app writes them ("A) Ver (kalıcı)…"), or the owner's own words; a no first ("Verme" begins
-          # like "Ver"); a condition or a question back ("ver ama …", "neden?") and anything else change nothing: the
-          # question is open again (3.0.140). 3.0.26: their own yes words too ("ok verdim", "tamam"; Q36 waited on "ok verdim")
-          ans="$(ask_fold "$ans")"
-          if printf '%s' "$ans" | grep -Eq '(^|[^a-z0-9])(ama|fakat|ancak|sadece|yalniz|yalnizca|sartiyla|eger|but|only|if|unless|provided)([^a-z0-9]|$)|\?'; then ans=""
-          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*(b([).:,]|[[:space:]]|$)|verme|vermiyorum|hayir|olmaz|istemiyorum|no([[:space:].,!]|$)|do not|don.t|deny|denied|refuse)'; then ans=no
-          elif printf '%s' "$ans" | grep -Eq '^[[:space:]]*(a([).:,]|[[:space:]]|$)|ver([[:space:].,!]|$)|verdim|verildi|evet|ok([[:space:].,!]|ey|ay|$)|tamam|onay|yes|grant|approve|sure)' \
-               && ! printf '%s' "$ans" | grep -Eq 'verme|vermiyorum|hayir|olmaz|istemiyorum|do not|don.t|deny|denied|refuse'; then ans=yes
-          else ans=""; fi
+          ans="$(perm_yes_no "$ans")"
+          # what they read named it (a question's text is in a file a run can write)
+          if [ "$ans" = yes ]; then case "$(perm_question_line "$p" "$q" Question)" in *"\`$v\`"*) ;; *) ans="" ;; esac; fi
           case "$ans" in
             no)
               perm_state "$p" "$id" denied "$OWNER_NAME: $(tl verilmedi "not granted") ($q)" || continue
+              kv_set "$rf" "$q.ask" "" "$q.ans" ""
               log_ev PERMISSION-DENIED "project=$p p=$id kind=$k q=$q" ;;
             yes)
               # checked again: the rules may have changed since it was asked
@@ -193,8 +250,9 @@ perms_tend() {  # perms_tend: new requests checked and asked, the owner's answer
               if [ -n "$why" ]; then perm_state "$p" "$id" refused "Flarmony: never granted ($why)" || continue; log_ev PERMISSION-REFUSED "project=$p p=$id kind=$k why=$(clean "$why")"; continue; fi
               perm_has "$p" "$k" "$v" || perm_grant "$p" "$k" "$v" || continue   # not in the settings: not granted yet
               perm_state "$p" "$id" granted "$OWNER_NAME: $(tl verildi granted) ($q)" || continue
+              kv_set "$rf" "$q.ask" "" "$q.ans" ""
               log_ev PERMISSION-GRANTED "project=$p p=$id kind=$k via=$via q=$q" ;;
-            *) [ $(( $(now) - at )) -ge 86400 ] || ask_unclear "$p" "$q" "A / B" ;;   # an old one was settled another way
+            *) ask_unclear "$p" "$q" "A / B" && kv_set "$rf" "$q.ans" "" ;;
           esac ;;
       esac
     done <<EOF_PT

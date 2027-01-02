@@ -56,12 +56,13 @@ class _MessagesSheetState extends State<MessagesSheet> {
   Future<void> _send() async {
     if (sending || text.text.trim().isEmpty) return;
     setState(() => sending = true);
-    final (ok, msg) = await widget.model.sendMessage(widget.project, text.text);
+    final sent = text.text;
+    final (ok, msg) = await widget.model.sendMessage(widget.project, sent);
     if (!mounted) return;
     setState(() {
       sending = false;
       result = msg;
-      if (ok) text.clear();
+      if (ok && text.text == sent) text.clear(); // what was written meanwhile is the next message (3.0.146)
     });
   }
 
@@ -83,7 +84,7 @@ class _MessagesSheetState extends State<MessagesSheet> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
                 Expanded(
-                  child: Text(L("$project · reviewer'a mesaj", '$project · message to the reviewer'),
+                  child: Text(L("${shownName(project)} · reviewer'a mesaj", '${shownName(project)} · message to the reviewer'),
                       style: TextStyle(fontSize: Fonts.headline, fontWeight: FontWeight.w600, color: Look.text(context))),
                 ),
                 MacButton(L('Kapat', 'Close'), key: const Key('messages-close'), onPressed: () => Navigator.pop(context)),

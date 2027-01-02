@@ -114,6 +114,9 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   /// digits, _ and -.
   String get slug => projectNameFrom(name.text.trim().replaceAll(RegExp(r'[\\/]'), ' ')).replaceFirst(RegExp('^-+'), '');
 
+  /// The name as it was written, where that is not the id itself (3.0.145): what the app shows.
+  String get title => name.text.trim() == slug ? '' : name.text.trim();
+
   bool get ready => slug.isNotEmpty && (kind == 'new' || path.text.isNotEmpty);
 
   /// Where the project will be, when macOS keeps that folder from the background job.
@@ -130,7 +133,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
     if (dir == null || !mounted) return;
     setState(() {
       path.text = dir;
-      if (name.text.isEmpty) name.text = projectNameFrom(dir);
+      if (name.text.isEmpty) name.text = dir.split(RegExp(r'[\\/]')).lastWhere((p) => p.isNotEmpty, orElse: () => '');
     });
   }
 
@@ -154,6 +157,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               simulator: simulator.text,
               ports: ports.text,
               note: note.text,
+              title: title,
             ));
   }
 
@@ -163,7 +167,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
     await _run(
         chosen,
         () => widget.model.addProject(
-            name: chosen, path: there, prio: prio, reports: reports.text, emulator: emulator.text, simulator: simulator.text, ports: ports.text, note: note.text));
+            name: chosen, path: there, prio: prio, reports: reports.text, emulator: emulator.text, simulator: simulator.text, ports: ports.text, note: note.text, title: title));
   }
 
   Future<void> _run(String chosen, Future<(bool, String)> Function() call) async {
@@ -197,7 +201,7 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
   Widget build(BuildContext context) {
     final fresh = kind == 'new';
     final caption = TextStyle(fontSize: Fonts.caption, color: Look.secondary(context));
-    final shownName = slug.isEmpty ? L('<ad>', '<name>') : slug;
+    final folder = slug.isEmpty ? L('<ad>', '<name>') : slug;
     final sep = home == null || parent.isNotEmpty ? '/' : '\\';
     final rows = <Widget>[
       Text(L('Proje ekle', 'Add a project'), style: TextStyle(fontSize: Fonts.title2, fontWeight: FontWeight.w700, color: Look.text(context))),
@@ -229,11 +233,11 @@ class _AddProjectDialogState extends State<AddProjectDialog> {
               style: TextStyle(fontSize: Fonts.caption, color: onWindowsDrive(path.text) ? Look.orange(context) : Look.secondary(context))),
       ],
       _field('project-name', name, L('Ad', 'Name')),
-      if (!fresh && slug.isNotEmpty && slug != name.text) Text(L("Flarmony'deki adı: $slug", 'Its name in Flarmony: $slug'), key: const Key('project-slug'), style: caption),
+      if (!fresh && slug.isNotEmpty && slug != name.text) Text(L('Komutlarda adı: $slug', 'Its name in commands: $slug'), key: const Key('project-slug'), style: caption),
       if (fresh)
         Row(children: [
           Expanded(
-            child: Text(L('Klasörü: $parentShown$sep$shownName', 'Its folder: $parentShown$sep$shownName'),
+            child: Text(L('Klasörü: $parentShown$sep$folder', 'Its folder: $parentShown$sep$folder'),
                 key: const Key('new-folder'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

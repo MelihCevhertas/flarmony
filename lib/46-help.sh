@@ -47,7 +47,7 @@ cmd_doctor() {
     is_num "$(proj_get "$p" 2)" || bad "$p: prio '$(proj_get "$p" 2)' is not a number"
     path="$(proj_path "$p")"; r="$(rep_name "$p")"
     # its own --settings in headless_args.txt would leave Flarmony's guard out of its runs (3.0.11)
-    case " $(head -n 1 "$CONF_DIR/rollout/$p/headless_args.txt" 2>/dev/null) " in
+    [ "$(agent_of "$p")" != claude ] || [ "$GUARD" != on ] || case " $(head -n 1 "$CONF_DIR/rollout/$p/headless_args.txt" 2>/dev/null) " in
       *" --settings "*) wrn "$p: rollout/$p/headless_args.txt has --settings: its runs are not started (it would leave Flarmony's guard out)" ;;
     esac
     # on Codex (the owner's choice for the project, 3.0.99): no check before a step, said, not refused
@@ -137,7 +137,7 @@ cmd_doctor() {
     *) inf "app: $r" ;;
   esac
   # the live tree's last test: a self-test of it, or the .next test of the release that went live (DEPLOY)
-  r="$(awk '$3 == "SELFTEST-END" && / target=\. / { l = $0 } $3 == "DEPLOY" { l = $1 " " $2 " DEPLOY rc=0" } END { print l }' "$LOG" 2>/dev/null)"
+  r="$(awk '$3 == "SELFTEST-END" && / target=\. / { l = $0 } $3 == "DEPLOY" { l = $1 " " $2 " DEPLOY rc=0" } $3 == "ROLLBACK" { l = "" } END { print l }' "$LOG" 2>/dev/null)"
   if [ -z "$r" ]; then inf "self-test: none yet on $(plat_machine) (flarmony selftest request runs the tests here; tools/update.sh asks for one)"
   elif printf '%s\n' "$r" | grep -q ' rc=0$'; then
     o="$(printf '%s' "$r" | sed 's/.* t=\([0-9]*\) .*/\1/')"
@@ -309,6 +309,7 @@ EOF
                                          a project's own limits; which motor runs its tasks (agent: the same;
                                          Codex has no check before a step, only its write profile)
   models claude|codex                    the models to choose from here (records: alias, ok, or old and the version it needs)
+  project set <p> title "<name>"|-       the name the app shows for it, as you write it (Top Çizimi); its id stays
   project set <p> model <model>|default  the model all its tasks run on, for the tool that does them now (opus, sonnet,
                                          haiku, gpt-…); default: the reviewer picks one per task, else the tool's own
   project set <p> second off|claude|codex|agy

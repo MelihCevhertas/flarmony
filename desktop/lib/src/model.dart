@@ -129,6 +129,8 @@ class Model extends ChangeNotifier {
 
   String? selectedProject;
 
+  String lessonDraft = ''; // being written on the events page, which goes when another page opens (3.0.146)
+
   TimelineData timeline = TimelineData();
   int timelineHours = 12;
 
@@ -473,7 +475,7 @@ class Model extends ChangeNotifier {
       if (s.tzOffset != null) Clock.tzOffset = s.tzOffset;
       snap = s;
     }
-    if (changed('projects')) projects = ordered(newProjects, order);
+    if (changed('projects')) projects = ordered(ProjectNames.keep(newProjects), order);
     if (changed('progress')) progress = newProgress;
     if (changed('events')) events = EventItem.parse(r.rawEvents).reversed.toList();
     if (changed('asks')) {
@@ -577,8 +579,8 @@ class Model extends ChangeNotifier {
   }
 
   Future<void> removeProject(String name) async {
-    await act(['project', 'rm', name], success: L("$name Flarmony'den kaldırıldı (klasörüne dokunulmadı).", '$name removed from Flarmony (its folder was not touched).'));
-    if (selectedProject == name) {
+    final r = await act(['project', 'rm', name], success: L("${shownName(name)} Flarmony'den kaldırıldı (klasörüne dokunulmadı).", '${shownName(name)} removed from Flarmony (its folder was not touched).'));
+    if (r.code == 0 && selectedProject == name) { // refused (it is running): its page stays (3.0.146)
       selectedProject = null;
       notifyListeners();
     }
@@ -587,61 +589,61 @@ class Model extends ChangeNotifier {
   // ---- dispatch --now in words (ModelActions.swift runNowText; a pure function, the tests read flarmony's output)
 
   static (String, bool) runNowText(String name, String out) {
-    if (out.contains('LAUNCHED')) return (L('$name: arka planda başladı.', '$name: started in the background.'), false);
+    if (out.contains('LAUNCHED')) return (L('${shownName(name)}: arka planda başladı.', '${shownName(name)}: started in the background.'), false);
     if (out.contains('reason=held')) return (heldText(name, out), false); // 3.0.59: before IDLE, which it also says
     // 3.0.107: an IDLE with a reason has work queued; only a bare IDLE has none
     if (out.contains('reason=depends')) return (dependsText(name, out), false);
     if (out.contains('reason=writing')) {
-      return (L('$name: reviewer sıradaki görevi yazıyor; bitince başlar.', '$name: the reviewer is writing the next task; it starts when that is done.'), false);
+      return (L('${shownName(name)}: reviewer sıradaki görevi yazıyor; bitince başlar.', '${shownName(name)}: the reviewer is writing the next task; it starts when that is done.'), false);
     }
     if (out.contains('reason=cap')) {
-      return (L('$name: bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.', "$name: today's task cap is used up; the next tasks start tomorrow."), false);
+      return (L('${shownName(name)}: bugünkü görev sınırı doldu; sıradaki görevler yarın başlar.', "${shownName(name)}: today's task cap is used up; the next tasks start tomorrow."), false);
     }
     if (out.contains('IDLE') && !out.contains('reason=')) {
       // 3.0.125: the local reviewer had something to do (a message, a finished task): started, running, or held
       final r = _field(out.trim(), 'reviewer'), m = _field(out.trim(), 'msg');
       final about = m.isEmpty ? '' : ' ($m)';
       if (r == 'started') {
-        return (L('$name: sırada görev yok; reviewer şimdi başladı$about, görevleri o yazacak.', '$name: no task queued; the reviewer started now$about and will write the tasks.'), false);
+        return (L('${shownName(name)}: sırada görev yok; reviewer şimdi başladı$about, görevleri o yazacak.', '${shownName(name)}: no task queued; the reviewer started now$about and will write the tasks.'), false);
       }
       if (r == 'busy') {
-        return (L('$name: sırada görev yok; reviewer çalışıyor$about, görevleri o yazacak.', '$name: no task queued; the reviewer is running$about and will write the tasks.'), false);
+        return (L('${shownName(name)}: sırada görev yok; reviewer çalışıyor$about, görevleri o yazacak.', '${shownName(name)}: no task queued; the reviewer is running$about and will write the tasks.'), false);
       }
       if (r == 'next') {
         return (
-          L('$name: sırada görev yok; reviewer şu an başlatılamadı (limit, ağ ya da durdurma), engel kalkınca başlar$about.',
-              '$name: no task queued; the reviewer could not start now (a limit, the network or a halt) and starts when that clears$about.'),
+          L('${shownName(name)}: sırada görev yok; reviewer şu an başlatılamadı (limit, ağ ya da durdurma), engel kalkınca başlar$about.',
+              '${shownName(name)}: no task queued; the reviewer could not start now (a limit, the network or a halt) and starts when that clears$about.'),
           false
         );
       }
-      return (L('$name: sırada iş yok; reviewer iş verince kendiliğinden başlar.', '$name: no work queued; it starts by itself when the reviewer gives work.'), false);
+      return (L('${shownName(name)}: sırada iş yok; reviewer iş verince kendiliğinden başlar.', '${shownName(name)}: no work queued; it starts by itself when the reviewer gives work.'), false);
     }
-    if (out.contains('already going')) return (L('$name: zaten bir çalışma sürüyor.', '$name: a run is already going.'), false);
+    if (out.contains('already going')) return (L('${shownName(name)}: zaten bir çalışma sürüyor.', '${shownName(name)}: a run is already going.'), false);
     if (out.contains('not headless')) {
-      return (L('$name: arka planda çalışmıyor (çalışma biçimi başka).', '$name: it does not run in the background (another way of running).'), true);
+      return (L('${shownName(name)}: arka planda çalışmıyor (çalışma biçimi başka).', '${shownName(name)}: it does not run in the background (another way of running).'), true);
     }
     if (out.contains('budget')) {
-      return (L('$name: Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).', '$name: waiting for the Claude limit (the New tasks setting or the pilot).'), false);
+      return (L('${shownName(name)}: Claude limiti için bekliyor (Yeni görevler ayarı ya da pilot).', '${shownName(name)}: waiting for the Claude limit (the New tasks setting or the pilot).'), false);
     }
     if (out.contains('reason=secret')) {
       return (
-        L("$name: son görevin commit'inde gizli bilgi bulundu; soruyu cevaplayınca sıra devam eder.",
-            "$name: a secret was found in the last task's commit; the queue goes on when you answer the question."),
+        L("${shownName(name)}: son görevin commit'inde gizli bilgi bulundu; soruyu cevaplayınca sıra devam eder.",
+            "${shownName(name)}: a secret was found in the last task's commit; the queue goes on when you answer the question."),
         false
       );
     }
     if (out.contains('reason=share')) {
-      return (L('$name: haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.', '$name: it reached its weekly share; only priority tasks start.'), false);
+      return (L('${shownName(name)}: haftalık pay sınırına geldi; yalnız öncelikli görevler başlar.', '${shownName(name)}: it reached its weekly share; only priority tasks start.'), false);
     }
-    if (out.contains('reason=night')) return (L('$name: görev gece çalışacak diye işaretli.', '$name: the task is marked to run at night.'), false);
-    if (out.contains('reason=gate')) return (L('$name: önce son görevin testleri çalışıyor.', "$name: the last task's tests run first."), false);
+    if (out.contains('reason=night')) return (L('${shownName(name)}: görev gece çalışacak diye işaretli.', '${shownName(name)}: the task is marked to run at night.'), false);
+    if (out.contains('reason=gate')) return (L('${shownName(name)}: önce son görevin testleri çalışıyor.', "${shownName(name)}: the last task's tests run first."), false);
     if (out.contains('reason=dryrun')) {
-      return (L('$name: deneme modunda; görev başlamadı, yalnız kaydedildi.', '$name: in trial mode; the task did not start, it was only recorded.'), false);
+      return (L('${shownName(name)}: deneme modunda; görev başlamadı, yalnız kaydedildi.', '${shownName(name)}: in trial mode; the task did not start, it was only recorded.'), false);
     }
-    if (out.contains('reason=hours')) return (L('$name: çalışma saatleri dışında.', '$name: outside its working hours.'), false);
-    if (out.contains('reason=settings')) return (L('$name: ayar dosyası okunamıyor; okunana kadar görev başlamaz.', '$name: its settings cannot be read; no task starts until they can.'), true);
-    if (out.contains('reason=halt')) return (L('$name: her şey durduruldu; önce devam et.', '$name: everything is stopped; resume first.'), false);
-    if (out.contains('HOLD')) return (L('$name: görev yerleri dolu; sıra gelince başlar.', '$name: all task slots are taken; it starts when its turn comes.'), false);
+    if (out.contains('reason=hours')) return (L('${shownName(name)}: çalışma saatleri dışında.', '${shownName(name)}: outside its working hours.'), false);
+    if (out.contains('reason=settings')) return (L('${shownName(name)}: ayar dosyası okunamıyor; okunana kadar görev başlamaz.', '${shownName(name)}: its settings cannot be read; no task starts until they can.'), true);
+    if (out.contains('reason=halt')) return (L('${shownName(name)}: her şey durduruldu; önce devam et.', '${shownName(name)}: everything is stopped; resume first.'), false);
+    if (out.contains('HOLD')) return (L('${shownName(name)}: görev yerleri dolu; sıra gelince başlar.', '${shownName(name)}: all task slots are taken; it starts when its turn comes.'), false);
     if (out.contains('flarmony:')) return (out.replaceAll('flarmony: ', ''), true);
     return (out, false);
   }
@@ -658,8 +660,8 @@ class Model extends ChangeNotifier {
   static String heldText(String name, String out) {
     final after = _field(out, 'after');
     final task = after.isEmpty ? L('son görev', 'the last task') : after;
-    final head = L("$name: $task yarım kaldı; sıradaki görevler reviewer'ın ona bakmasını bekliyor.",
-        '$name: $task was left unfinished; the next tasks wait for the reviewer to look at it.');
+    final head = L("${shownName(name)}: $task yarım kaldı; sıradaki görevler reviewer'ın ona bakmasını bekliyor.",
+        '${shownName(name)}: $task was left unfinished; the next tasks wait for the reviewer to look at it.');
     switch (_field(out, 'reviewer')) {
       case 'fired':
         return head + L(" Reviewer'ı şimdi başlattım; bakınca sıra kendiliğinden devam eder.", ' I started the reviewer now; the queue goes on by itself once it has looked.');
@@ -678,10 +680,10 @@ class Model extends ChangeNotifier {
     final o = _field(out, 'on');
     final on = o.isEmpty ? L('başka bir görev', 'another task') : o.replaceAll(',', ', ');
     if (_field(out, 'stuck') != '1') {
-      return L('$name: sıradaki görevler $on görevini bekliyor; o bitince başlar.', '$name: the next tasks wait for $on; they start when it is done.');
+      return L('${shownName(name)}: sıradaki görevler $on görevini bekliyor; o bitince başlar.', '${shownName(name)}: the next tasks wait for $on; they start when it is done.');
     }
-    final head = L('$name: sıradaki görevler $on görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.',
-        '$name: the next tasks wait for $on; it does not count as done and will not get done by itself.');
+    final head = L('${shownName(name)}: sıradaki görevler $on görevini bekliyor; o görev bitmiş sayılmıyor ve kendiliğinden bitmeyecek.',
+        '${shownName(name)}: the next tasks wait for $on; it does not count as done and will not get done by itself.');
     switch (_field(out, 'reviewer')) {
       case 'fired':
         return head + L(" Reviewer'ı şimdi başlattım; sırayı o düzeltir.", ' I started the reviewer now; it settles the queue.');

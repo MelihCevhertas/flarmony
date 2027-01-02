@@ -130,7 +130,7 @@ check "… their next answer decides"                            0 "PERMISSION-G
 # one answered long ago in words that name no choice was settled another way: it does not come back
 { echo "# Permissions — gamma"; pe140w P5 e.example.org; } > "$P140w"; L140w perms_tend; Q5="$(q140w P5)"
 cs asks answer gamma "$Q5" "bakarız" > /dev/null
-awk -v q="$Q5" '$3 == "ASK-ANSWERED" && index($0, "q=" q " ") { $2 = "t=" substr($2, 3) - 90000 } { print }' "$LOGF" > "$T/l140w" && cp "$T/l140w" "$LOGF"
+rm -f "$FLARMONY_STATE_DIR/guard/perms/gamma"   # from before its record was kept (3.0.146)
 L140w perms_tend
 absent "an old unclear answer does not come back"              "ASK-UNCLEAR project=gamma q=$Q5\$" cat "$LOGF"
 cs project set gamma sandbox off > /dev/null; cs project set gamma net off > /dev/null; rm -f "$P140w" "$G140w/ASK_DENIZ.md"
